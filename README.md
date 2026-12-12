@@ -12,14 +12,12 @@ An open-source Progressive Web App (PWA) for planning trips, day-by-day itinerar
 - **Liquid navigation & RTL transitions**: Hairline `LiquidTabs` spring pill transition on both desktop navigation and the floating mobile bottom dock, with right-to-left page transitions.
 - **6-digit trip invite codes**: Every created trip generates a randomized 6-digit code (`joinCode`) with one-click copy (`CopyButton`), shareable invite link (`?join=CODE&d=...`), and instant code verification via Hairline `CodeInput`.
 - **Trip deletion with undo**: Delete any trip from `Trips` via confirmation dialog with toast undo recovery.
-- **Essential Hairline UI charts & controls**:
-  - `DonutChart` (Budget gauge/ring breakdown)
-  - `ActivityRings` (Daily stop/checklist/budget progress rings)
-  - `PillarChart` (Daily trip rhythm bars)
-  - `LiveMap` (Route & destination map on Trips)
-  - `StageTimeline` (Daily pacing timeline on Plan)
-  - `BalanceMeter`, `SpendingRing`, and `ShareBar` (Group net balance, category spend, and traveler contributions on Expenses)
-  - `LiquidTabs`, `CommandPalette`, `TaskCard`, `SlideToSend`, `SortableList`, `FilterBar`, and Hairline icon set
+- **Splitwise-inspired Expense & Bill Splitting Engine**:
+  - **8 Split Methods**: Equal, Percentage (`%` in basis points), Exact Amount, Weighted Shares (`0`-share exclusion), Adjustments (`±`), Reimbursements (partial/completed tracking), Itemized Bills (qty/price/discounts, assignees, proportional/equal/manual tax & tip), and Personal Expenses (private or shared visibility).
+  - **Multiple Payers & Multi-Currency**: Split upfront payments across multiple members, record expenses in `INR`, `USD`, `EUR`, `GBP`, `JPY`, `AED`, `THB`, `SGD`, `CHF` with historical snapshot FX rates.
+  - **17 Expense Categories + Custom Categories**: Accommodation, Flights, Train, Bus, Taxi & Cab, Fuel, Food & Drinks, Groceries, Shopping, Activities, Sightseeing, Entertainment, Tickets, Parking, Tolls, Medical, Miscellaneous, plus custom per-trip categories.
+  - **Balances, Debt Simplification & Settle Up**: Greedy cash-flow simplification toggle (`Simplify debts`) alongside pairwise view, partial/full settlement tracking (UPI deep links, Cash, Bank, Card), explicit payment confirmation, payment proof uploads, and rate-limited reminders.
+  - **Overview, Insights, Exports & Day Integration**: 11 financial dashboard KPIs, filterable Hairline analytics (`DonutChart`, `PillarChart`, `ShareBar`, `BalanceMeter`), CSV & printable PDF summaries, financial audit trail, notification bell, and direct `Day X` expense links inside the itinerary planner.
 - **Day-by-day itinerary & checklists**: Add/reorder stops, schedule pacing, edit trip notes inline, and manage travel checklists.
 - **Installable PWA**: Configured `manifest.webmanifest`, app icons (`192x192`, `512x512`, `apple-touch-icon`), service worker (`sw.js`) for offline caching, and install prompt integration.
 - **Light-only visual system**: `#06402B` forest green accent over `#F6F7F4` off-white background, using `Comic Neue` for headings (`h1`–`h6`) and `Inter` for body and inputs.
@@ -39,12 +37,13 @@ npm run dev
 | `npm run typecheck` | Run TypeScript check (`tsc --noEmit`) |
 | `npm run lint` | Run ESLint |
 | `npm run build` | Type-check and build production bundle into `dist/` |
+| `npm test` | Run expense splitting & backend API test suites (`node --test`) |
 | `npm run preview` | Preview production build locally |
 
 ### Cloudflare Pages + D1 Cloud Sync
 
-- API routes live in `functions/api/` (`health.ts`, `trips/index.ts`, `trips/[id].ts`, `trips/join.ts`).
-- Database schema is in `migrations/0001_init.sql` (`trips` table with unique `join_code`).
+- API routes live in `functions/api/` (`health.ts`, `auth.ts`, `trips/index.ts`, `trips/[id].ts`, `trips/join.ts`, `expenses/index.ts`, `settlements/index.ts`).
+- Database schemas are in `migrations/` (`0001_init.sql`, `0002_users.sql`, `0003_expense_module.sql` covering normalized relational tables for members, expenses, payers, shares, itemized items, settlements, categories, audit logs, and notifications using minor currency units).
 - Required Cloudflare Pages settings:
   - **D1 Binding**: `DB` → your D1 database (`trekko-db`)
   - **Environment Variables**: `TREKKO_DB_NAME`, `TREKKO_APP_ENV`, `VITE_TREKKO_CLOUD_DB=true`

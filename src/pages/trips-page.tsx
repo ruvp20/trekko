@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Archive, ArchiveRestore } from "lucide-react";
 import { AvatarGroup } from "@/components/avatar";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
@@ -35,6 +36,7 @@ export function TripsPage() {
     setTripModalOpen,
     setJoinModalOpen,
     updateTripCover,
+    toggleTripArchived,
     currency,
   } = useTrips();
 
@@ -275,6 +277,21 @@ export function TripsPage() {
                               cardCoverInputRef.current?.click();
                             }}
                             icon={<CameraIcon size={14} className="text-primary" />}
+                          />
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={trip.archived ? `Reopen ${trip.name}` : `Archive ${trip.name}`}
+                            title={trip.archived ? "Reopen trip" : "Complete & archive trip"}
+                            onClick={() => toggleTripArchived(trip.id, !trip.archived)}
+                            icon={
+                              trip.archived ? (
+                                <ArchiveRestore size={14} className="text-primary" />
+                              ) : (
+                                <Archive size={14} className="text-muted-foreground" />
+                              )
+                            }
                           />
 
                           <Button

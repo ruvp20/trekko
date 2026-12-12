@@ -537,7 +537,10 @@ export function HomePage() {
                   key={exp.id}
                   className="flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-muted/35"
                 >
-                  <CategoryIconBadge category={exp.category} />
+                  <CategoryIconBadge
+                    category={exp.category}
+                    customCategories={activeTrip.customCategories}
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[13.5px] font-semibold text-foreground">
                       {exp.title}

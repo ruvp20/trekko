@@ -4,6 +4,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { enterStyle, themeVars, useDismiss, useFloating, usePresence, type Align, type Side } from "./floating";
 import { MenuList, type MenuEntry } from "./menu-list";
+import { usePortalTarget } from "./portal-root";
 import { useInteractionReducedMotion } from "./ui-interaction-motion";
 
 /* ─────────────────────────────────────────────────────────
@@ -44,7 +45,8 @@ export function DropdownMenu({ trigger, items, side = "bottom", align = "start",
   const [focusOn, setFocusOn] = React.useState<"first" | "last" | "none">("none");
   const open = controlled ?? own;
   const { mounted, shown } = usePresence(open, 180);
-  const place = useFloating({ open: mounted, anchor, floating: surface, side, align, offset: 6 });
+  const portalTarget = usePortalTarget(anchor, mounted);
+  const place = useFloating({ open: mounted && Boolean(portalTarget), anchor, floating: surface, side, align, offset: 6 });
   const [vars, setVars] = React.useState<React.CSSProperties>({});
   const id = React.useId();
   const triggerId = React.useId();
@@ -89,6 +91,7 @@ export function DropdownMenu({ trigger, items, side = "bottom", align = "start",
         })}
       </span>
       {mounted &&
+        portalTarget &&
         createPortal(
           <div
             ref={surface}
@@ -98,7 +101,7 @@ export function DropdownMenu({ trigger, items, side = "bottom", align = "start",
           >
             <MenuList items={items} label={label} autoFocus={focusOn} onClose={() => setOpen(false, true)} />
           </div>,
-          document.body,
+          portalTarget,
         )}
     </>
   );

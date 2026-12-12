@@ -3,6 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { enterStyle, themeVars, useFloating, usePresence, type Align, type Side } from "./floating";
+import { usePortalTarget } from "./portal-root";
 import { EASE_OUT, useInteractionReducedMotion } from "./ui-interaction-motion";
 
 /* ─────────────────────────────────────────────────────────
@@ -45,7 +46,8 @@ export function Tooltip({ children, content, shortcut, side = "top", align = "ce
   const timer = React.useRef(0);
   const id = React.useId();
   const { mounted, shown } = usePresence(open, 140);
-  const place = useFloating({ open: mounted, anchor, floating: surface, side, align, offset: 8 });
+  const portalTarget = usePortalTarget(anchor, mounted);
+  const place = useFloating({ open: mounted && Boolean(portalTarget), anchor, floating: surface, side, align, offset: 8 });
   const [vars, setVars] = React.useState<React.CSSProperties>({});
 
   const show = (now: boolean) => {
@@ -107,6 +109,7 @@ export function Tooltip({ children, content, shortcut, side = "top", align = "ce
         {React.cloneElement(children, { "aria-describedby": open ? id : children.props["aria-describedby"] })}
       </span>
       {mounted &&
+        portalTarget &&
         createPortal(
           <div
             ref={surface}
@@ -118,7 +121,7 @@ export function Tooltip({ children, content, shortcut, side = "top", align = "ce
             {content}
             {shortcut && <kbd className="font-mono text-[10.5px] text-background/60">{shortcut}</kbd>}
           </div>,
-          document.body,
+          portalTarget,
         )}
     </>
   );

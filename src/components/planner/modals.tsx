@@ -1,7 +1,6 @@
 import * as React from "react";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
-import { Checkbox } from "@/components/checkbox";
 import { CodeInput } from "@/components/code-input";
 import { CopyButton } from "@/components/copy-button";
 import { CurrencyInput } from "@/components/currency-input";
@@ -12,261 +11,23 @@ import { MapPinIcon } from "@/components/icons/map-pin";
 import { SparklesIcon } from "@/components/icons/sparkles";
 import { TrashIcon } from "@/components/icons/trash";
 import { Input } from "@/components/input";
-import { RatioBalancer, type RatioSegment } from "@/components/ratio-balancer";
-import { SegmentedControl } from "@/components/segmented-control";
 import { Select } from "@/components/select";
-import { CURRENCIES, EXPENSE_CATEGORIES } from "@/data/constants";
+import { ExpenseEditorDialog } from "@/components/planner/expense-editor-dialog";
+import { SettleUpDialog } from "@/components/planner/settle-dialog";
+import { CURRENCIES } from "@/data/constants";
 import { resolvePlaceAsync, resolvePlaceSync, type GeocodedPlace } from "@/lib/geocoder";
 import { compressCoverPhoto } from "@/lib/image-utils";
 import { encodeInviteLink, normalizeJoinCode } from "@/lib/join-code";
 import { getTodayISO, toINR } from "@/lib/trip-math";
 import { useTrips } from "@/context/trip-context";
-import type { ExpenseCategoryId, SplitType, StopKind, Trip } from "@/types/trip";
+import type { StopKind, Trip } from "@/types/trip";
 
 export function AddExpenseDialog() {
-  const {
-    activeTrip,
-    currency,
-    expenseModalOpen,
-    setExpenseModalOpen,
-    addExpense,
-  } = useTrips();
-
-  const [title, setTitle] = React.useState("");
-  const [amount, setAmount] = React.useState<number | null>(null);
-  const [category, setCategory] = React.useState<ExpenseCategoryId>("food");
-  const [subCategory, setSubCategory] = React.useState("");
-  const [paidById, setPaidById] = React.useState("");
-  const [splitType, setSplitType] = React.useState<SplitType>("equal");
-  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
-  const [customRatios, setCustomRatios] = React.useState<number[]>([]);
-  const [dayNumber, setDayNumber] = React.useState("1");
-  const [error, setError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (!activeTrip) return;
-    const memberIds = activeTrip.members.map((m) => m.id);
-    setSelectedIds(memberIds);
-    setPaidById(activeTrip.members.find((m) => m.isSelf)?.id ?? memberIds[0] ?? "");
-    const even = Math.floor(100 / Math.max(1, memberIds.length));
-    const list = memberIds.map((_, i) =>
-      i === 0 ? 100 - even * (memberIds.length - 1) : even
-    );
-    setCustomRatios(list);
-    setDayNumber("1");
-  }, [activeTrip]);
-
-  const ratioSegments: RatioSegment[] = React.useMemo(() => {
-    if (!activeTrip) return [];
-    return activeTrip.members.map((m, i) => ({
-      id: m.id,
-      label: m.isSelf ? `${m.name} (You)` : m.name,
-      ratio: customRatios[i] ?? Math.round(100 / Math.max(1, activeTrip.members.length)),
-    }));
-  }, [activeTrip, customRatios]);
-
-  if (!activeTrip) return null;
-
-  const resetForm = () => {
-    setTitle("");
-    setAmount(null);
-    setCategory("food");
-    setSubCategory("");
-    setSplitType("equal");
-    setSelectedIds(activeTrip.members.map((m) => m.id));
-    setError(null);
-  };
-
-  const handleSubmit = (e: React.FormEvent, close: () => void) => {
-    e.preventDefault();
-    if (!title.trim()) {
-      setError("Enter what the expense was for.");
-      return;
-    }
-    if (!amount || amount <= 0) {
-      setError("Enter a valid amount greater than 0.");
-      return;
-    }
-    const memberIds = activeTrip.members.map((m) => m.id);
-    const splitWithIds =
-      splitType === "selected"
-        ? selectedIds.length > 0
-          ? selectedIds
-          : memberIds
-        : memberIds;
-
-    const customShares: Record<string, number> = {};
-    if (splitType === "custom") {
-      activeTrip.members.forEach((m, i) => {
-        customShares[m.id] = ratioSegments[i]?.ratio ?? 0;
-      });
-    }
-
-    const catMeta = EXPENSE_CATEGORIES.find((c) => c.id === category);
-    addExpense({
-      title: title.trim(),
-      amountINR: toINR(amount, currency),
-      category,
-      subCategory: subCategory.trim() || catMeta?.defaultSub || "General",
-      paidById,
-      splitType,
-      splitWithIds,
-      customShares: splitType === "custom" ? customShares : undefined,
-      dayNumber: Number(dayNumber) || 1,
-    });
-    resetForm();
-    close();
-  };
-
-  const cfg = CURRENCIES[currency];
-
   return (
-    <Dialog
-      open={expenseModalOpen}
-      onOpenChange={(open) => {
-        setExpenseModalOpen(open);
-        if (!open) setError(null);
-      }}
-      title="Add an expense"
-      description={`Split across ${activeTrip.name} (${activeTrip.members.length} ${activeTrip.members.length === 1 ? "member" : "members"})`}
-      size="md"
-    >
-      {({ close }) => (
-        <form onSubmit={(e) => handleSubmit(e, close)} className="flex flex-col gap-4">
-          <Input
-            label="What was it for?"
-            placeholder="e.g. Stay booking, lunch, cab"
-            value={title}
-            onValueChange={(v) => {
-              setTitle(v);
-              if (error) setError(null);
-            }}
-            clearable
-            required
-          />
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <CurrencyInput
-              label={`Amount (${cfg.symbol})`}
-              currency={cfg.code}
-              locale={cfg.locale}
-              min={1}
-              step={currency === "INR" ? 50 : 5}
-              value={amount}
-              onValueChange={(v) => {
-                setAmount(v);
-                if (error) setError(null);
-              }}
-              placeholder="0"
-              clearable
-            />
-            <Select
-              label="Category"
-              value={category}
-              onValueChange={(v) => setCategory(v as ExpenseCategoryId)}
-              options={EXPENSE_CATEGORIES.map((c) => ({
-                value: c.id,
-                label: c.label,
-                description: c.defaultSub,
-              }))}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Select
-              label="Paid by"
-              value={paidById}
-              onValueChange={setPaidById}
-              options={activeTrip.members.map((m) => ({
-                value: m.id,
-                label: m.isSelf ? `${m.name} (You)` : m.name,
-              }))}
-            />
-            <Select
-              label="Trip day"
-              value={dayNumber}
-              onValueChange={setDayNumber}
-              options={activeTrip.days.map((d) => ({
-                value: String(d.dayNumber),
-                label: `Day ${d.dayNumber} · ${d.title}`,
-              }))}
-            />
-          </div>
-
-          <Input
-            label="Place or note (optional)"
-            placeholder="e.g. Airport transfer, cafe"
-            value={subCategory}
-            onValueChange={setSubCategory}
-          />
-
-          {activeTrip.members.length > 1 && (
-            <>
-              <div className="flex flex-col gap-2">
-                <span className="text-[12px] font-medium text-foreground">Split method</span>
-                <SegmentedControl
-                  label="Split method"
-                  block
-                  value={splitType}
-                  onValueChange={(v) => setSplitType(v as SplitType)}
-                  options={[
-                    { value: "equal", label: "Equally" },
-                    { value: "selected", label: "Selected" },
-                    { value: "custom", label: "Custom %" },
-                  ]}
-                />
-              </div>
-
-              {splitType === "selected" && (
-                <div className="flex flex-wrap gap-3 rounded-xl border border-border bg-muted/40 p-3">
-                  {activeTrip.members.map((m) => {
-                    const checked = selectedIds.includes(m.id);
-                    return (
-                      <Checkbox
-                        key={m.id}
-                        checked={checked}
-                        onCheckedChange={(on) => {
-                          setSelectedIds((prev) =>
-                            on
-                              ? [...prev, m.id]
-                              : prev.length > 1
-                                ? prev.filter((id) => id !== m.id)
-                                : prev
-                          );
-                        }}
-                        label={m.isSelf ? `${m.name} (You)` : m.name}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-
-              {splitType === "custom" && (
-                <div className="rounded-xl border border-border bg-muted/30 p-3">
-                  <RatioBalancer
-                    label="Drag dividers to set split shares"
-                    segments={ratioSegments}
-                    minRatio={5}
-                    onValueCommit={(ratios) => setCustomRatios(ratios)}
-                  />
-                </div>
-              )}
-            </>
-          )}
-
-          {error && <p className="text-[12px] font-medium text-destructive">{error}</p>}
-
-          <div className="mt-2 flex items-center justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={close}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary">
-              Save expense
-            </Button>
-          </div>
-        </form>
-      )}
-    </Dialog>
+    <>
+      <ExpenseEditorDialog />
+      <SettleUpDialog />
+    </>
   );
 }
 

@@ -1,3 +1,4 @@
+import { filterTripForRequester } from "../../../src/lib/expense-engine";
 import {
   ensureSchema,
   errorResponse,
@@ -5,6 +6,7 @@ import {
   jsonResponse,
   normalizeJoinCode,
   parseStoredTrip,
+  persistTripTransaction,
   type PagesContext,
   type StoredMember,
 } from "../_db";
@@ -18,6 +20,8 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     const body = (await context.request.json()) as {
       code?: string;
       memberName?: string;
+      username?: string;
+      avatar?: string;
     };
     const code = normalizeJoinCode(body?.code ?? "");
     if (code.length !== 6) {
@@ -40,33 +44,86 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }
 
     const cleanMember = (body?.memberName ?? "").trim() || "Traveler";
+    const cleanUsername = body?.username?.trim().toLowerCase() || undefined;
+    const now = new Date().toISOString();
+
     const existing = trip.members.find(
-      (m) => m.name.toLowerCase() === cleanMember.toLowerCase()
+      (m) =>
+        (cleanUsername && m.username?.toLowerCase() === cleanUsername) ||
+        m.name.toLowerCase() === cleanMember.toLowerCase()
     );
 
     let updatedTrip = trip;
-    if (!existing) {
+    let alreadyMember = false;
+
+    if (existing) {
+      if (existing.status === "left") {
+        // Reactivate returning member while preserving historical expense IDs & balances
+        updatedTrip = {
+          ...trip,
+          members: trip.members.map((m) =>
+            m.id === existing.id
+              ? {
+                  ...m,
+                  status: "active",
+                  leftAt: undefined,
+                  avatar: body.avatar ?? m.avatar,
+                  username: cleanUsername ?? m.username,
+                }
+              : m
+          ),
+          activityLogs: [
+            {
+              id: `act-${Date.now()}`,
+              action: "member_joined",
+              actorId: existing.id,
+              actorName: existing.name,
+              summary: `${existing.name} rejoined the trip`,
+              createdAt: now,
+            },
+            ...(trip.activityLogs ?? []),
+          ],
+        };
+        await persistTripTransaction(context.env.DB, updatedTrip, now);
+      } else {
+        alreadyMember = true;
+      }
+    } else {
       const nextMember: StoredMember = {
         id: `usr-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         name: cleanMember,
         initials: initialsOf(cleanMember),
+        username: cleanUsername,
+        avatar: body.avatar,
         isSelf: trip.members.length === 0,
+        status: "active",
+        joinedAt: now,
       };
+      // IMPORTANT: Do NOT mutate trip.expenses — newly joined members are only available
+      // for new expenses, never retroactively added to historical splits.
       updatedTrip = {
         ...trip,
         members: [...trip.members, nextMember],
+        activityLogs: [
+          {
+            id: `act-${Date.now()}`,
+            action: "member_joined",
+            actorId: nextMember.id,
+            actorName: nextMember.name,
+            summary: `${nextMember.name} joined via code ${code}`,
+            createdAt: now,
+          },
+          ...(trip.activityLogs ?? []),
+        ],
       };
 
-      await context.env.DB.prepare(
-        "UPDATE trips SET data = ?, updated_at = ? WHERE id = ?"
-      )
-        .bind(JSON.stringify(updatedTrip), new Date().toISOString(), trip.id)
-        .run();
+      await persistTripTransaction(context.env.DB, updatedTrip, now);
     }
 
+    const requesterKey = cleanUsername ?? existing?.id ?? cleanMember;
     return jsonResponse({
-      trip: updatedTrip,
-      alreadyMember: Boolean(existing),
+      trip: filterTripForRequester(updatedTrip, requesterKey),
+      alreadyMember,
     });
   } catch (err) {
     return errorResponse(err instanceof Error ? err.message : "Failed to join trip.", 500);

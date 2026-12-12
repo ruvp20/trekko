@@ -1,5 +1,21 @@
-import { CURRENCIES, EXPENSE_CATEGORIES } from "@/data/constants";
-import type { CurrencyCode, ExpenseCategoryId, Traveler, Trip, TripExpense } from "@/types/trip";
+import { CURRENCIES, EXPENSE_CATEGORIES, LEGACY_CATEGORY_MAP } from "@/data/constants";
+import {
+  computeFinancialLedger,
+  convertMinorUnits,
+  fromMinorUnits,
+  getDefaultExchangeRate,
+  mergeTripCategories,
+  normalizeCategoryId,
+  normalizeExpenseRecord,
+  toMinorUnits,
+} from "@/lib/expense-engine";
+import type {
+  CurrencyCode,
+  ExpenseCategoryMeta,
+  Traveler,
+  Trip,
+  TripExpense,
+} from "@/types/trip";
 
 export function getTodayISO(): string {
   return new Date().toISOString().slice(0, 10);
@@ -13,7 +29,8 @@ export function initialsOf(name: string): string {
 }
 
 export function convertINR(amountINR: number, currency: CurrencyCode): number {
-  return Math.round(amountINR * CURRENCIES[currency].rateFromINR);
+  const val = amountINR * CURRENCIES[currency].rateFromINR;
+  return CURRENCIES[currency].minorDigits === 0 ? Math.round(val) : Number(val.toFixed(2));
 }
 
 export function toINR(amountInCurrency: number, currency: CurrencyCode): number {
@@ -21,23 +38,81 @@ export function toINR(amountInCurrency: number, currency: CurrencyCode): number 
   return rate > 0 ? Math.round(amountInCurrency / rate) : Math.round(amountInCurrency);
 }
 
-export function getCurrencyFormatOptions(currency: CurrencyCode): Intl.NumberFormatOptions {
+export function getCurrencyFormatOptions(
+  currency: CurrencyCode,
+  includeDecimals = false
+): Intl.NumberFormatOptions {
   const cfg = CURRENCIES[currency];
   return {
     style: "currency",
     currency: cfg.code,
-    maximumFractionDigits: cfg.maxFractionDigits,
+    minimumFractionDigits: includeDecimals ? cfg.minorDigits : 0,
+    maximumFractionDigits: includeDecimals ? cfg.maxFractionDigits : 0,
   };
 }
 
 export function formatMoney(amountINR: number, currency: CurrencyCode): string {
   const cfg = CURRENCIES[currency];
   const converted = convertINR(amountINR, currency);
+  const hasFraction = Math.abs(converted - Math.round(converted)) >= 0.005;
   return new Intl.NumberFormat(cfg.locale, {
     style: "currency",
     currency: cfg.code,
-    maximumFractionDigits: cfg.maxFractionDigits,
+    minimumFractionDigits: hasFraction ? cfg.minorDigits : 0,
+    maximumFractionDigits: hasFraction ? cfg.maxFractionDigits : 0,
   }).format(converted);
+}
+
+export function formatTripMoneyMinor(
+  amountMinor: number,
+  tripBaseCurrency: CurrencyCode,
+  displayCurrency: CurrencyCode,
+  options?: { signed?: boolean }
+): string {
+  const targetMinor =
+    tripBaseCurrency === displayCurrency
+      ? Math.round(amountMinor)
+      : convertMinorUnits(
+          amountMinor,
+          tripBaseCurrency,
+          displayCurrency,
+          getDefaultExchangeRate(tripBaseCurrency, displayCurrency)
+        );
+  const cfg = CURRENCIES[displayCurrency];
+  const major = fromMinorUnits(Math.abs(targetMinor), displayCurrency);
+  const factor = 10 ** cfg.minorDigits;
+  const hasFraction = cfg.minorDigits > 0 && Math.abs(targetMinor) % factor !== 0;
+  const formatted = new Intl.NumberFormat(cfg.locale, {
+    style: "currency",
+    currency: cfg.code,
+    minimumFractionDigits: hasFraction ? cfg.minorDigits : 0,
+    maximumFractionDigits: hasFraction ? cfg.maxFractionDigits : 0,
+  }).format(major);
+
+  if (options?.signed) {
+    if (targetMinor > 0) return `+${formatted}`;
+    if (targetMinor < 0) return `−${formatted}`;
+  } else if (targetMinor < 0) {
+    return `−${formatted}`;
+  }
+  return formatted;
+}
+
+export function toDisplayMajorFromBaseMinor(
+  amountMinor: number,
+  tripBaseCurrency: CurrencyCode,
+  displayCurrency: CurrencyCode
+): number {
+  const targetMinor =
+    tripBaseCurrency === displayCurrency
+      ? Math.round(amountMinor)
+      : convertMinorUnits(
+          amountMinor,
+          tripBaseCurrency,
+          displayCurrency,
+          getDefaultExchangeRate(tripBaseCurrency, displayCurrency)
+        );
+  return fromMinorUnits(targetMinor, displayCurrency);
 }
 
 export function formatTripDateSpan(startISO: string, endISO: string): string {
@@ -56,6 +131,54 @@ export function formatTripDateSpan(startISO: string, endISO: string): string {
   return `${sDay} ${sMonth} – ${eDay} ${eMonth} ${year}`;
 }
 
+export function formatExpenseDateTime(iso?: string, fallback?: string): {
+  dateGroupKey: string;
+  dateGroupLabel: string;
+  monthShort: string;
+  dayNum: string;
+  timeShort: string;
+} {
+  if (!iso) {
+    return {
+      dateGroupKey: "recent",
+      dateGroupLabel: "Recent",
+      monthShort: "NOW",
+      dayNum: "•",
+      timeShort: fallback || "Just now",
+    };
+  }
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return {
+      dateGroupKey: "recent",
+      dateGroupLabel: fallback || "Recent",
+      monthShort: "NOW",
+      dayNum: "•",
+      timeShort: fallback || "",
+    };
+  }
+  const key = parsed.toISOString().slice(0, 10);
+  const monthShort = parsed.toLocaleDateString("en-US", { month: "short" }).toUpperCase();
+  const dayNum = String(parsed.getDate());
+  const dateGroupLabel = parsed.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const timeShort = parsed.toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return {
+    dateGroupKey: key,
+    dateGroupLabel,
+    monthShort,
+    dayNum,
+    timeShort,
+  };
+}
+
 export function daysUntilTrip(startISO: string, refISO = getTodayISO()): number {
   const start = new Date(`${startISO}T00:00:00`);
   const ref = new Date(`${refISO}T00:00:00`);
@@ -64,20 +187,31 @@ export function daysUntilTrip(startISO: string, refISO = getTodayISO()): number 
 }
 
 export function getExpenseShares(expense: TripExpense): Record<string, number> {
-  const shares: Record<string, number> = {};
-  const ids = expense.splitWithIds.length > 0 ? expense.splitWithIds : [expense.paidById];
-  if (expense.splitType === "custom" && expense.customShares) {
-    for (const id of ids) {
-      const pct = expense.customShares[id] ?? 0;
-      shares[id] = (expense.amountINR * pct) / 100;
+  const norm = normalizeExpenseRecord(expense, expense.baseCurrency ?? "INR");
+  const out: Record<string, number> = {};
+  for (const s of norm.shares ?? []) {
+    if (s.included) {
+      out[s.memberId] = fromMinorUnits(s.shareMinor, norm.baseCurrency ?? "INR");
     }
-    return shares;
   }
-  const each = expense.amountINR / ids.length;
-  for (const id of ids) {
-    shares[id] = each;
-  }
-  return shares;
+  return out;
+}
+
+export function resolveCategoryMeta(
+  categoryId: string,
+  customCategories?: ExpenseCategoryMeta[]
+): ExpenseCategoryMeta {
+  const normalizedId = LEGACY_CATEGORY_MAP[categoryId] ?? categoryId;
+  const all = mergeTripCategories(EXPENSE_CATEGORIES, customCategories);
+  return (
+    all.find((c) => c.id === normalizedId) ??
+    all.find((c) => c.id === categoryId) ?? {
+      id: normalizedId,
+      label: categoryId,
+      defaultSub: "Expense",
+      iconKey: "sparkles",
+    }
+  );
 }
 
 export interface SettlementTransfer {
@@ -85,6 +219,7 @@ export interface SettlementTransfer {
   from: Traveler;
   to: Traveler;
   amountINR: number;
+  amountMinor: number;
   settled: boolean;
 }
 
@@ -102,109 +237,82 @@ export interface GroupLedgerSummary {
 }
 
 export function computeGroupLedger(trip: Trip): GroupLedgerSummary {
+  const engine = computeFinancialLedger(trip);
+  const base = engine.baseCurrency;
+  const toINRMajor = (minor: number) =>
+    Math.round(
+      fromMinorUnits(
+        convertMinorUnits(minor, base, "INR", getDefaultExchangeRate(base, "INR")),
+        "INR"
+      )
+    );
+
   const paidByMemberINR: Record<string, number> = {};
-  const owedByMemberINR: Record<string, number> = {};
-
-  for (const m of trip.members) {
-    paidByMemberINR[m.id] = 0;
-    owedByMemberINR[m.id] = 0;
-  }
-
-  let totalSpentINR = 0;
-  for (const exp of trip.expenses) {
-    totalSpentINR += exp.amountINR;
-    paidByMemberINR[exp.paidById] = (paidByMemberINR[exp.paidById] ?? 0) + exp.amountINR;
-    const shares = getExpenseShares(exp);
-    for (const [memberId, share] of Object.entries(shares)) {
-      owedByMemberINR[memberId] = (owedByMemberINR[memberId] ?? 0) + share;
-    }
-  }
-
   const netByMemberINR: Record<string, number> = {};
   for (const m of trip.members) {
-    netByMemberINR[m.id] = Math.round((paidByMemberINR[m.id] ?? 0) - (owedByMemberINR[m.id] ?? 0));
+    paidByMemberINR[m.id] = toINRMajor(engine.sharedPaidByMemberBaseMinor[m.id] ?? 0);
+    netByMemberINR[m.id] = toINRMajor(engine.netByMemberBaseMinor[m.id] ?? 0);
   }
-
-  const debtors = trip.members
-    .map((m) => ({ member: m, amt: -(netByMemberINR[m.id] ?? 0) }))
-    .filter((d) => d.amt > 1)
-    .sort((a, b) => b.amt - a.amt);
-
-  const creditors = trip.members
-    .map((m) => ({ member: m, amt: netByMemberINR[m.id] ?? 0 }))
-    .filter((c) => c.amt > 1)
-    .sort((a, b) => b.amt - a.amt);
-
-  const transfers: SettlementTransfer[] = [];
-  let di = 0;
-  let ci = 0;
-  while (di < debtors.length && ci < creditors.length) {
-    const debtor = debtors[di];
-    const creditor = creditors[ci];
-    const amount = Math.round(Math.min(debtor.amt, creditor.amt));
-    if (amount > 0) {
-      const key = `${debtor.member.id}->${creditor.member.id}`;
-      transfers.push({
-        key,
-        from: debtor.member,
-        to: creditor.member,
-        amountINR: amount,
-        settled: Boolean(trip.settledTransfers[key]),
-      });
-    }
-    debtor.amt -= amount;
-    creditor.amt -= amount;
-    if (debtor.amt <= 1) di += 1;
-    if (creditor.amt <= 1) ci += 1;
-  }
-
-  const selfId = trip.members.find((m) => m.isSelf)?.id ?? trip.members[0]?.id ?? "self";
-  const youOweINR = transfers
-    .filter((t) => !t.settled && t.from.id === selfId)
-    .reduce((acc, t) => acc + t.amountINR, 0);
-  const getBackINR = transfers
-    .filter((t) => !t.settled && t.to.id === selfId)
-    .reduce((acc, t) => acc + t.amountINR, 0);
 
   return {
-    totalSpentINR,
-    remainingINR: trip.budgetINR - totalSpentINR,
+    totalSpentINR: toINRMajor(engine.totalSharedSpentBaseMinor),
+    remainingINR: toINRMajor(engine.remainingBudgetBaseMinor),
     paidByMemberINR,
     netByMemberINR,
-    selfPaidINR: Math.round(paidByMemberINR[selfId] ?? 0),
-    selfShareINR: Math.round(owedByMemberINR[selfId] ?? 0),
-    youOweINR,
-    getBackINR,
-    selfNetINR: getBackINR - youOweINR,
-    transfers,
+    selfPaidINR: toINRMajor(engine.selfPaidBaseMinor),
+    selfShareINR: toINRMajor(engine.selfShareBaseMinor),
+    youOweINR: toINRMajor(engine.selfOwesBaseMinor),
+    getBackINR: toINRMajor(engine.selfOwedBaseMinor),
+    selfNetINR: toINRMajor(engine.selfNetBaseMinor),
+    transfers: engine.simplifiedTransfers.map((tr) => ({
+      key: tr.key,
+      from: tr.from,
+      to: tr.to,
+      amountINR: toINRMajor(tr.amountMinor),
+      amountMinor: tr.amountMinor,
+      settled: tr.settled,
+    })),
   };
 }
 
 export function computeCategoryBreakdown(trip: Trip, currency: CurrencyCode) {
-  const map = new Map<ExpenseCategoryId, { totalINR: number; subs: Map<string, number> }>();
-  for (const cat of EXPENSE_CATEGORIES) {
-    map.set(cat.id, { totalINR: 0, subs: new Map() });
-  }
-  for (const exp of trip.expenses) {
-    const entry = map.get(exp.category) ?? { totalINR: 0, subs: new Map() };
-    entry.totalINR += exp.amountINR;
-    entry.subs.set(exp.subCategory, (entry.subs.get(exp.subCategory) ?? 0) + exp.amountINR);
-    map.set(exp.category, entry);
+  const allCats = mergeTripCategories(EXPENSE_CATEGORIES, trip.customCategories);
+  const baseCurrency = trip.baseCurrency ?? "INR";
+  const map = new Map<string, { totalBaseMinor: number; subs: Map<string, number> }>();
+
+  for (const cat of allCats) {
+    map.set(cat.id, { totalBaseMinor: 0, subs: new Map() });
   }
 
-  return EXPENSE_CATEGORIES.map((cat) => {
-    const data = map.get(cat.id)!;
-    const children = Array.from(data.subs.entries()).map(([subLabel, val]) => ({
-      id: `${cat.id}-${subLabel.toLowerCase().replace(/\s+/g, "-")}`,
-      label: subLabel,
-      value: convertINR(val, currency),
-    }));
-    return {
-      id: cat.id,
-      label: cat.label,
-      value: convertINR(data.totalINR, currency),
-      rawINR: data.totalINR,
-      children,
-    };
-  }).filter((c) => c.value > 0);
+  for (const raw of trip.expenses) {
+    const exp = normalizeExpenseRecord(raw, baseCurrency);
+    if (exp.isPersonal) continue;
+    const catId = normalizeCategoryId(exp.category);
+    const entry = map.get(catId) ?? { totalBaseMinor: 0, subs: new Map() };
+    const amt = exp.baseAmountMinor ?? toMinorUnits(exp.amountINR, baseCurrency);
+    entry.totalBaseMinor += amt;
+    const subKey = exp.subCategory || "General";
+    entry.subs.set(subKey, (entry.subs.get(subKey) ?? 0) + amt);
+    map.set(catId, entry);
+  }
+
+  return allCats
+    .map((cat) => {
+      const data = map.get(cat.id)!;
+      const value = Math.round(toDisplayMajorFromBaseMinor(data.totalBaseMinor, baseCurrency, currency));
+      const children = Array.from(data.subs.entries()).map(([subLabel, val]) => ({
+        id: `${cat.id}-${subLabel.toLowerCase().replace(/\s+/g, "-")}`,
+        label: subLabel,
+        value: Math.round(toDisplayMajorFromBaseMinor(val, baseCurrency, currency)),
+      }));
+      return {
+        id: cat.id,
+        label: cat.label,
+        value,
+        rawBaseMinor: data.totalBaseMinor,
+        rawINR: Math.round(toDisplayMajorFromBaseMinor(data.totalBaseMinor, baseCurrency, "INR")),
+        children,
+      };
+    })
+    .filter((c) => c.rawBaseMinor > 0 && c.value > 0);
 }

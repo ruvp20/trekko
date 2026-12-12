@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { usePortalTarget } from "./portal-root";
 import { TextMorph } from "./text-morph";
 
 /* ─────────────────────────────────────────────────────────
@@ -126,6 +127,7 @@ export function PillSelect({
   const selected = options.find((o) => o.value === value);
   const expanded = phase === "open";
   const mounted = phase !== "closed";
+  const portalTarget = usePortalTarget(wrapRef, mounted);
   const [prevPhase, setPrevPhase] = React.useState(phase);
   if (phase !== prevPhase) {
     setPrevPhase(phase);
@@ -203,7 +205,7 @@ export function PillSelect({
   React.useLayoutEffect(() => {
     const panel = panelRef.current;
     if (panel) setPanelHeight(panel.offsetHeight);
-  }, [mounted, options]);
+  }, [mounted, options, portalTarget]);
 
   // The highlight glides to the active row, and the list scrolls to keep it in view.
   React.useLayoutEffect(() => {
@@ -328,6 +330,7 @@ export function PillSelect({
       </button>
 
       {mounted &&
+        portalTarget &&
         createPortal(
         <div
           ref={surfaceRef}
@@ -427,7 +430,7 @@ export function PillSelect({
             </div>
           </div>
         </div>,
-          document.body,
+          portalTarget,
         )}
     </div>
   );

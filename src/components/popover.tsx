@@ -3,6 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { enterStyle, themeVars, useDismiss, useFloating, usePresence, type Align, type Side } from "./floating";
+import { usePortalTarget } from "./portal-root";
 import { useInteractionReducedMotion } from "./ui-interaction-motion";
 
 /* ─────────────────────────────────────────────────────────
@@ -43,7 +44,8 @@ export function Popover({ trigger, children, side = "bottom", align = "center", 
   const [own, setOwn] = React.useState(false);
   const open = controlled ?? own;
   const { mounted, shown } = usePresence(open, 180);
-  const place = useFloating({ open: mounted, anchor, floating: surface, side, align, offset: 8 });
+  const portalTarget = usePortalTarget(anchor, mounted);
+  const place = useFloating({ open: mounted && Boolean(portalTarget), anchor, floating: surface, side, align, offset: 8 });
   const [vars, setVars] = React.useState<React.CSSProperties>({});
   const id = React.useId();
   const triggerId = React.useId();
@@ -84,6 +86,7 @@ export function Popover({ trigger, children, side = "bottom", align = "center", 
         })}
       </span>
       {mounted &&
+        portalTarget &&
         createPortal(
           <div
             ref={surface}
@@ -96,7 +99,7 @@ export function Popover({ trigger, children, side = "bottom", align = "center", 
           >
             {typeof children === "function" ? children({ close }) : children}
           </div>,
-          document.body,
+          portalTarget,
         )}
     </>
   );

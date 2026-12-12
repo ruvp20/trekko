@@ -1,7 +1,10 @@
 import * as React from "react";
+import { Bell } from "lucide-react";
 import { Avatar } from "@/components/avatar";
+import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { CommandPalette, type CommandItem } from "@/components/command-palette";
+import { Popover } from "@/components/popover";
 import { CompassIcon } from "@/components/icons/compass";
 import { HomeIcon } from "@/components/icons/home";
 import { MapPinIcon } from "@/components/icons/map-pin";
@@ -32,6 +35,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pendingSyncCount,
     isSyncingQueue,
     isStandalonePWA,
+    markNotificationsRead,
   } = useTrips();
 
   const [shareOpen, setShareOpen] = React.useState(false);
@@ -280,6 +284,85 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {activeTrip ? "Add expense" : "New trip"}
               </Button>
             </div>
+
+            {activeTrip && (() => {
+              const notifs = activeTrip.notifications ?? [];
+              const unreadCount = notifs.filter((n) => !n.read).length;
+              return (
+                <Popover
+                  label="Trip financial notifications"
+                  align="end"
+                  width={310}
+                  trigger={
+                    <button
+                      type="button"
+                      aria-label="Notifications"
+                      className="relative grid size-9 place-items-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-secondary/50 cursor-pointer"
+                    >
+                      <Bell size={16} />
+                      {unreadCount > 0 && (
+                        <span className="absolute -right-0.5 -top-0.5 grid min-w-4 h-4 place-items-center rounded-full bg-primary px-1 text-[9.5px] font-bold text-primary-foreground tabular-nums">
+                          {unreadCount > 9 ? "9+" : unreadCount}
+                        </span>
+                      )}
+                    </button>
+                  }
+                >
+                  {({ close }) => (
+                    <div className="flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-heading text-[15px] font-bold">
+                          Notifications
+                        </span>
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={markNotificationsRead}
+                            className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                          >
+                            Mark all read
+                          </button>
+                        )}
+                      </div>
+                      {notifs.length === 0 ? (
+                        <p className="py-4 text-center text-[12px] text-muted-foreground">
+                          No financial notifications yet.
+                        </p>
+                      ) : (
+                        <div className="max-h-72 overflow-y-auto flex flex-col gap-2 pr-0.5">
+                          {notifs.slice(0, 12).map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                markNotificationsRead();
+                                setActiveTab("expenses");
+                                close();
+                              }}
+                              className="rounded-xl border border-border bg-background/70 p-2.5 text-left hover:bg-secondary/35 transition-colors cursor-pointer"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[12px] font-semibold text-foreground truncate">
+                                  {n.title}
+                                </span>
+                                {!n.read && (
+                                  <Badge tone="primary" size="sm">
+                                    New
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-muted-foreground line-clamp-2">
+                                {n.body}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </Popover>
+              );
+            })()}
 
             <button
               type="button"

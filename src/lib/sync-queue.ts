@@ -1,13 +1,40 @@
-import { cloudCreateTrip, cloudDeleteTrip, cloudUpdateTrip } from "@/lib/cloud-api";
-import type { Trip } from "@/types/trip";
+import {
+  cloudCreateTrip,
+  cloudDeleteTrip,
+  cloudSubmitExpenseAction,
+  cloudSubmitSettlementAction,
+  cloudUpdateTrip,
+} from "@/lib/cloud-api";
+import type { SettlementRecord, Trip, TripExpense } from "@/types/trip";
 
-export type OutboxOpType = "create_trip" | "update_trip" | "delete_trip";
+export type OutboxOpType =
+  | "create_trip"
+  | "update_trip"
+  | "delete_trip"
+  | "expense_action"
+  | "settlement_action";
+
+export interface ExpenseOutboxPayload {
+  action: "create" | "update" | "delete" | "comment";
+  expense?: TripExpense;
+  expenseId?: string;
+  expectedVersion?: number;
+  commentText?: string;
+}
+
+export interface SettlementOutboxPayload {
+  action: "record" | "confirm";
+  settlement?: SettlementRecord;
+  settlementId?: string;
+}
 
 export interface OutboxOperation {
   opId: string;
   type: OutboxOpType;
   tripId: string;
   payload?: Trip;
+  expensePayload?: ExpenseOutboxPayload;
+  settlementPayload?: SettlementOutboxPayload;
   createdAt: string;
 }
 
@@ -114,7 +141,11 @@ function persistQueue(queue: OutboxOperation[]): void {
 export function enqueueSyncOperation(
   type: OutboxOpType,
   tripId: string,
-  payload?: Trip
+  payload?: Trip,
+  extra?: {
+    expensePayload?: ExpenseOutboxPayload;
+    settlementPayload?: SettlementOutboxPayload;
+  }
 ): OutboxOperation[] {
   const current = readSyncQueueSync();
   const nextOp: OutboxOperation = {
@@ -122,6 +153,8 @@ export function enqueueSyncOperation(
     type,
     tripId,
     payload: payload ? { ...payload } : undefined,
+    expensePayload: extra?.expensePayload,
+    settlementPayload: extra?.settlementPayload,
     createdAt: new Date().toISOString(),
   };
   const next = [...current, nextOp];
@@ -160,6 +193,16 @@ export function flushSyncQueue(
         result = await cloudUpdateTrip(head.payload);
       } else if (head.type === "delete_trip") {
         result = await cloudDeleteTrip(head.tripId);
+      } else if (head.type === "expense_action" && head.expensePayload) {
+        result = await cloudSubmitExpenseAction({
+          tripId: head.tripId,
+          ...head.expensePayload,
+        });
+      } else if (head.type === "settlement_action" && head.settlementPayload) {
+        result = await cloudSubmitSettlementAction({
+          tripId: head.tripId,
+          ...head.settlementPayload,
+        });
       } else {
         result = { ok: true, retriable: false };
       }

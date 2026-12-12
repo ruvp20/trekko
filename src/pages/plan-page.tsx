@@ -7,15 +7,17 @@ import { ClockIcon } from "@/components/icons/clock";
 import { CompassIcon } from "@/components/icons/compass";
 import { MapPinIcon } from "@/components/icons/map-pin";
 import { PlusIcon } from "@/components/icons/plus";
+import { WalletIcon } from "@/components/icons/wallet";
 import { InlineEdit } from "@/components/inline-edit";
 import { LiquidTabs } from "@/components/liquid-tabs";
 import { SegmentedControl } from "@/components/segmented-control";
 import { SortableList } from "@/components/sortable-list";
 import { StageTimeline, type TimelinePoint, type TimelineStage } from "@/components/stage-timeline";
 import { TaskCard, type TaskList } from "@/components/task-card";
-import { StopKindBadge } from "@/components/planner/category-icon";
+import { CategoryIconBadge, StopKindBadge } from "@/components/planner/category-icon";
 import { AddStopDialog } from "@/components/planner/modals";
-import { formatMoney } from "@/lib/trip-math";
+import { computeFinancialLedger, normalizeExpenseRecord } from "@/lib/expense-engine";
+import { convertINR, formatMoney, formatTripMoneyMinor } from "@/lib/trip-math";
 import { useTrips } from "@/context/trip-context";
 import { cn } from "@/lib/utils";
 import type { PackingTask } from "@/types/trip";
@@ -39,6 +41,10 @@ export function PlanPage() {
     reorderStops,
     togglePackingTask,
     addPackingTask,
+    openAddExpense,
+    setActiveTab,
+    setEditingExpense,
+    setExpenseModalOpen,
   } = useTrips();
 
   const [selectedDayNum, setSelectedDayNum] = React.useState<number>(
@@ -47,14 +53,15 @@ export function PlanPage() {
   const [viewMode, setViewMode] = React.useState<"timeline" | "reorder">("timeline");
   const [stopDialogOpen, setStopDialogOpen] = React.useState(false);
 
-  React.useEffect(() => {
-    if (!activeTrip) return;
-    if (!activeTrip.days.some((d) => d.dayNumber === selectedDayNum)) {
-      setSelectedDayNum(activeTrip.days[0]?.dayNumber ?? 1);
-    }
-  }, [activeTrip, selectedDayNum]);
+  const currentDay = activeTrip
+    ? activeTrip.days.find((d) => d.dayNumber === selectedDayNum) ?? activeTrip.days[0]
+    : undefined;
+  const ledger = React.useMemo(
+    () => (activeTrip ? computeFinancialLedger(activeTrip) : null),
+    [activeTrip]
+  );
 
-  if (!activeTrip) {
+  if (!activeTrip || !ledger) {
     return (
       <div className="flex flex-col gap-6">
         <div>
@@ -83,8 +90,15 @@ export function PlanPage() {
     );
   }
 
-  const currentDay =
-    activeTrip.days.find((d) => d.dayNumber === selectedDayNum) ?? activeTrip.days[0];
+  const baseCurrency = activeTrip.baseCurrency ?? "INR";
+  const dayExpenses = currentDay
+    ? activeTrip.expenses
+        .map((e) => normalizeExpenseRecord(e, baseCurrency))
+        .filter((e) => e.dayNumber === currentDay.dayNumber)
+    : [];
+  const daySpentBaseMinor = dayExpenses
+    .filter((e) => !e.isPersonal)
+    .reduce((acc, e) => acc + (e.baseAmountMinor ?? 0), 0);
 
   const stagePoints: TimelinePoint[] = (() => {
     if (!currentDay || currentDay.stops.length === 0) {
@@ -202,7 +216,15 @@ export function PlanPage() {
                   </h2>
                   <p className="text-[12px] text-muted-foreground">
                     {currentDay.subtitle} · {currentDay.stops.length}{" "}
-                    {currentDay.stops.length === 1 ? "stop" : "stops"}
+                    {currentDay.stops.length === 1 ? "stop" : "stops"} ·{" "}
+                    <span className="font-medium text-foreground tabular-nums">
+                      Spent{" "}
+                      {formatTripMoneyMinor(
+                        daySpentBaseMinor,
+                        baseCurrency,
+                        currency
+                      )}
+                    </span>
                   </p>
                 </div>
               </div>
@@ -282,6 +304,24 @@ export function PlanPage() {
                               <MapPinIcon size={12} />
                               {stop.location}
                             </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openAddExpense({
+                                  dayNumber: currentDay.dayNumber,
+                                  linkedStopId: stop.id,
+                                  title: stop.title,
+                                  originalAmountMajor:
+                                    stop.estimatedINR > 0
+                                      ? convertINR(stop.estimatedINR, baseCurrency)
+                                      : undefined,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
+                            >
+                              <WalletIcon size={11} />
+                              Log expense
+                            </button>
                           </div>
                         </div>
 
@@ -332,6 +372,118 @@ export function PlanPage() {
                 )}
               />
             )}
+
+            {/* Day X Logged Expenses Card */}
+            <div className="rounded-2xl border border-border bg-card p-4 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-heading text-[16px] font-bold">
+                    Day {currentDay.dayNumber} expenses ({dayExpenses.length})
+                  </h3>
+                  <p className="text-[11.5px] text-muted-foreground tabular-nums">
+                    Shared spent:{" "}
+                    <strong className="text-foreground">
+                      {formatTripMoneyMinor(
+                        daySpentBaseMinor,
+                        baseCurrency,
+                        currency
+                      )}
+                    </strong>{" "}
+                    {currentDay.plannedBudgetINR > 0 && (
+                      <>
+                        · Est. budget {formatMoney(currentDay.plannedBudgetINR, currency)}
+                      </>
+                    )}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {dayExpenses.length > 0 && (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => setActiveTab("expenses")}
+                    >
+                      View all
+                    </Button>
+                  )}
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    icon={<PlusIcon size={12} />}
+                    onClick={() =>
+                      openAddExpense({ dayNumber: currentDay.dayNumber })
+                    }
+                  >
+                    Add Day {currentDay.dayNumber} expense
+                  </Button>
+                </div>
+              </div>
+
+              {dayExpenses.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border bg-muted/20 px-3 py-3 text-center text-[12px] text-muted-foreground">
+                  No expenses logged for Day {currentDay.dayNumber} yet. Log from any stop above or tap Add.
+                </p>
+              ) : (
+                <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
+                  {dayExpenses.map((exp) => {
+                    const payer = activeTrip.members.find((m) => m.id === exp.paidById);
+                    const splitLabel = exp.isPersonal
+                      ? "Personal"
+                      : `${exp.splitWithIds.length} split · ${exp.splitMethod ?? "equal"}`;
+                    return (
+                      <div
+                        key={exp.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          setEditingExpense(exp);
+                          setExpenseModalOpen(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setEditingExpense(exp);
+                            setExpenseModalOpen(true);
+                          }
+                        }}
+                        className="flex items-center justify-between gap-3 bg-background/50 px-3 py-2.5 text-left hover:bg-muted/40 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <CategoryIconBadge
+                            category={exp.category}
+                            customCategories={activeTrip.customCategories}
+                            className="size-8"
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate text-[13px] font-semibold text-foreground">
+                              {exp.title}
+                            </div>
+                            <div className="truncate text-[11px] text-muted-foreground">
+                              {payer?.isSelf ? "You paid" : `${payer?.name ?? "Member"} paid`} ·{" "}
+                              {splitLabel}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right tabular-nums shrink-0">
+                          <div className="text-[13px] font-bold text-foreground">
+                            {formatTripMoneyMinor(
+                              exp.baseAmountMinor ?? 0,
+                              baseCurrency,
+                              currency
+                            )}
+                          </div>
+                          {ledger.netByMemberBaseMinor[ledger.selfId] !== undefined && (
+                            <div className="text-[10.5px] text-muted-foreground">
+                              Tap to edit split
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-col gap-5 lg:col-span-5">
