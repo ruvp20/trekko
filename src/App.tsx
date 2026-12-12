@@ -5,10 +5,12 @@ import {
   AddExpenseDialog,
   CreateTripDialog,
   JoinTripDialog,
+  LoginDialog,
 } from "@/components/planner/modals";
 import { TripProvider, useTrips } from "@/context/trip-context";
 import { ExpensesPage } from "@/pages/expenses-page";
 import { HomePage } from "@/pages/home-page";
+import { LandingPage } from "@/pages/landing-page";
 import { PlanPage } from "@/pages/plan-page";
 import { TripsPage } from "@/pages/trips-page";
 import { YouPage } from "@/pages/you-page";
@@ -63,17 +65,32 @@ function ActiveScreen() {
   );
 }
 
+function AppContent() {
+  const { isAuthenticated } = useTrips();
+
+  return (
+    <>
+      {isAuthenticated ? (
+        <AppShell>
+          <ActiveScreen />
+        </AppShell>
+      ) : (
+        <LandingPage />
+      )}
+      <AddExpenseDialog />
+      <CreateTripDialog />
+      <JoinTripDialog />
+      <LoginDialog />
+      <Toaster position="bottom-right" className="max-md:!bottom-[84px]" />
+    </>
+  );
+}
+
 export function App() {
   return (
     <RenderErrorBoundary>
       <TripProvider>
-        <AppShell>
-          <ActiveScreen />
-        </AppShell>
-        <AddExpenseDialog />
-        <CreateTripDialog />
-        <JoinTripDialog />
-        <Toaster position="bottom-right" className="max-md:!bottom-[84px]" />
+        <AppContent />
       </TripProvider>
     </RenderErrorBoundary>
   );

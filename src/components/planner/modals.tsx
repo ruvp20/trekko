@@ -931,3 +931,119 @@ export function AddStopDialog({
     </Dialog>
   );
 }
+
+export function LoginDialog() {
+  const {
+    loginModalOpen,
+    setLoginModalOpen,
+    loginWithCredentials,
+    continueLocalOffline,
+    isOnline,
+  } = useTrips();
+
+  const [username, setUsername] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [showPass, setShowPass] = React.useState(false);
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent, close: () => void) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    const res = await loginWithCredentials(username, password);
+    setLoading(false);
+    if (!res.ok) {
+      setError(res.error ?? "Check your username and password.");
+      return;
+    }
+    setPassword("");
+    close();
+  };
+
+  return (
+    <Dialog
+      open={loginModalOpen}
+      onOpenChange={(open) => {
+        setLoginModalOpen(open);
+        if (!open) {
+          setError(null);
+          setLoading(false);
+        }
+      }}
+      title="Welcome to trekko"
+      description={
+        isOnline
+          ? "Sign in with a simple username & password — new accounts are created automatically."
+          : "Offline detected — sign in locally or open your offline workspace."
+      }
+      size="sm"
+    >
+      {({ close }) => (
+        <form onSubmit={(e) => void handleSubmit(e, close)} className="flex flex-col gap-4">
+          <Input
+            label="Username"
+            placeholder="e.g. dhruv"
+            autoComplete="username"
+            value={username}
+            onValueChange={(v) => {
+              setUsername(v);
+              if (error) setError(null);
+            }}
+            clearable
+            autoFocus
+            required
+          />
+
+          <div className="flex flex-col gap-1.5">
+            <div className="relative">
+              <Input
+                label="Password"
+                type={showPass ? "text" : "password"}
+                placeholder="At least 4 characters"
+                autoComplete="current-password"
+                value={password}
+                onValueChange={(v) => {
+                  setPassword(v);
+                  if (error) setError(null);
+                }}
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPass((s) => !s)}
+                className="absolute right-2.5 bottom-2 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground cursor-pointer"
+              >
+                {showPass ? "Hide" : "Show"}
+              </button>
+            </div>
+          </div>
+
+          {error && <p className="text-[12px] font-medium text-destructive">{error}</p>}
+
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                continueLocalOffline();
+                close();
+              }}
+              className="text-[12px] font-medium text-muted-foreground underline-offset-4 hover:text-primary hover:underline cursor-pointer"
+            >
+              Use offline locally
+            </button>
+
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="ghost" onClick={close}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" disabled={loading}>
+                {loading ? "Signing in…" : "Login"}
+              </Button>
+            </div>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}

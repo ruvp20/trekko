@@ -231,13 +231,33 @@
   }
 }
 
+@keyframes trekko-letter-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.92);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
 .trekko-page-enter {
   animation: trekko-enter-rtl 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
 }
 
+.trekko-letter {
+  display: inline-block;
+  animation: trekko-letter-in 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity, filter;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .trekko-page-enter {
+  .trekko-page-enter,
+  .trekko-letter {
     animation: none;
   }
 }

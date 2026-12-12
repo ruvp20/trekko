@@ -1,12 +1,17 @@
 import * as React from "react";
 import {
   cloudCheckHealth,
-  cloudCreateTrip,
-  cloudDeleteTrip,
   cloudFetchTripsByIds,
   cloudJoinByCode,
-  cloudUpdateTrip,
+  cloudLogin,
 } from "@/lib/cloud-api";
+import {
+  clearSyncQueue,
+  enqueueSyncOperation,
+  flushSyncQueue,
+  loadSyncQueue,
+  readSyncQueueSync,
+} from "@/lib/sync-queue";
 import {
   connectTrekkoFolder,
   disconnectTrekkoFolder,
@@ -43,6 +48,32 @@ import type {
 } from "@/types/trip";
 
 const STORAGE_KEY = "trekko-state-v1";
+const AUTH_STORAGE_KEY = "trekko-auth-v1";
+
+export interface AuthSession {
+  username: string;
+  displayName: string;
+  mode: "account" | "local";
+}
+
+function detectStandalonePWA(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    Boolean((navigator as { standalone?: boolean }).standalone)
+  );
+}
+
+function loadAuthSession(): AuthSession | null {
+  try {
+    const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSession;
+    return parsed?.username ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 interface PersistedState {
   trips: Trip[];
@@ -135,8 +166,21 @@ interface TripContextValue {
   setTripModalOpen: (open: boolean) => void;
   joinModalOpen: boolean;
   setJoinModalOpen: (open: boolean) => void;
+  loginModalOpen: boolean;
+  setLoginModalOpen: (open: boolean) => void;
   pendingJoinCode: string;
   setPendingJoinCode: (code: string) => void;
+  authSession: AuthSession | null;
+  isAuthenticated: boolean;
+  loginWithCredentials: (
+    username: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  continueLocalOffline: () => void;
+  logoutToLanding: () => void;
+  isOnline: boolean;
+  pendingSyncCount: number;
+  isSyncingQueue: boolean;
   addExpense: (input: AddExpenseInput) => void;
   deleteExpense: (expenseId: string) => void;
   addTrip: (input: AddTripInput) => Trip;
@@ -174,11 +218,20 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const [expenseModalOpen, setExpenseModalOpen] = React.useState(false);
   const [tripModalOpen, setTripModalOpen] = React.useState(false);
   const [joinModalOpen, setJoinModalOpen] = React.useState(false);
+  const [loginModalOpen, setLoginModalOpen] = React.useState(false);
+  const [authSession, setAuthSession] = React.useState<AuthSession | null>(loadAuthSession);
   const [pendingJoinCode, setPendingJoinCode] = React.useState("");
   const [urlInviteTrip, setUrlInviteTrip] = React.useState<Trip | null>(null);
   const [installEvent, setInstallEvent] =
     React.useState<BeforeInstallPromptEvent | null>(null);
-  const [isStandalonePWA, setIsStandalonePWA] = React.useState(false);
+  const [isStandalonePWA, setIsStandalonePWA] = React.useState<boolean>(detectStandalonePWA);
+  const [isOnline, setIsOnline] = React.useState<boolean>(
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+  const [pendingSyncCount, setPendingSyncCount] = React.useState<number>(
+    () => readSyncQueueSync().length
+  );
+  const [isSyncingQueue, setIsSyncingQueue] = React.useState(false);
   const [localFolderInfo, setLocalFolderInfo] = React.useState<LocalFolderInfo>({
     status: "disconnected",
     folderName: null,
@@ -198,6 +251,44 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const resolvedGeoIdsRef = React.useRef(new Set<string>());
   const tripsRef = React.useRef(state.trips);
   tripsRef.current = state.trips;
+
+  const isAuthenticated = Boolean(authSession) || isStandalonePWA;
+
+  const drainSyncQueue = React.useCallback(async (announce = false) => {
+    const queue = await loadSyncQueue();
+    setPendingSyncCount(queue.length);
+    if (queue.length === 0) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+
+    setIsSyncingQueue(true);
+    try {
+      const res = await flushSyncQueue((progress) => {
+        setPendingSyncCount(progress.remaining);
+        if (progress.lastSyncedTrip) {
+          const synced = progress.lastSyncedTrip;
+          setCloudDbStatus((prev) =>
+            prev.available ? prev : { available: true, database: "trekko-db" }
+          );
+          setState((prev) => ({
+            ...prev,
+            trips: prev.trips.map((t) =>
+              t.id === synced.id && t.joinCode !== synced.joinCode
+                ? { ...t, joinCode: synced.joinCode }
+                : t
+            ),
+          }));
+        }
+      });
+      setPendingSyncCount(res.remaining);
+      if (announce && res.sent > 0 && res.remaining === 0) {
+        toast.success(
+          `Online · Synced ${res.sent} offline change${res.sent === 1 ? "" : "s"} one by one`
+        );
+      }
+    } finally {
+      setIsSyncingQueue(false);
+    }
+  }, []);
 
   const toSnapshot = React.useCallback(
     (s: PersistedState): DeviceWorkspaceSnapshot => ({
@@ -253,6 +344,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const health = await cloudCheckHealth();
       if (active && health?.ok) {
         setCloudDbStatus({ available: true, database: health.database });
+        await drainSyncQueue(false);
         const idsToSync = (
           deviceSnap?.trips?.length ? deviceSnap.trips : tripsRef.current
         ).map((t) => t.id);
@@ -285,12 +377,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [drainSyncQueue]);
 
   React.useEffect(() => {
-    const standalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      Boolean((navigator as { standalone?: boolean }).standalone);
+    const standalone = detectStandalonePWA();
     setIsStandalonePWA(standalone);
 
     const onBeforeInstall = (e: Event) => {
@@ -300,10 +390,20 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     const onInstalled = () => {
       setInstallEvent(null);
       setIsStandalonePWA(true);
-      toast.success("trekko installed to your device");
+      toast.success("trekko installed · Local offline PWA mode enabled");
     };
+    const handleOnline = () => {
+      setIsOnline(true);
+      void drainSyncQueue(true);
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onInstalled);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
 
     // Check URL invite query (?join=123456&d=...)
     const invite = decodeInviteFromUrl(window.location.search);
@@ -340,26 +440,33 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     return () => {
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onInstalled);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
       channelRef.current?.close();
     };
-  }, []);
+  }, [drainSyncQueue]);
 
   const activeTrip = React.useMemo(
     () => state.trips.find((t) => t.id === state.activeTripId) ?? state.trips[0] ?? null,
     [state.trips, state.activeTripId]
   );
 
-  const broadcastTrip = React.useCallback((trip: Trip, skipCloudPut = false) => {
-    publishTripToDirectory(trip);
-    if (!skipCloudPut) {
-      void cloudUpdateTrip(trip);
-    }
-    try {
-      channelRef.current?.postMessage({ type: "trip-updated", trip });
-    } catch {
-      // Ignore closed channel
-    }
-  }, []);
+  const broadcastTrip = React.useCallback(
+    (trip: Trip, skipCloudSync = false) => {
+      publishTripToDirectory(trip);
+      if (!skipCloudSync) {
+        const nextQueue = enqueueSyncOperation("update_trip", trip.id, trip);
+        setPendingSyncCount(nextQueue.length);
+        void drainSyncQueue(false);
+      }
+      try {
+        channelRef.current?.postMessage({ type: "trip-updated", trip });
+      } catch {
+        // Ignore closed channel
+      }
+    },
+    [drainSyncQueue]
+  );
 
   const mutateActiveTrip = React.useCallback(
     (updater: (trip: Trip) => Trip) => {
@@ -560,22 +667,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       setActiveTab("home");
       toast.success(`Trip created · Invite code ${joinCode}`);
 
-      void cloudCreateTrip(newTrip).then((saved) => {
-        if (!saved) return;
-        setCloudDbStatus((prev) =>
-          prev.available ? prev : { available: true, database: "trekko-db" }
-        );
-        if (saved.joinCode !== newTrip.joinCode) {
-          removeTripFromDirectory(newTrip.joinCode);
-          broadcastTrip(saved, true);
-          setState((prev) => ({
-            ...prev,
-            trips: prev.trips.map((t) =>
-              t.id === saved.id ? { ...t, joinCode: saved.joinCode } : t
-            ),
-          }));
-        }
-      });
+      const nextQueue = enqueueSyncOperation("create_trip", newTrip.id, newTrip);
+      setPendingSyncCount(nextQueue.length);
+      void drainSyncQueue(false);
 
       // Runtime geocoding refine if exact coordinates weren't supplied
       if (!input.destCoords && syncDest?.precision !== "exact") {
@@ -623,7 +717,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const target = state.trips.find((t) => t.id === tripId);
       if (!target) return;
       removeTripFromDirectory(target.joinCode);
-      void cloudDeleteTrip(tripId);
+      const nextQueue = enqueueSyncOperation("delete_trip", tripId);
+      setPendingSyncCount(nextQueue.length);
+      void drainSyncQueue(false);
       setState((prev) => {
         const remaining = prev.trips.filter((t) => t.id !== tripId);
         const nextActive =
@@ -639,7 +735,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           label: "Undo",
           onClick: () => {
             broadcastTrip(target, true);
-            void cloudCreateTrip(target);
+            const undoQ = enqueueSyncOperation("create_trip", target.id, target);
+            setPendingSyncCount(undoQ.length);
+            void drainSyncQueue(false);
             setState((prev) => ({
               ...prev,
               trips: [target, ...prev.trips],
@@ -649,7 +747,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         },
       });
     },
-    [broadcastTrip, state.trips]
+    [broadcastTrip, drainSyncQueue, state.trips]
   );
 
   const joinTripByCode = React.useCallback(
@@ -736,6 +834,20 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         window.history.replaceState({}, "", window.location.pathname);
       }
 
+      if (!authSession && !isStandalonePWA) {
+        const guestSession: AuthSession = {
+          username: cleanMember.toLowerCase() || "traveler",
+          displayName: cleanMember,
+          mode: "local",
+        };
+        try {
+          window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(guestSession));
+        } catch {
+          // Ignore storage error
+        }
+        setAuthSession(guestSession);
+      }
+
       setActiveTab("home");
       toast.success(
         alreadyMember
@@ -744,7 +856,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       );
       return true;
     },
-    [broadcastTrip, state.trips, state.userName, urlInviteTrip]
+    [authSession, broadcastTrip, isStandalonePWA, state.trips, state.userName, urlInviteTrip]
   );
 
   const regenerateJoinCode = React.useCallback(
@@ -974,6 +1086,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const clearAllTrips = React.useCallback(() => {
     hydratedDeviceRef.current = true;
+    clearSyncQueue();
+    setPendingSyncCount(0);
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem("trekko-shared-trips-v1");
     const emptyState: PersistedState = {
@@ -989,6 +1103,64 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     setActiveTab("home");
     toast.success("All trip data cleared");
   }, [state.currency, state.userName, toSnapshot]);
+
+  const loginWithCredentials = React.useCallback(
+    async (
+      username: string,
+      password: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const res = await cloudLogin(username, password);
+      if (!res.ok || !res.user) {
+        return { ok: false, error: res.error ?? "Unable to log in." };
+      }
+      const nextSession: AuthSession = {
+        username: res.user.username,
+        displayName: res.user.displayName,
+        mode: "account",
+      };
+      try {
+        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextSession));
+      } catch {
+        // Ignore storage error
+      }
+      setAuthSession(nextSession);
+      setUserName(res.user.displayName);
+      setLoginModalOpen(false);
+      toast.success(
+        res.isNew
+          ? `Welcome to trekko, ${res.user.displayName}`
+          : `Signed in as ${res.user.displayName}`
+      );
+      void drainSyncQueue(false);
+      return { ok: true };
+    },
+    [drainSyncQueue, setUserName]
+  );
+
+  const continueLocalOffline = React.useCallback(() => {
+    const nextSession: AuthSession = {
+      username: "local",
+      displayName: state.userName || "You",
+      mode: "local",
+    };
+    try {
+      window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextSession));
+    } catch {
+      // Ignore storage error
+    }
+    setAuthSession(nextSession);
+    toast.success("Using local offline workspace");
+  }, [state.userName]);
+
+  const logoutToLanding = React.useCallback(() => {
+    try {
+      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
+    setAuthSession(null);
+    setActiveTab("home");
+  }, []);
 
   const connectLocalFolder = React.useCallback(async () => {
     try {
@@ -1068,6 +1240,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const syncCloudTrips = React.useCallback(async () => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      toast.error("You are offline — changes remain queued locally");
+      return;
+    }
     const health = await cloudCheckHealth();
     if (!health?.ok) {
       setCloudDbStatus({ available: false, database: null });
@@ -1075,9 +1251,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     setCloudDbStatus({ available: true, database: health.database });
-    for (const trip of state.trips) {
-      await cloudCreateTrip(trip);
-    }
+    await drainSyncQueue(false);
     const remote = await cloudFetchTripsByIds(state.trips.map((t) => t.id));
     if (remote) {
       const byId = new Map(remote.map((t) => [t.id, t]));
@@ -1098,7 +1272,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }));
     }
     toast.success(`Synced with Cloudflare D1 (${health.database})`);
-  }, [state.trips]);
+  }, [drainSyncQueue, state.trips]);
 
   const promptInstallPWA = React.useCallback(async () => {
     if (!installEvent) return;
@@ -1123,8 +1297,18 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     setTripModalOpen,
     joinModalOpen,
     setJoinModalOpen,
+    loginModalOpen,
+    setLoginModalOpen,
     pendingJoinCode,
     setPendingJoinCode,
+    authSession,
+    isAuthenticated,
+    loginWithCredentials,
+    continueLocalOffline,
+    logoutToLanding,
+    isOnline,
+    pendingSyncCount,
+    isSyncingQueue,
     addExpense,
     deleteExpense,
     addTrip,

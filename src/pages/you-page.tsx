@@ -37,6 +37,12 @@ export function YouPage() {
     importBackupJson,
     cloudDbStatus,
     syncCloudTrips,
+    authSession,
+    setLoginModalOpen,
+    logoutToLanding,
+    isOnline,
+    pendingSyncCount,
+    isSyncingQueue,
   } = useTrips();
 
   const importRef = React.useRef<HTMLInputElement>(null);
@@ -78,7 +84,7 @@ export function YouPage() {
                 size="lg"
               />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-heading text-[20px] font-bold">
                     <InlineEdit
                       label="Your name"
@@ -87,13 +93,30 @@ export function YouPage() {
                     />
                   </h2>
                   <Badge tone="primary" size="sm">
-                    trekko
+                    {isStandalonePWA
+                      ? "PWA Local"
+                      : authSession?.mode === "account"
+                        ? `@${authSession.username}`
+                        : "trekko"}
                   </Badge>
                 </div>
                 <p className="text-[12.5px] text-muted-foreground">
                   Click your name to update how it appears in trip splits.
                 </p>
               </div>
+              {authSession?.mode === "account" && !isStandalonePWA ? (
+                <Button variant="ghost" size="sm" onClick={logoutToLanding}>
+                  Log out
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setLoginModalOpen(true)}
+                >
+                  {authSession?.mode === "account" ? "Switch user" : "Login"}
+                </Button>
+              )}
             </div>
 
             <div className="mt-5 grid grid-cols-3 gap-2.5 border-t border-border pt-4">
@@ -213,13 +236,19 @@ export function YouPage() {
                     Device storage (trekko folder)
                   </h3>
                   <p className="mt-1 text-[12.5px] text-muted-foreground">
-                    {localFolderInfo.status === "connected"
-                      ? `Syncing trips, plans, and cover photos into "${localFolderInfo.folderName ?? "trekko"}/" on your device.`
-                      : localFolderInfo.status === "needs-permission"
-                        ? `Permission needed to resume auto-saving to "${localFolderInfo.folderName ?? "trekko"}/".`
-                        : pickerSupported
-                          ? "Pick a location on your device to save a real trekko/ folder with trekko-workspace.json, per-trip files, and covers/."
-                          : "Automatically stores data inside the browser's private on-device trekko storage (OPFS + IndexedDB). Export JSON backups anytime."}
+                    {pendingSyncCount > 0
+                      ? !isOnline
+                        ? `Offline: ${pendingSyncCount} change${pendingSyncCount === 1 ? "" : "s"} queued — will send one by one when internet arrives.`
+                        : isSyncingQueue
+                          ? `Sending ${pendingSyncCount} queued update(s) to Cloudflare D1 one by one…`
+                          : `${pendingSyncCount} change(s) ready to sync to D1.`
+                      : localFolderInfo.status === "connected"
+                        ? `Syncing trips, plans, and cover photos into "${localFolderInfo.folderName ?? "trekko"}/" on your device.`
+                        : localFolderInfo.status === "needs-permission"
+                          ? `Permission needed to resume auto-saving to "${localFolderInfo.folderName ?? "trekko"}/".`
+                          : pickerSupported
+                            ? "Pick a location on your device to save a real trekko/ folder with trekko-workspace.json, per-trip files, and covers/."
+                            : "Automatically stores data inside the browser's private on-device trekko storage (OPFS + IndexedDB). Export JSON backups anytime."}
                   </p>
                 </div>
               </div>

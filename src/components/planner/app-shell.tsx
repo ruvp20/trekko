@@ -28,6 +28,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setJoinModalOpen,
     currency,
     setCurrency,
+    isOnline,
+    pendingSyncCount,
+    isSyncingQueue,
+    isStandalonePWA,
   } = useTrips();
 
   const [shareOpen, setShareOpen] = React.useState(false);
@@ -215,6 +219,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {(!isOnline || pendingSyncCount > 0 || isSyncingQueue || isStandalonePWA) && (
+              <span
+                title={
+                  !isOnline
+                    ? `Offline mode (${pendingSyncCount} queued locally)`
+                    : isSyncingQueue
+                      ? `Sending ${pendingSyncCount} offline update(s) one by one`
+                      : pendingSyncCount > 0
+                        ? `${pendingSyncCount} pending upload(s)`
+                        : "Running locally in offline-ready PWA mode"
+                }
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-2.5 py-1 text-[11px] font-medium text-primary tabular-nums"
+              >
+                <span
+                  className={`size-1.5 rounded-full ${
+                    !isOnline
+                      ? "bg-[#d9a14a]"
+                      : isSyncingQueue
+                        ? "bg-primary animate-pulse"
+                        : "bg-[#1f7353]"
+                  }`}
+                />
+                {!isOnline
+                  ? pendingSyncCount > 0
+                    ? `Offline · ${pendingSyncCount} queued`
+                    : "Offline"
+                  : isSyncingQueue
+                    ? `Syncing (${pendingSyncCount} left)`
+                    : pendingSyncCount > 0
+                      ? `${pendingSyncCount} queued`
+                      : "PWA Local"}
+              </span>
+            )}
             <div className="hidden xl:block">
               <CommandPalette
                 items={commandItems}

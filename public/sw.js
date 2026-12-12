@@ -1,4 +1,4 @@
-const CACHE_NAME = "trekko-v2";
+const CACHE_NAME = "trekko-v3";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -41,7 +41,9 @@ self.addEventListener("fetch", (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           return response;
         })
-        .catch(() => caches.match("/index.html"))
+        .catch(() =>
+          caches.match("/index.html").then((cached) => cached || caches.match("/"))
+        )
     );
     return;
   }

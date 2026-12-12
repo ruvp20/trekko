@@ -55,6 +55,11 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   await db
     .prepare("CREATE INDEX IF NOT EXISTS idx_trips_join_code ON trips (join_code)")
     .run();
+  await db
+    .prepare(
+      "CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, display_name TEXT NOT NULL, salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)"
+    )
+    .run();
   schemaReady = true;
 }
 
