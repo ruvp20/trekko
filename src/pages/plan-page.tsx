@@ -186,7 +186,10 @@ export function PlanPage() {
       </div>
 
       {currentDay && (
-        <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <section
+          key={currentDay.dayNumber}
+          className="trekko-page-enter grid grid-cols-1 gap-5 lg:grid-cols-12"
+        >
           <div className="flex flex-col gap-4 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
               <div className="flex items-center gap-3.5">

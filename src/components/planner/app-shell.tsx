@@ -13,7 +13,6 @@ import { LiquidTabs } from "@/components/liquid-tabs";
 import { PillSelect } from "@/components/pill-select";
 import { ShareInviteDialog } from "@/components/planner/modals";
 import { useTrips } from "@/context/trip-context";
-import { cn } from "@/lib/utils";
 import type { NavTab } from "@/types/trip";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -194,7 +193,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       label: t.name,
                       description: `${t.destination} · ${t.joinCode}`,
                     }))}
-                    className="max-w-[140px] sm:max-w-[165px]"
+                    className="max-w-[165px] sm:max-w-[200px]"
                   />
                 </div>
               </>
@@ -257,40 +256,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pt-5 sm:px-6 sm:pt-7">
+      <main className="mx-auto max-w-6xl overflow-x-clip px-4 pt-5 sm:px-6 sm:pt-7">
         {children}
       </main>
 
-      {/* Improved floating mobile bottom bar */}
+      {/* Mobile bottom dock with LiquidTabs spring pill transition */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md rounded-[24px] border border-border/90 bg-card/95 p-1.5 shadow-[0_12px_32px_rgba(6,64,43,0.14)] backdrop-blur-xl"
+        className="md:hidden fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md"
       >
-        <div className="grid grid-cols-5 gap-1">
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={active ? "page" : undefined}
-                onClick={() => {
-                  setActiveTab(item.id);
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-0.5 rounded-[18px] min-h-[48px] px-1 py-1.5 text-[10.5px] font-semibold transition-all duration-200 active:scale-[0.95] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-                  active
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
-                )}
-              >
-                {item.icon(active)}
-                <span className="leading-none">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <LiquidTabs
+          layout="dock"
+          block
+          label="Mobile navigation"
+          value={activeTab}
+          onValueChange={(next) => {
+            setActiveTab(next as NavTab);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          tabs={navItems.map((item) => ({
+            value: item.id,
+            label: item.label,
+            icon: item.icon(activeTab === item.id),
+          }))}
+          className="bg-card/95 shadow-[0_12px_32px_rgba(6,64,43,0.16)] backdrop-blur-xl"
+        />
       </nav>
 
       <ShareInviteDialog

@@ -73,7 +73,8 @@ export function encodeInviteLink(trip: Trip): string {
   url.hash = "";
   url.searchParams.set("join", trip.joinCode);
   try {
-    const bytes = new TextEncoder().encode(JSON.stringify(trip));
+    const shareableTrip: Trip = { ...trip, heroImage: undefined };
+    const bytes = new TextEncoder().encode(JSON.stringify(shareableTrip));
     let bin = "";
     for (let i = 0; i < bytes.length; i += 1) {
       bin += String.fromCharCode(bytes[i]);

@@ -1,5 +1,17 @@
 import * as React from "react";
-import { resolveDestinationCoords } from "@/data/constants";
+import {
+  connectTrekkoFolder,
+  disconnectTrekkoFolder,
+  downloadWorkspaceJson,
+  getLocalFolderInfo,
+  loadWorkspaceFromDevice,
+  parseWorkspaceFile,
+  reconnectTrekkoFolder,
+  syncWorkspaceToDevice,
+  type DeviceWorkspaceSnapshot,
+  type LocalFolderInfo,
+} from "@/lib/device-storage";
+import { resolvePlaceAsync, resolvePlaceSync } from "@/lib/geocoder";
 import {
   SYNC_CHANNEL_NAME,
   decodeInviteFromUrl,
@@ -83,6 +95,10 @@ export interface AddTripInput {
   endDate: string;
   budgetINR: number;
   coTravelers?: string[];
+  heroImage?: string;
+  destCoords?: { lat: number; lon: number };
+  originCoords?: { lat: number; lon: number };
+  country?: string;
 }
 
 export interface AddStopInput {
@@ -121,6 +137,7 @@ interface TripContextValue {
   regenerateJoinCode: (tripId: string) => string;
   renameTrip: (tripId: string, name: string) => void;
   updateTripNotes: (tripId: string, notes: string) => void;
+  updateTripCover: (tripId: string, heroImage: string | undefined) => void;
   toggleStopDone: (dayNumber: number, stopId: string) => void;
   addStop: (input: AddStopInput) => void;
   reorderStops: (dayNumber: number, nextStops: ItineraryStop[]) => void;
@@ -131,6 +148,12 @@ interface TripContextValue {
   canInstallPWA: boolean;
   isStandalonePWA: boolean;
   promptInstallPWA: () => Promise<void>;
+  localFolderInfo: LocalFolderInfo;
+  connectLocalFolder: () => Promise<void>;
+  reconnectLocalFolder: () => Promise<void>;
+  disconnectLocalFolder: () => Promise<void>;
+  exportBackupJson: () => void;
+  importBackupJson: (file: File) => Promise<void>;
 }
 
 const TripContext = React.createContext<TripContextValue | null>(null);
@@ -146,18 +169,72 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const [installEvent, setInstallEvent] =
     React.useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalonePWA, setIsStandalonePWA] = React.useState(false);
+  const [localFolderInfo, setLocalFolderInfo] = React.useState<LocalFolderInfo>({
+    status: "disconnected",
+    folderName: null,
+    opfsActive: false,
+    lastSyncedAt: null,
+  });
 
   const channelRef = React.useRef<BroadcastChannel | null>(null);
+  const hydratedDeviceRef = React.useRef(false);
+  const resolvedGeoIdsRef = React.useRef(new Set<string>());
 
-  // Sync trips across tabs via BroadcastChannel and localStorage directory
+  const toSnapshot = React.useCallback(
+    (s: PersistedState): DeviceWorkspaceSnapshot => ({
+      version: 1,
+      app: "trekko",
+      updatedAt: new Date().toISOString(),
+      userName: s.userName,
+      currency: s.currency,
+      activeTripId: s.activeTripId,
+      trips: s.trips,
+    }),
+    []
+  );
+
+  // Sync trips across localStorage, directory, IndexedDB, OPFS (/trekko), and connected OS trekko folder
   React.useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       state.trips.forEach(publishTripToDirectory);
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage quota errors (full images still persist in IndexedDB + OPFS + OS trekko folder)
     }
-  }, [state]);
+
+    if (!hydratedDeviceRef.current) return;
+    const snap = toSnapshot(state);
+    void syncWorkspaceToDevice(snap).then(async () => {
+      const info = await getLocalFolderInfo();
+      setLocalFolderInfo(info);
+    });
+  }, [state, toSnapshot]);
+
+  // Hydrate from IndexedDB/OPFS/connected trekko folder if localStorage was empty, and check folder status
+  React.useEffect(() => {
+    let active = true;
+    void (async () => {
+      const deviceSnap = await loadWorkspaceFromDevice();
+      if (!active) return;
+      setState((prev) => {
+        if (prev.trips.length === 0 && deviceSnap && deviceSnap.trips.length > 0) {
+          return {
+            trips: deviceSnap.trips,
+            activeTripId: deviceSnap.activeTripId ?? deviceSnap.trips[0]?.id ?? null,
+            currency: deviceSnap.currency ?? prev.currency,
+            userName: deviceSnap.userName ?? prev.userName,
+          };
+        }
+        return prev;
+      });
+      hydratedDeviceRef.current = true;
+      const info = await getLocalFolderInfo();
+      if (active) setLocalFolderInfo(info);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   React.useEffect(() => {
     const standalone =
@@ -380,18 +457,32 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       ]);
       const joinCode = generateJoinCode(existingCodes);
       const originCity = input.originCity?.trim() || "Home";
+      const hasExplicitOrigin = originCity.toLowerCase() !== "home";
+      const syncDest = resolvePlaceSync(input.destination);
+      const syncOrigin = hasExplicitOrigin ? resolvePlaceSync(originCity) : null;
+      const destCoords =
+        input.destCoords ??
+        (syncDest ? { lat: syncDest.lat, lon: syncDest.lon } : undefined);
+      const originCoords =
+        input.originCoords ??
+        (syncOrigin ? { lat: syncOrigin.lat, lon: syncOrigin.lon } : undefined);
       const todayISO = getTodayISO();
+      const tripId = `trip-${Date.now()}`;
 
       const newTrip: Trip = {
-        id: `trip-${Date.now()}`,
+        id: tripId,
         name: input.name,
         destination: input.destination,
-        country: input.destination.includes(",")
-          ? input.destination.split(",").pop()?.trim() || ""
-          : "",
+        country:
+          input.country ??
+          syncDest?.country ??
+          (input.destination.includes(",")
+            ? input.destination.split(",").pop()?.trim() || ""
+            : ""),
         originCity,
-        originCoords: resolveDestinationCoords(originCity),
-        destCoords: resolveDestinationCoords(input.destination),
+        originCoords,
+        destCoords,
+        heroImage: input.heroImage,
         startDate: input.startDate,
         endDate: input.endDate,
         status: input.endDate < todayISO ? "completed" : "upcoming",
@@ -405,6 +496,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         settledTransfers: {},
       };
 
+      hydratedDeviceRef.current = true;
       broadcastTrip(newTrip);
       setState((prev) => ({
         ...prev,
@@ -413,6 +505,43 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }));
       setActiveTab("home");
       toast.success(`Trip created · Invite code ${joinCode}`);
+
+      // Runtime geocoding refine if exact coordinates weren't supplied
+      if (!input.destCoords && syncDest?.precision !== "exact") {
+        void resolvePlaceAsync(input.destination).then((resolved) => {
+          if (!resolved) return;
+          resolvedGeoIdsRef.current.add(tripId);
+          setState((prev) => ({
+            ...prev,
+            trips: prev.trips.map((t) =>
+              t.id === tripId
+                ? {
+                    ...t,
+                    destCoords: { lat: resolved.lat, lon: resolved.lon },
+                    country: t.country || resolved.country,
+                  }
+                : t
+            ),
+          }));
+        });
+      } else if (destCoords) {
+        resolvedGeoIdsRef.current.add(tripId);
+      }
+
+      if (hasExplicitOrigin && !input.originCoords && syncOrigin?.precision !== "exact") {
+        void resolvePlaceAsync(originCity).then((resolved) => {
+          if (!resolved) return;
+          setState((prev) => ({
+            ...prev,
+            trips: prev.trips.map((t) =>
+              t.id === tripId
+                ? { ...t, originCoords: { lat: resolved.lat, lon: resolved.lon } }
+                : t
+            ),
+          }));
+        });
+      }
+
       return newTrip;
     },
     [broadcastTrip, state.trips, state.userName]
@@ -571,6 +700,65 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     [broadcastTrip]
   );
 
+  const updateTripCover = React.useCallback(
+    (tripId: string, heroImage: string | undefined) => {
+      hydratedDeviceRef.current = true;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((t) => {
+          if (t.id !== tripId) return t;
+          const updated = { ...t, heroImage };
+          broadcastTrip(updated);
+          return updated;
+        }),
+      }));
+      toast.success(heroImage ? "Cover photo updated" : "Cover photo removed");
+    },
+    [broadcastTrip]
+  );
+
+  // Runtime location recognition for any loaded/imported trip lacking coordinates or whose destination changed
+  React.useEffect(() => {
+    state.trips.forEach((trip) => {
+      if (resolvedGeoIdsRef.current.has(trip.id)) return;
+      resolvedGeoIdsRef.current.add(trip.id);
+
+      const syncDest = resolvePlaceSync(trip.destination);
+      if (!trip.destCoords && syncDest) {
+        setState((prev) => ({
+          ...prev,
+          trips: prev.trips.map((t) =>
+            t.id === trip.id
+              ? {
+                  ...t,
+                  destCoords: { lat: syncDest.lat, lon: syncDest.lon },
+                  country: t.country || syncDest.country,
+                }
+              : t
+          ),
+        }));
+      }
+
+      if (!trip.destCoords || syncDest?.precision !== "exact") {
+        void resolvePlaceAsync(trip.destination).then((resolved) => {
+          if (!resolved) return;
+          setState((prev) => ({
+            ...prev,
+            trips: prev.trips.map((t) =>
+              t.id === trip.id
+                ? {
+                    ...t,
+                    destCoords: { lat: resolved.lat, lon: resolved.lon },
+                    country: t.country || resolved.country,
+                  }
+                : t
+            ),
+          }));
+        });
+      }
+    });
+  }, [state.trips]);
+
   const toggleStopDone = React.useCallback(
     (dayNumber: number, stopId: string) => {
       mutateActiveTrip((trip) => ({
@@ -680,17 +868,99 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   );
 
   const clearAllTrips = React.useCallback(() => {
+    hydratedDeviceRef.current = true;
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem("trekko-shared-trips-v1");
-    setState({
+    const emptyState: PersistedState = {
       trips: [],
       activeTripId: null,
       currency: state.currency,
       userName: state.userName,
+    };
+    setState(emptyState);
+    void syncWorkspaceToDevice(toSnapshot(emptyState)).then(async () => {
+      setLocalFolderInfo(await getLocalFolderInfo());
     });
     setActiveTab("home");
     toast.success("All trip data cleared");
-  }, [state.currency, state.userName]);
+  }, [state.currency, state.userName, toSnapshot]);
+
+  const connectLocalFolder = React.useCallback(async () => {
+    try {
+      const snap = toSnapshot(state);
+      const { info, restoredWorkspace } = await connectTrekkoFolder(snap);
+      setLocalFolderInfo(info);
+      hydratedDeviceRef.current = true;
+      if (restoredWorkspace && restoredWorkspace.trips.length > 0) {
+        setState({
+          trips: restoredWorkspace.trips,
+          activeTripId:
+            restoredWorkspace.activeTripId ?? restoredWorkspace.trips[0]?.id ?? null,
+          currency: restoredWorkspace.currency ?? state.currency,
+          userName: restoredWorkspace.userName ?? state.userName,
+        });
+        toast.success(
+          `Restored ${restoredWorkspace.trips.length} trip(s) from trekko folder`
+        );
+      } else {
+        toast.success(`Connected local folder "${info.folderName ?? "trekko"}"`);
+      }
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") return;
+      toast.error(err instanceof Error ? err.message : "Could not connect local folder");
+    }
+  }, [state, toSnapshot]);
+
+  const reconnectLocalFolder = React.useCallback(async () => {
+    try {
+      const { info, restoredWorkspace } = await reconnectTrekkoFolder();
+      setLocalFolderInfo(info);
+      hydratedDeviceRef.current = true;
+      if (restoredWorkspace && restoredWorkspace.trips.length > 0 && state.trips.length === 0) {
+        setState({
+          trips: restoredWorkspace.trips,
+          activeTripId:
+            restoredWorkspace.activeTripId ?? restoredWorkspace.trips[0]?.id ?? null,
+          currency: restoredWorkspace.currency ?? state.currency,
+          userName: restoredWorkspace.userName ?? state.userName,
+        });
+      }
+      if (info.status === "connected") {
+        await syncWorkspaceToDevice(toSnapshot(state));
+        setLocalFolderInfo(await getLocalFolderInfo());
+        toast.success(`Synced with local "${info.folderName ?? "trekko"}" folder`);
+      }
+    } catch {
+      toast.error("Folder permission was declined");
+    }
+  }, [state, toSnapshot]);
+
+  const disconnectLocalFolder = React.useCallback(async () => {
+    const info = await disconnectTrekkoFolder();
+    setLocalFolderInfo(info);
+    toast("Disconnected local folder sync");
+  }, []);
+
+  const exportBackupJson = React.useCallback(() => {
+    downloadWorkspaceJson(toSnapshot(state));
+    toast.success("Downloaded trekko-workspace.json");
+  }, [state, toSnapshot]);
+
+  const importBackupJson = React.useCallback(async (file: File) => {
+    try {
+      const imported = await parseWorkspaceFile(file);
+      hydratedDeviceRef.current = true;
+      setState({
+        trips: imported.trips,
+        activeTripId: imported.activeTripId ?? imported.trips[0]?.id ?? null,
+        currency: imported.currency,
+        userName: imported.userName,
+      });
+      toast.success(`Imported ${imported.trips.length} trip(s) from backup`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Invalid backup file");
+    }
+  }, []);
 
   const promptInstallPWA = React.useCallback(async () => {
     if (!installEvent) return;
@@ -725,6 +995,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     regenerateJoinCode,
     renameTrip,
     updateTripNotes,
+    updateTripCover,
     toggleStopDone,
     addStop,
     reorderStops,
@@ -735,6 +1006,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     canInstallPWA: Boolean(installEvent),
     isStandalonePWA,
     promptInstallPWA,
+    localFolderInfo,
+    connectLocalFolder,
+    reconnectLocalFolder,
+    disconnectLocalFolder,
+    exportBackupJson,
+    importBackupJson,
   };
 
   return <TripContext.Provider value={value}>{children}</TripContext.Provider>;

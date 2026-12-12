@@ -50,6 +50,8 @@ export interface LiquidTabsProps {
   size?: "sm" | "md" | "lg";
   /** Fill the parent with equal tabs. */
   block?: boolean;
+  /** Compact inline row (default) or vertical icon+label mobile dock. */
+  layout?: "inline" | "dock";
   className?: string;
 }
 
@@ -116,7 +118,7 @@ const colorOf = (tab?: LiquidTab) => tab?.color ?? "var(--primary)";
 
 type Mark = { x: number; w: number };
 
-export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, size = "md", block, className = "" }: LiquidTabsProps) {
+export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, size = "md", block, layout = "inline", className = "" }: LiquidTabsProps) {
   const reduced = useInteractionReducedMotion();
   const [own, setOwn] = React.useState(defaultValue ?? tabs[0]?.value);
   const current = value !== undefined ? value : own;
@@ -307,22 +309,31 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
     rowRef.current?.querySelector<HTMLElement>(`[data-liquid-tab="${CSS.escape(tab.value)}"]`)?.focus();
   };
 
-  const sizes = SIZES[size];
+  const sizes =
+    layout === "dock"
+      ? {
+          row: "h-[58px] p-1.5",
+          tab: "flex-col px-1 py-1 text-[10.5px] font-semibold leading-none gap-1 [&_svg]:size-[17px]",
+        }
+      : SIZES[size];
+  const isDock = layout === "dock";
+  const shellRadius = isDock ? "rounded-[24px]" : "rounded-full";
+  const cellRadius = isDock ? "rounded-[18px]" : "rounded-full";
   const isNav = tabs.some((t) => t.href);
-  const row = `flex items-stretch ${block ? "w-full" : "w-max"}`;
-  const cell = `flex min-w-0 items-center justify-center whitespace-nowrap rounded-full font-medium ${sizes.tab} ${block ? "flex-1 basis-0" : ""}`;
+  const row = `flex items-stretch ${block || isDock ? "w-full" : "w-max"}`;
+  const cell = `flex min-w-0 items-center justify-center whitespace-nowrap ${cellRadius} font-medium ${sizes.tab} ${block || isDock ? "flex-1 basis-0" : ""}`;
   const activeTab = tabs.find((t) => t.value === current);
 
   return (
-    <div className={`relative isolate rounded-full bg-background outline outline-1 -outline-offset-1 outline-border ${MATERIAL_RECESS} ${block ? "w-full" : "w-fit max-w-full"} ${className}`}>
-      <div className="overflow-x-auto overflow-y-clip rounded-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className={`relative isolate ${shellRadius} bg-background outline outline-1 -outline-offset-1 outline-border ${MATERIAL_RECESS} ${block || isDock ? "w-full" : "w-fit max-w-full"} ${className}`}>
+      <div className={`overflow-x-auto overflow-y-clip ${shellRadius} [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
         <div
           ref={rowRef}
           data-current={current}
           role={isNav ? undefined : "tablist"}
           aria-label={isNav ? undefined : label}
           onKeyDown={isNav ? undefined : onKeyDown}
-          className={`relative grid select-none ${sizes.row} ${block ? "w-full grid-cols-[minmax(0,1fr)]" : "w-max"}`}
+          className={`relative grid select-none ${sizes.row} ${block || isDock ? "w-full grid-cols-[minmax(0,1fr)]" : "w-max"}`}
         >
           {/* What's under the highlight: the dark copy of the labels. Before the first measure the chosen tab paints its own drop. */}
           <div aria-hidden="true" className={`${row} [grid-area:1/1]`}>

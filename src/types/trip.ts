@@ -77,8 +77,8 @@ export interface Trip {
   destination: string;
   country: string;
   originCity: string;
-  originCoords: { lat: number; lon: number };
-  destCoords: { lat: number; lon: number };
+  originCoords?: { lat: number; lon: number };
+  destCoords?: { lat: number; lon: number };
   startDate: string;
   endDate: string;
   status: TripStatus;

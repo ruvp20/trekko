@@ -4,7 +4,10 @@ An open-source Progressive Web App (PWA) for planning trips, day-by-day itinerar
 
 ## Features
 
-- **Clean start, no test seed**: Starts empty with clean `EmptyState` flows and persistent browser storage (`localStorage`) + `BroadcastChannel` tab sync.
+- **Clean start & on-device `trekko/` folder storage**: Starts empty (`localStorage` + IndexedDB + Origin Private File System `trekko/`) and can sync directly into a local `trekko/` folder on your device (`trekko-workspace.json`, per-trip JSON files under `trips/`, and cover photos under `covers/`) via the File System Access API or JSON import/export.
+- **Cover photos**: Upload, preview, change, or remove cover photos when creating a trip, from the Home hero card, or directly on Trips cards (compressed client-side to JPEG).
+- **Runtime world map geocoding**: Recognizes cities, regions, and countries at runtime (Open-Meteo + Nominatim geocoding with an expanded offline gazetteer) and pins trip dots accurately at their resolved destinations.
+- **Liquid navigation & RTL transitions**: Hairline `LiquidTabs` spring pill transition on both desktop navigation and the floating mobile bottom dock, with right-to-left page transitions.
 - **6-digit trip invite codes**: Every created trip generates a randomized 6-digit code (`joinCode`) with one-click copy (`CopyButton`), shareable invite link (`?join=CODE&d=...`), and instant code verification via Hairline `CodeInput`.
 - **Trip deletion with undo**: Delete any trip from `Trips` via confirmation dialog with toast undo recovery.
 - **Essential Hairline UI charts & controls**:

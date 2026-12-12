@@ -42,7 +42,7 @@ export interface LiveMapProps extends Omit<React.HTMLAttributes<HTMLDivElement>,
   /** Recent events, oldest first; each id seen for the first time pings. */
   pings: MapPing[];
   /** Places that are always marked. */
-  markers?: (MapPoint & { label?: string })[];
+  markers?: (MapPoint & { label?: string; active?: boolean })[];
   /** How long a ping's light takes to fade, in ms. */
   afterglow?: number;
   /** Show the card for the newest ping. */
@@ -150,7 +150,11 @@ const bounds = (poly: number[]) => {
   return [x0, y0, x1, y1];
 };
 
-export const project = (p: MapPoint) => ({ x: p.lon - LON0, y: (LAT0 - p.lat) * SY });
+export const project = (p: MapPoint) => {
+  const lon = Math.min(180, Math.max(LON0, p.lon));
+  const lat = Math.min(LAT0, Math.max(LAT1, p.lat));
+  return { x: lon - LON0, y: (LAT0 - lat) * SY };
+};
 
 /** The dot field, worked out once: a staggered grid sampled against the coastlines. */
 let field: { dots: { x: number; y: number; lat: number; lon: number }[]; path: string } | null = null;
@@ -269,18 +273,22 @@ function Route({ from, to, reduced }: { from: MapPoint; to: MapPoint; reduced: b
 export function LiveMap({ pings, markers = [], afterglow = 9000, showLabel = true, className = "", ...props }: LiveMapProps) {
   const reduced = useReducedMotion();
   const { path } = React.useMemo(() => dotField(), []);
-  // Keep the pings recent enough to still be glowing, keyed so each new id plays once.
-  const [live, setLive] = React.useState<(MapPing & { at: number })[]>([]);
-  const seen = React.useRef(new Set<string | number>());
+  // Track ping animations keyed by id+coords so coordinate updates or active selection re-trigger cleanly.
+  const [live, setLive] = React.useState<(MapPing & { at: number; coordKey: string })[]>([]);
+  const seen = React.useRef(new Set<string>());
   React.useEffect(() => {
-    const fresh = pings.filter((p) => !seen.current.has(p.id));
+    const withKeys = pings.map((p) => ({
+      ...p,
+      coordKey: `${p.id}:${p.lat.toFixed(3)},${p.lon.toFixed(3)}`,
+    }));
+    const fresh = withKeys.filter((p) => !seen.current.has(p.coordKey));
     if (!fresh.length) return;
-    fresh.forEach((p) => seen.current.add(p.id));
+    fresh.forEach((p) => seen.current.add(p.coordKey));
     const now = Date.now();
     setLive((l) => [...l.filter((p) => now - p.at < afterglow), ...fresh.map((p) => ({ ...p, at: now }))]);
   }, [pings, afterglow]);
 
-  const newest = live[live.length - 1];
+  const newest = pings[pings.length - 1] ?? live[live.length - 1];
   const spot = newest ? project(newest) : null;
   // The card sits above and to the right of the point, and swings away from whichever edge is close.
   const right = spot ? spot.x / W > 0.68 : false;
@@ -291,7 +299,7 @@ export function LiveMap({ pings, markers = [], afterglow = 9000, showLabel = tru
       <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" aria-hidden="true">
         <path d={path} fill="var(--muted-foreground)" fillOpacity={0.4} />
         {live.map((p) => (
-          <g key={p.id}>
+          <g key={p.coordKey}>
             <Glow at={p} afterglow={afterglow} reduced={reduced} />
             {p.from && <Route from={p.from} to={p} reduced={reduced} />}
             <Ripple at={p} reduced={reduced} />
@@ -300,9 +308,29 @@ export function LiveMap({ pings, markers = [], afterglow = 9000, showLabel = tru
         {markers.map((m, i) => {
           const p = project(m);
           return (
-            <g key={i}>
-              <circle cx={p.x} cy={p.y} r={2.4} fill="var(--background)" stroke="var(--foreground)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-              <circle cx={p.x} cy={p.y} r={1} fill="var(--foreground)" />
+            <g key={`${m.lat}:${m.lon}:${i}`}>
+              {m.active && (
+                <circle
+                  cx={p.x}
+                  cy={p.y}
+                  r={5}
+                  fill="var(--primary)"
+                  fillOpacity={0.16}
+                  stroke="var(--primary)"
+                  strokeWidth={0.9}
+                  vectorEffect="non-scaling-stroke"
+                />
+              )}
+              <circle
+                cx={p.x}
+                cy={p.y}
+                r={m.active ? 2.5 : 1.9}
+                fill="var(--background)"
+                stroke="var(--primary)"
+                strokeWidth={1.1}
+                vectorEffect="non-scaling-stroke"
+              />
+              <circle cx={p.x} cy={p.y} r={m.active ? 1.25 : 0.9} fill="var(--primary)" />
             </g>
           );
         })}

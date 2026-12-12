@@ -7,6 +7,8 @@ import { CopyButton } from "@/components/copy-button";
 import { CurrencyInput } from "@/components/currency-input";
 import { DateRangePicker, type DateRange, type DateRangePreset } from "@/components/date-range-picker";
 import { Dialog } from "@/components/dialog";
+import { CameraIcon } from "@/components/icons/camera";
+import { MapPinIcon } from "@/components/icons/map-pin";
 import { SparklesIcon } from "@/components/icons/sparkles";
 import { TrashIcon } from "@/components/icons/trash";
 import { Input } from "@/components/input";
@@ -14,6 +16,8 @@ import { RatioBalancer, type RatioSegment } from "@/components/ratio-balancer";
 import { SegmentedControl } from "@/components/segmented-control";
 import { Select } from "@/components/select";
 import { CURRENCIES, EXPENSE_CATEGORIES } from "@/data/constants";
+import { resolvePlaceAsync, resolvePlaceSync, type GeocodedPlace } from "@/lib/geocoder";
+import { compressCoverPhoto } from "@/lib/image-utils";
 import { encodeInviteLink, normalizeJoinCode } from "@/lib/join-code";
 import { getTodayISO, toINR } from "@/lib/trip-math";
 import { useTrips } from "@/context/trip-context";
@@ -300,14 +304,111 @@ export function CreateTripDialog() {
     currency === "INR" ? 20000 : currency === "USD" ? 300 : 280
   );
   const [coTravelers, setCoTravelers] = React.useState("");
+  const [heroImage, setHeroImage] = React.useState<string | undefined>(undefined);
+  const [destPreview, setDestPreview] = React.useState<GeocodedPlace | null>(null);
+  const [originPreview, setOriginPreview] = React.useState<GeocodedPlace | null>(null);
+  const [locatingDest, setLocatingDest] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const coverInputRef = React.useRef<HTMLInputElement>(null);
 
-  const handleSubmit = (e: React.FormEvent, close: () => void) => {
+  React.useEffect(() => {
+    const trimmed = destination.trim();
+    if (!trimmed) {
+      setDestPreview(null);
+      setLocatingDest(false);
+      return;
+    }
+    const sync = resolvePlaceSync(trimmed);
+    if (sync) setDestPreview(sync);
+    if (sync?.precision === "exact") {
+      setLocatingDest(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setLocatingDest(true);
+    const timer = window.setTimeout(() => {
+      void resolvePlaceAsync(trimmed, controller.signal)
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            if (res) setDestPreview(res);
+            setLocatingDest(false);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setLocatingDest(false);
+        });
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [destination]);
+
+  React.useEffect(() => {
+    const trimmed = originCity.trim();
+    if (!trimmed || trimmed.toLowerCase() === "home") {
+      setOriginPreview(null);
+      return;
+    }
+    const sync = resolvePlaceSync(trimmed);
+    if (sync) setOriginPreview(sync);
+    if (sync?.precision === "exact") return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void resolvePlaceAsync(trimmed, controller.signal).then((res) => {
+        if (!controller.signal.aborted && res) setOriginPreview(res);
+      });
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [originCity]);
+
+  const handleCoverFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const compressed = await compressCoverPhoto(file);
+      setHeroImage(compressed);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not attach cover photo.");
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent, close: () => void) => {
     e.preventDefault();
     if (!name.trim() || !destination.trim()) {
       setError("Please enter a trip name and destination.");
       return;
     }
+
+    setSubmitting(true);
+    let finalDest = destPreview;
+    if (!finalDest || finalDest.precision === "country") {
+      const fastResolve = await Promise.race([
+        resolvePlaceAsync(destination.trim()),
+        new Promise<null>((r) => window.setTimeout(() => r(null), 1200)),
+      ]);
+      if (fastResolve) finalDest = fastResolve;
+    }
+
+    let finalOrigin = originPreview;
+    const cleanOrigin = originCity.trim();
+    if (cleanOrigin && cleanOrigin.toLowerCase() !== "home" && !finalOrigin) {
+      const fastOrigin = await Promise.race([
+        resolvePlaceAsync(cleanOrigin),
+        new Promise<null>((r) => window.setTimeout(() => r(null), 900)),
+      ]);
+      if (fastOrigin) finalOrigin = fastOrigin;
+    }
+
     const startISO = range.start.toISOString().slice(0, 10);
     const endISO = range.end.toISOString().slice(0, 10);
     const extraNames = coTravelers
@@ -318,16 +419,24 @@ export function CreateTripDialog() {
     addTrip({
       name: name.trim(),
       destination: destination.trim(),
-      originCity: originCity.trim() || "Home",
+      originCity: cleanOrigin || "Home",
       startDate: startISO,
       endDate: endISO,
       budgetINR: toINR(budget ?? 20000, currency),
       coTravelers: extraNames,
+      heroImage,
+      destCoords: finalDest ? { lat: finalDest.lat, lon: finalDest.lon } : undefined,
+      originCoords: finalOrigin ? { lat: finalOrigin.lat, lon: finalOrigin.lon } : undefined,
+      country: finalDest?.country || undefined,
     });
     setName("");
     setDestination("");
     setOriginCity("");
     setCoTravelers("");
+    setHeroImage(undefined);
+    setDestPreview(null);
+    setOriginPreview(null);
+    setSubmitting(false);
     setError(null);
     close();
   };
@@ -344,7 +453,7 @@ export function CreateTripDialog() {
       size="md"
     >
       {({ close }) => (
-        <form onSubmit={(e) => handleSubmit(e, close)} className="flex flex-col gap-4">
+        <form onSubmit={(e) => void handleSubmit(e, close)} className="flex flex-col gap-4">
           <Input
             label="Trip name"
             placeholder="e.g. Goa getaway, Kyoto spring"
@@ -357,25 +466,97 @@ export function CreateTripDialog() {
             required
           />
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input
-              label="Destination"
-              placeholder="e.g. Goa, India"
-              value={destination}
-              onValueChange={(v) => {
-                setDestination(v);
-                if (error) setError(null);
-              }}
-              clearable
-              required
+          <div className="flex flex-col gap-1.5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input
+                label="Destination"
+                placeholder="e.g. Paris, France or Udaipur"
+                value={destination}
+                onValueChange={(v) => {
+                  setDestination(v);
+                  if (error) setError(null);
+                }}
+                clearable
+                required
+              />
+              <Input
+                label="Starting from (optional)"
+                placeholder="e.g. Mumbai"
+                value={originCity}
+                onValueChange={setOriginCity}
+                clearable
+              />
+            </div>
+
+            {destination.trim() && (
+              <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                <MapPinIcon size={12} className="text-primary shrink-0" />
+                {destPreview ? (
+                  <span>
+                    Map pin: <strong className="font-medium text-foreground">{destPreview.displayName}</strong>{" "}
+                    <span className="tabular-nums">
+                      ({destPreview.lat.toFixed(2)}°, {destPreview.lon.toFixed(2)}°)
+                    </span>
+                  </span>
+                ) : locatingDest ? (
+                  <span>Finding location on world map…</span>
+                ) : (
+                  <span>Will locate on world map once submitted</span>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-medium text-foreground">Cover photo (optional)</span>
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => void handleCoverFile(e)}
+              className="sr-only"
             />
-            <Input
-              label="Starting from (optional)"
-              placeholder="e.g. Mumbai"
-              value={originCity}
-              onValueChange={setOriginCity}
-              clearable
-            />
+            {heroImage ? (
+              <div className="relative h-28 w-full overflow-hidden rounded-xl border border-border">
+                <img
+                  src={heroImage}
+                  alt="Trip cover preview"
+                  className="h-full w-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
+                <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    icon={<CameraIcon size={12} />}
+                    onClick={() => coverInputRef.current?.click()}
+                    className="bg-white/95 text-foreground hover:bg-white"
+                  >
+                    Change
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    icon={<TrashIcon size={12} />}
+                    onClick={() => setHeroImage(undefined)}
+                    className="bg-white/95 text-destructive hover:bg-white"
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => coverInputRef.current?.click()}
+                className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/35 px-4 py-3 text-[12.5px] font-medium text-muted-foreground transition-colors hover:border-primary/45 hover:bg-secondary/45 hover:text-foreground cursor-pointer"
+              >
+                <CameraIcon size={15} className="text-primary" />
+                Upload cover photo (JPG, PNG, WebP)
+              </button>
+            )}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -414,8 +595,8 @@ export function CreateTripDialog() {
             <Button type="button" variant="ghost" onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary">
-              Create trip
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting ? "Creating…" : "Create trip"}
             </Button>
           </div>
         </form>

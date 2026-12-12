@@ -37,18 +37,30 @@ class RenderErrorBoundary extends React.Component<
 function ActiveScreen() {
   const { activeTab } = useTrips();
 
+  let screen: React.ReactNode;
   switch (activeTab) {
     case "home":
-      return <HomePage />;
+      screen = <HomePage />;
+      break;
     case "trips":
-      return <TripsPage />;
+      screen = <TripsPage />;
+      break;
     case "plan":
-      return <PlanPage />;
+      screen = <PlanPage />;
+      break;
     case "expenses":
-      return <ExpensesPage />;
+      screen = <ExpensesPage />;
+      break;
     case "you":
-      return <YouPage />;
+      screen = <YouPage />;
+      break;
   }
+
+  return (
+    <div key={activeTab} className="trekko-page-enter">
+      {screen}
+    </div>
+  );
 }
 
 export function App() {
@@ -61,7 +73,7 @@ export function App() {
         <AddExpenseDialog />
         <CreateTripDialog />
         <JoinTripDialog />
-        <Toaster position="bottom-right" />
+        <Toaster position="bottom-right" className="max-md:!bottom-[84px]" />
       </TripProvider>
     </RenderErrorBoundary>
   );

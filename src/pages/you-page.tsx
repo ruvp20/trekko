@@ -4,6 +4,7 @@ import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { GlobeIcon } from "@/components/icons/globe";
+import { LuggageIcon } from "@/components/icons/luggage";
 import { SparklesIcon } from "@/components/icons/sparkles";
 import { TrashIcon } from "@/components/icons/trash";
 import { UsersIcon } from "@/components/icons/users";
@@ -11,6 +12,7 @@ import { InlineEdit } from "@/components/inline-edit";
 import { NumberRoll } from "@/components/number-roll";
 import { Select } from "@/components/select";
 import { CURRENCIES } from "@/data/constants";
+import { isDirectoryPickerSupported } from "@/lib/device-storage";
 import { formatMoney } from "@/lib/trip-math";
 import { useTrips } from "@/context/trip-context";
 import type { CurrencyCode } from "@/types/trip";
@@ -27,7 +29,22 @@ export function YouPage() {
     canInstallPWA,
     isStandalonePWA,
     promptInstallPWA,
+    localFolderInfo,
+    connectLocalFolder,
+    reconnectLocalFolder,
+    disconnectLocalFolder,
+    exportBackupJson,
+    importBackupJson,
   } = useTrips();
+
+  const importRef = React.useRef<HTMLInputElement>(null);
+  const pickerSupported = isDirectoryPickerSupported();
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) await importBackupJson(file);
+  };
 
   const totalDays = React.useMemo(
     () => trips.reduce((acc, t) => acc + t.days.length, 0),
@@ -181,6 +198,112 @@ export function YouPage() {
                 Install trekko app
               </Button>
             )}
+          </div>
+
+          <div className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
+                  <LuggageIcon size={16} />
+                </span>
+                <div>
+                  <h3 className="font-heading text-[18px] font-bold">
+                    Device storage (trekko folder)
+                  </h3>
+                  <p className="mt-1 text-[12.5px] text-muted-foreground">
+                    {localFolderInfo.status === "connected"
+                      ? `Syncing trips, plans, and cover photos into "${localFolderInfo.folderName ?? "trekko"}/" on your device.`
+                      : localFolderInfo.status === "needs-permission"
+                        ? `Permission needed to resume auto-saving to "${localFolderInfo.folderName ?? "trekko"}/".`
+                        : pickerSupported
+                          ? "Pick a location on your device to save a real trekko/ folder with trekko-workspace.json, per-trip files, and covers/."
+                          : "Automatically stores data inside the browser's private on-device trekko storage (OPFS + IndexedDB). Export JSON backups anytime."}
+                  </p>
+                </div>
+              </div>
+              <Badge
+                tone={
+                  localFolderInfo.status === "connected"
+                    ? "success"
+                    : localFolderInfo.status === "needs-permission"
+                      ? "warning"
+                      : "primary"
+                }
+                size="sm"
+                dot
+              >
+                {localFolderInfo.status === "connected"
+                  ? "Folder synced"
+                  : localFolderInfo.status === "needs-permission"
+                    ? "Reconnect"
+                    : localFolderInfo.opfsActive
+                      ? "OPFS active"
+                      : "Local"}
+              </Badge>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {pickerSupported && localFolderInfo.status === "needs-permission" && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void reconnectLocalFolder()}
+                >
+                  Reconnect {localFolderInfo.folderName ?? "trekko"} folder
+                </Button>
+              )}
+
+              {pickerSupported && localFolderInfo.status !== "connected" && (
+                <Button
+                  variant={localFolderInfo.status === "needs-permission" ? "outline" : "primary"}
+                  size="sm"
+                  onClick={() => void connectLocalFolder()}
+                >
+                  Connect trekko folder
+                </Button>
+              )}
+
+              {pickerSupported && localFolderInfo.status === "connected" && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void connectLocalFolder()}
+                  >
+                    Change folder
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void disconnectLocalFolder()}
+                  >
+                    Disconnect
+                  </Button>
+                </>
+              )}
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={exportBackupJson}
+              >
+                Export backup (.json)
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => importRef.current?.click()}
+              >
+                Import .json
+              </Button>
+              <input
+                ref={importRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => void handleImportFile(e)}
+                className="sr-only"
+              />
+            </div>
           </div>
 
           <div className="rounded-2xl border border-border bg-card p-5 flex items-center justify-between gap-4">

@@ -6,11 +6,13 @@ import { DonutChart } from "@/components/donut-chart";
 import { EmptyState } from "@/components/empty-state";
 import { ArrowUpRightIcon } from "@/components/icons/arrow-up-right";
 import { CalendarIcon } from "@/components/icons/calendar";
+import { CameraIcon } from "@/components/icons/camera";
 import { ClockIcon } from "@/components/icons/clock";
 import { CompassIcon } from "@/components/icons/compass";
 import { LiveTrendIcon } from "@/components/icons/live-trend";
 import { MapPinIcon } from "@/components/icons/map-pin";
 import { PlusIcon } from "@/components/icons/plus";
+import { TrashIcon } from "@/components/icons/trash";
 import { UsersIcon } from "@/components/icons/users";
 import { WalletIcon } from "@/components/icons/wallet";
 import { NumberRoll } from "@/components/number-roll";
@@ -18,7 +20,9 @@ import { PillarChart, type PillarRange } from "@/components/pillar-chart";
 import { SegmentedControl } from "@/components/segmented-control";
 import { CategoryIconBadge } from "@/components/planner/category-icon";
 import { ShareInviteDialog } from "@/components/planner/modals";
+import { toast } from "@/components/toast-stack";
 import { CURRENCIES } from "@/data/constants";
+import { compressCoverPhoto } from "@/lib/image-utils";
 import {
   computeCategoryBreakdown,
   computeGroupLedger,
@@ -38,10 +42,24 @@ export function HomePage() {
     setExpenseModalOpen,
     setTripModalOpen,
     setJoinModalOpen,
+    updateTripCover,
   } = useTrips();
 
   const [donutVariant, setDonutVariant] = React.useState<"gauge" | "donut">("gauge");
   const [inviteOpen, setInviteOpen] = React.useState(false);
+  const heroCoverRef = React.useRef<HTMLInputElement>(null);
+
+  const handleCoverPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !activeTrip) return;
+    try {
+      const dataUrl = await compressCoverPhoto(file);
+      updateTripCover(activeTrip.id, dataUrl);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not upload cover photo");
+    }
+  };
 
   const cfg = CURRENCIES[currency];
   const moneyFormat = React.useMemo(() => getCurrencyFormatOptions(currency), [currency]);
@@ -338,23 +356,70 @@ export function HomePage() {
             }
           }}
           className="group relative min-h-[240px] lg:min-h-full lg:col-span-7 overflow-hidden rounded-[22px] bg-[#06402B] text-white shadow-[0_14px_38px_rgba(6,64,43,0.16)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 82% 18%, rgba(233, 180, 92, 0.24), transparent 44%), radial-gradient(circle at 18% 82%, rgba(47, 166, 119, 0.35), transparent 52%), linear-gradient(145deg, #06402B 0%, #0A5338 58%, #042D1E 100%)",
-          }}
+          style={
+            activeTrip.heroImage
+              ? undefined
+              : {
+                  backgroundImage:
+                    "radial-gradient(circle at 82% 18%, rgba(233, 180, 92, 0.24), transparent 44%), radial-gradient(circle at 18% 82%, rgba(47, 166, 119, 0.35), transparent 52%), linear-gradient(145deg, #06402B 0%, #0A5338 58%, #042D1E 100%)",
+                }
+          }
         >
+          {activeTrip.heroImage && (
+            <>
+              <img
+                src={activeTrip.heroImage}
+                alt={activeTrip.name}
+                className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-t from-[#042D1E]/90 via-[#042D1E]/40 to-[#042D1E]/55"
+              />
+            </>
+          )}
+          <input
+            ref={heroCoverRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => void handleCoverPick(e)}
+            className="sr-only"
+          />
           <div className="relative z-10 flex h-full flex-col justify-between p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/12 px-3 py-1 text-[10.5px] font-bold tracking-[0.05em] backdrop-blur-md">
                 {statusTag} · {activeTrip.members.length}{" "}
                 {activeTrip.members.length === 1 ? "MEMBER" : "MEMBERS"}
               </span>
-              <Badge
-                tone="neutral"
-                className="bg-white/15 text-white border-white/25 backdrop-blur-md tabular-nums"
+              <div
+                className="flex items-center gap-1.5"
+                onClick={(e) => e.stopPropagation()}
               >
-                {`Code ${activeTrip.joinCode}`}
-              </Badge>
+                <button
+                  type="button"
+                  onClick={() => heroCoverRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/25 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition-colors hover:bg-black/45 cursor-pointer"
+                >
+                  <CameraIcon size={12} />
+                  {activeTrip.heroImage ? "Change cover" : "Add cover"}
+                </button>
+                {activeTrip.heroImage && (
+                  <button
+                    type="button"
+                    aria-label="Remove cover photo"
+                    onClick={() => updateTripCover(activeTrip.id, undefined)}
+                    className="grid size-6 place-items-center rounded-full border border-white/25 bg-black/25 text-white backdrop-blur-md transition-colors hover:bg-black/45 cursor-pointer"
+                  >
+                    <TrashIcon size={11} />
+                  </button>
+                )}
+                <Badge
+                  tone="neutral"
+                  className="bg-white/15 text-white border-white/25 backdrop-blur-md tabular-nums"
+                >
+                  {`Code ${activeTrip.joinCode}`}
+                </Badge>
+              </div>
             </div>
 
             <div className="flex items-end justify-between gap-4">

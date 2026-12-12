@@ -5,6 +5,7 @@ import { Button } from "@/components/button";
 import { CopyButton } from "@/components/copy-button";
 import { EmptyState } from "@/components/empty-state";
 import { CalendarIcon } from "@/components/icons/calendar";
+import { CameraIcon } from "@/components/icons/camera";
 import { CompassIcon } from "@/components/icons/compass";
 import { MapPinIcon } from "@/components/icons/map-pin";
 import { PlusIcon } from "@/components/icons/plus";
@@ -14,6 +15,8 @@ import { LiveMap, type MapPing } from "@/components/live-map";
 import { Progress } from "@/components/progress";
 import { SegmentedControl } from "@/components/segmented-control";
 import { DeleteTripDialog, ShareInviteDialog } from "@/components/planner/modals";
+import { toast } from "@/components/toast-stack";
+import { compressCoverPhoto } from "@/lib/image-utils";
 import {
   computeGroupLedger,
   formatMoney,
@@ -31,12 +34,29 @@ export function TripsPage() {
     setActiveTab,
     setTripModalOpen,
     setJoinModalOpen,
+    updateTripCover,
     currency,
   } = useTrips();
 
   const [statusFilter, setStatusFilter] = React.useState<"all" | TripStatus>("all");
   const [shareTrip, setShareTrip] = React.useState<Trip | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<Trip | null>(null);
+  const [coverTargetId, setCoverTargetId] = React.useState<string | null>(null);
+  const cardCoverInputRef = React.useRef<HTMLInputElement>(null);
+
+  const handleCardCoverChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !coverTargetId) return;
+    try {
+      const dataUrl = await compressCoverPhoto(file);
+      updateTripCover(coverTargetId, dataUrl);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not upload cover photo");
+    } finally {
+      setCoverTargetId(null);
+    }
+  };
 
   const filteredTrips = React.useMemo(() => {
     if (statusFilter === "all") return trips;
@@ -44,28 +64,37 @@ export function TripsPage() {
   }, [statusFilter, trips]);
 
   const mapPings: MapPing[] = React.useMemo(() => {
-    if (trips.length === 0) return [];
-    const ordered = activeTrip
-      ? [...trips.filter((t) => t.id !== activeTrip.id), activeTrip]
-      : trips;
-    return ordered.map((t) => ({
-      id: t.id,
-      lat: t.destCoords.lat,
-      lon: t.destCoords.lon,
-      from: t.originCoords,
-      label: `${t.name} · ${formatMoney(t.budgetINR, currency)}`,
-      detail: `${t.originCity} → ${t.destination}`,
-    }));
+    const located = trips.filter((t) => Boolean(t.destCoords));
+    if (located.length === 0) return [];
+    const ordered = activeTrip?.destCoords
+      ? [...located.filter((t) => t.id !== activeTrip.id), activeTrip]
+      : located;
+    return ordered.map((t) => {
+      const hasOrigin = Boolean(
+        t.originCoords && t.originCity.trim().toLowerCase() !== "home"
+      );
+      return {
+        id: t.id,
+        lat: t.destCoords!.lat,
+        lon: t.destCoords!.lon,
+        from: hasOrigin ? t.originCoords : undefined,
+        label: `${t.name} · ${formatMoney(t.budgetINR, currency)}`,
+        detail: hasOrigin ? `${t.originCity} → ${t.destination}` : t.destination,
+      };
+    });
   }, [activeTrip, currency, trips]);
 
   const mapMarkers = React.useMemo(
     () =>
-      trips.map((t) => ({
-        lat: t.destCoords.lat,
-        lon: t.destCoords.lon,
-        label: t.destination,
-      })),
-    [trips]
+      trips
+        .filter((t) => Boolean(t.destCoords))
+        .map((t) => ({
+          lat: t.destCoords!.lat,
+          lon: t.destCoords!.lon,
+          label: t.destination,
+          active: t.id === activeTrip?.id,
+        })),
+    [activeTrip?.id, trips]
   );
 
   return (
@@ -134,7 +163,7 @@ export function TripsPage() {
             <LiveMap
               pings={mapPings}
               markers={mapMarkers}
-              className="h-full min-h-[270px] !bg-card"
+              className="h-full min-h-[270px] rounded-[22px] border border-border !bg-card p-2"
             />
           </div>
 
@@ -176,41 +205,55 @@ export function TripsPage() {
                         : "border-border hover:border-primary/40"
                     )}
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-heading truncate text-[19px] font-bold tracking-[-0.01em] text-foreground">
-                            {trip.name}
-                          </h3>
-                          <Badge
-                            tone={tone}
-                            size="sm"
-                            dot={trip.status === "upcoming" ? "pulse" : false}
-                          >
-                            {trip.status.toUpperCase()}
-                          </Badge>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
-                          <span className="inline-flex items-center gap-1">
-                            <MapPinIcon size={12} />
-                            {trip.destination}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <CalendarIcon size={12} />
-                            {formatTripDateSpan(trip.startDate, trip.endDate)}
-                          </span>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="flex min-w-0 items-start gap-3">
+                        {trip.heroImage && (
+                          <img
+                            src={trip.heroImage}
+                            alt={trip.name}
+                            className="size-12 shrink-0 rounded-xl border border-border object-cover"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-heading truncate text-[19px] font-bold tracking-[-0.01em] text-foreground">
+                              {trip.name}
+                            </h3>
+                            <Badge
+                              tone={tone}
+                              size="sm"
+                              dot={trip.status === "upcoming" ? "pulse" : false}
+                            >
+                              {trip.status.toUpperCase()}
+                            </Badge>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
+                            <span className="inline-flex items-center gap-1">
+                              <MapPinIcon size={12} />
+                              {trip.destination}
+                              {!trip.destCoords && (
+                                <span className="text-[10.5px] text-primary">
+                                  · Locating…
+                                </span>
+                              )}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <CalendarIcon size={12} />
+                              {formatTripDateSpan(trip.startDate, trip.endDate)}
+                            </span>
+                          </div>
                         </div>
                       </div>
 
                       <div
-                        className="flex items-center gap-1.5"
+                        className="flex shrink-0 items-center justify-between gap-1 sm:justify-end"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="flex items-center gap-1 rounded-full border border-border bg-secondary/50 pl-2.5 pr-1 py-0.5">
+                        <div className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-secondary/50 pl-2.5 pr-1 py-0.5">
                           <button
                             type="button"
                             onClick={() => setShareTrip(trip)}
-                            className="text-[11px] font-semibold text-primary tabular-nums cursor-pointer hover:underline"
+                            className="whitespace-nowrap text-[11px] font-semibold text-primary tabular-nums cursor-pointer hover:underline"
                           >
                             Code {trip.joinCode}
                           </button>
@@ -222,13 +265,26 @@ export function TripsPage() {
                           />
                         </div>
 
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Delete ${trip.name}`}
-                          onClick={() => setDeleteTarget(trip)}
-                          icon={<TrashIcon size={14} className="text-destructive" />}
-                        />
+                        <div className="flex items-center gap-0.5">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Change cover photo for ${trip.name}`}
+                            onClick={() => {
+                              setCoverTargetId(trip.id);
+                              cardCoverInputRef.current?.click();
+                            }}
+                            icon={<CameraIcon size={14} className="text-primary" />}
+                          />
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Delete ${trip.name}`}
+                            onClick={() => setDeleteTarget(trip)}
+                            icon={<TrashIcon size={14} className="text-destructive" />}
+                          />
+                        </div>
                       </div>
                     </div>
 
@@ -296,6 +352,14 @@ export function TripsPage() {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
+      />
+
+      <input
+        ref={cardCoverInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => void handleCardCoverChange(e)}
+        className="sr-only"
       />
     </div>
   );
