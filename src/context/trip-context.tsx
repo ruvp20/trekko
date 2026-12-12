@@ -1,9 +1,10 @@
 import * as React from "react";
 import {
   cloudCheckHealth,
-  cloudFetchTripsByIds,
+  cloudFetchMyTrips,
   cloudJoinByCode,
   cloudLogin,
+  getStableLocalDeviceId,
 } from "@/lib/cloud-api";
 import {
   clearSyncQueue,
@@ -14,36 +15,22 @@ import {
   type ExpenseOutboxPayload,
   type SettlementOutboxPayload,
 } from "@/lib/sync-queue";
-import {
-  connectTrekkoFolder,
-  disconnectTrekkoFolder,
-  downloadWorkspaceJson,
-  getLocalFolderInfo,
-  loadWorkspaceFromDevice,
-  parseWorkspaceFile,
-  reconnectTrekkoFolder,
-  syncWorkspaceToDevice,
-  type DeviceWorkspaceSnapshot,
-  type LocalFolderInfo,
-} from "@/lib/device-storage";
 import { resolvePlaceAsync, resolvePlaceSync } from "@/lib/geocoder";
 import {
   SYNC_CHANNEL_NAME,
   decodeInviteFromUrl,
-  findTripInDirectory,
   generateJoinCode,
   normalizeJoinCode,
-  publishTripToDirectory,
-  readSharedDirectory,
-  removeTripFromDirectory,
 } from "@/lib/join-code";
 import {
   computeFinancialLedger,
   convertMinorUnits,
   fromMinorUnits,
   getDefaultExchangeRate,
+  isTripOwner,
   legacySplitTypeFromMethod,
   normalizeCategoryId,
+  resolveTripRole,
   toMinorUnits,
 } from "@/lib/expense-engine";
 import { getTodayISO, initialsOf } from "@/lib/trip-math";
@@ -67,9 +54,11 @@ import type {
   Trip,
   TripExpense,
   TripNotification,
+  TripRole,
 } from "@/types/trip";
 
-const STORAGE_KEY = "trekko-state-v1";
+const LEGACY_STORAGE_KEY = "trekko-state-v1";
+const WORKSPACE_KEY_PREFIX = "trekko-state-v1:";
 const AUTH_STORAGE_KEY = "trekko-auth-v1";
 
 export interface AuthSession {
@@ -97,6 +86,64 @@ function loadAuthSession(): AuthSession | null {
   }
 }
 
+function workspaceStorageKey(
+  session: AuthSession | null,
+  standalonePWA: boolean
+): string | null {
+  if (session?.username) {
+    return `${WORKSPACE_KEY_PREFIX}${session.username.trim().toLowerCase()}`;
+  }
+  if (standalonePWA) {
+    return `${WORKSPACE_KEY_PREFIX}local`;
+  }
+  return null;
+}
+
+function requesterIdForSession(
+  session: AuthSession | null,
+  standalonePWA: boolean
+): string | null {
+  if (session?.username) {
+    const u = session.username.trim().toLowerCase();
+    return u === "local" ? getStableLocalDeviceId() : u;
+  }
+  if (standalonePWA) {
+    return getStableLocalDeviceId();
+  }
+  return null;
+}
+
+function localizeTripForUser(
+  trip: Trip,
+  requesterId: string | null,
+  fallbackName: string
+): Trip {
+  const q = requesterId?.trim().toLowerCase() ?? "";
+  const f = fallbackName.trim().toLowerCase();
+  const selfMemberId =
+    (q ? trip.members.find((m) => m.username?.toLowerCase() === q)?.id : undefined) ??
+    (q && trip.ownerUsername?.toLowerCase() === q
+      ? trip.ownerMemberId ?? trip.members.find((m) => m.role === "owner")?.id
+      : undefined) ??
+    (f ? trip.members.find((m) => !m.username && m.name.toLowerCase() === f)?.id : undefined) ??
+    trip.members.find((m) => m.isSelf)?.id;
+
+  return {
+    ...trip,
+    members: trip.members.map((m) => ({
+      ...m,
+      isSelf: selfMemberId ? m.id === selfMemberId : m.isSelf,
+      role:
+        m.role ??
+        (trip.ownerMemberId && m.id === trip.ownerMemberId
+          ? "owner"
+          : trip.ownerUsername && m.username?.toLowerCase() === trip.ownerUsername.toLowerCase()
+            ? "owner"
+            : undefined),
+    })),
+  };
+}
+
 interface PersistedState {
   trips: Trip[];
   activeTripId: string | null;
@@ -109,12 +156,31 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-function loadInitialState(): PersistedState {
+function loadWorkspaceState(
+  session: AuthSession | null,
+  standalonePWA: boolean,
+  overrideDisplayName?: string
+): PersistedState {
+  const fallbackName = overrideDisplayName?.trim() || session?.displayName || "You";
+  const key = workspaceStorageKey(session, standalonePWA);
+  const reqId = requesterIdForSession(session, standalonePWA);
+
+  if (!key) {
+    return {
+      trips: [],
+      activeTripId: null,
+      currency: "INR",
+      userName: fallbackName,
+    };
+  }
+
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      const trips = Array.isArray(parsed.trips) ? parsed.trips : [];
+      const trips = (Array.isArray(parsed.trips) ? parsed.trips : []).map((t) =>
+        localizeTripForUser(t, reqId, parsed.userName?.trim() || fallbackName)
+      );
       return {
         trips,
         activeTripId:
@@ -122,7 +188,29 @@ function loadInitialState(): PersistedState {
             ? parsed.activeTripId
             : trips[0]?.id ?? null,
         currency: parsed.currency ?? "INR",
-        userName: parsed.userName?.trim() || "You",
+        userName: overrideDisplayName?.trim() || parsed.userName?.trim() || fallbackName,
+      };
+    }
+
+    // One-time migration from unscoped localStorage cache only for matching user
+    const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      const parsed = JSON.parse(legacyRaw) as Partial<PersistedState>;
+      const candidateTrips = Array.isArray(parsed.trips) ? parsed.trips : [];
+      const ownedOrMember = candidateTrips.filter((t) =>
+        reqId ? resolveTripRole(t, reqId) !== null || (!t.ownerUsername && !t.members.some((m) => m.username)) : false
+      );
+      const localized = ownedOrMember.map((t) =>
+        localizeTripForUser(t, reqId, parsed.userName?.trim() || fallbackName)
+      );
+      return {
+        trips: localized,
+        activeTripId:
+          parsed.activeTripId && localized.some((t) => t.id === parsed.activeTripId)
+            ? parsed.activeTripId
+            : localized[0]?.id ?? null,
+        currency: parsed.currency ?? "INR",
+        userName: overrideDisplayName?.trim() || parsed.userName?.trim() || fallbackName,
       };
     }
   } catch {
@@ -132,7 +220,7 @@ function loadInitialState(): PersistedState {
     trips: [],
     activeTripId: null,
     currency: "INR",
-    userName: "You",
+    userName: fallbackName,
   };
 }
 
@@ -305,20 +393,21 @@ interface TripContextValue {
   canInstallPWA: boolean;
   isStandalonePWA: boolean;
   promptInstallPWA: () => Promise<void>;
-  localFolderInfo: LocalFolderInfo;
-  connectLocalFolder: () => Promise<void>;
-  reconnectLocalFolder: () => Promise<void>;
-  disconnectLocalFolder: () => Promise<void>;
-  exportBackupJson: () => void;
-  importBackupJson: (file: File) => Promise<void>;
+  getRole: (trip: Trip | null | undefined) => TripRole | null;
+  isOwner: (trip: Trip | null | undefined) => boolean;
   cloudDbStatus: { available: boolean; database: string | null };
+  lastCloudSyncAt: string | null;
   syncCloudTrips: () => Promise<void>;
 }
 
 const TripContext = React.createContext<TripContextValue | null>(null);
 
 export function TripProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = React.useState<PersistedState>(loadInitialState);
+  const [authSession, setAuthSession] = React.useState<AuthSession | null>(loadAuthSession);
+  const [isStandalonePWA, setIsStandalonePWA] = React.useState<boolean>(detectStandalonePWA);
+  const [state, setState] = React.useState<PersistedState>(() =>
+    loadWorkspaceState(loadAuthSession(), detectStandalonePWA())
+  );
   const [activeTab, setActiveTab] = React.useState<NavTab>("home");
   const [expenseModalOpen, setExpenseModalOpen] = React.useState(false);
   const [editingExpense, setEditingExpense] = React.useState<TripExpense | null>(null);
@@ -331,7 +420,6 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   );
   const [joinModalOpen, setJoinModalOpen] = React.useState(() => Boolean(initialInvite));
   const [loginModalOpen, setLoginModalOpen] = React.useState(false);
-  const [authSession, setAuthSession] = React.useState<AuthSession | null>(loadAuthSession);
   const [pendingJoinCode, setPendingJoinCode] = React.useState(
     () => initialInvite?.code ?? ""
   );
@@ -340,7 +428,6 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   );
   const [installEvent, setInstallEvent] =
     React.useState<BeforeInstallPromptEvent | null>(null);
-  const [isStandalonePWA, setIsStandalonePWA] = React.useState<boolean>(detectStandalonePWA);
   const [isOnline, setIsOnline] = React.useState<boolean>(
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
@@ -348,12 +435,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     () => readSyncQueueSync().length
   );
   const [isSyncingQueue, setIsSyncingQueue] = React.useState(false);
-  const [localFolderInfo, setLocalFolderInfo] = React.useState<LocalFolderInfo>({
-    status: "disconnected",
-    folderName: null,
-    opfsActive: false,
-    lastSyncedAt: null,
-  });
+  const [lastCloudSyncAt, setLastCloudSyncAt] = React.useState<string | null>(null);
   const [cloudDbStatus, setCloudDbStatus] = React.useState<{
     available: boolean;
     database: string | null;
@@ -363,14 +445,34 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   });
 
   const channelRef = React.useRef<BroadcastChannel | null>(null);
-  const hydratedDeviceRef = React.useRef(false);
   const resolvedGeoIdsRef = React.useRef(new Set<string>());
+  const lastCloudPollRef = React.useRef<number>(0);
   const tripsRef = React.useRef(state.trips);
   React.useEffect(() => {
     tripsRef.current = state.trips;
   }, [state.trips]);
 
   const isAuthenticated = Boolean(authSession) || isStandalonePWA;
+  const requesterIdentity = React.useMemo(
+    () => requesterIdForSession(authSession, isStandalonePWA),
+    [authSession, isStandalonePWA]
+  );
+
+  const getRole = React.useCallback(
+    (trip: Trip | null | undefined): TripRole | null => {
+      if (!trip) return null;
+      return resolveTripRole(trip, requesterIdentity ?? state.userName);
+    },
+    [requesterIdentity, state.userName]
+  );
+
+  const isOwner = React.useCallback(
+    (trip: Trip | null | undefined): boolean => {
+      if (!trip) return false;
+      return isTripOwner(trip, requesterIdentity ?? state.userName);
+    },
+    [requesterIdentity, state.userName]
+  );
 
   const drainSyncQueue = React.useCallback(async (announce = false) => {
     const queue = await loadSyncQueue();
@@ -391,13 +493,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             ...prev,
             trips: prev.trips.map((t) => {
               if (t.id !== synced.id) return t;
-              const localSelfId = t.members.find((m) => m.isSelf)?.id ?? null;
               return {
-                ...synced,
-                members: synced.members.map((m) => ({
-                  ...m,
-                  isSelf: localSelfId ? m.id === localSelfId : m.isSelf,
-                })),
+                ...localizeTripForUser(synced, requesterIdentity, prev.userName),
+                destCoords: synced.destCoords ?? t.destCoords,
+                originCoords: synced.originCoords ?? t.originCoords,
               };
             }),
           }));
@@ -412,96 +511,165 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsSyncingQueue(false);
     }
-  }, []);
+  }, [requesterIdentity]);
 
-  const toSnapshot = React.useCallback(
-    (s: PersistedState): DeviceWorkspaceSnapshot => ({
-      version: 1,
-      app: "trekko",
-      updatedAt: new Date().toISOString(),
-      userName: s.userName,
-      currency: s.currency,
-      activeTripId: s.activeTripId,
-      trips: s.trips,
-    }),
-    []
-  );
-
-  // Sync trips across localStorage, directory, IndexedDB, OPFS (/trekko), and connected OS trekko folder
+  // Persist user's isolated workspace cache cleanly
   React.useEffect(() => {
+    const key = workspaceStorageKey(authSession, isStandalonePWA);
+    if (!key) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      state.trips.forEach(publishTripToDirectory);
+      window.localStorage.setItem(key, JSON.stringify(state));
     } catch {
-      // Ignore storage quota errors (full images still persist in IndexedDB + OPFS + OS trekko folder)
+      // Ignore storage quota errors
     }
+  }, [authSession, isStandalonePWA, state]);
 
-    if (!hydratedDeviceRef.current) return;
-    const snap = toSnapshot(state);
-    void syncWorkspaceToDevice(snap).then(async () => {
-      const info = await getLocalFolderInfo();
-      setLocalFolderInfo(info);
-    });
-  }, [state, toSnapshot]);
-
-  // Hydrate from IndexedDB/OPFS/connected trekko folder if localStorage was empty, and check folder status
-  React.useEffect(() => {
-    let active = true;
-    void (async () => {
-      const deviceSnap = await loadWorkspaceFromDevice();
-      if (!active) return;
-      setState((prev) => {
-        if (prev.trips.length === 0 && deviceSnap && deviceSnap.trips.length > 0) {
-          return {
-            trips: deviceSnap.trips,
-            activeTripId: deviceSnap.activeTripId ?? deviceSnap.trips[0]?.id ?? null,
-            currency: deviceSnap.currency ?? prev.currency,
-            userName: deviceSnap.userName ?? prev.userName,
-          };
+  const pullCloudWorkspace = React.useCallback(
+    async (opts?: {
+      explicitUsername?: string;
+      explicitDisplayName?: string;
+      silent?: boolean;
+      announceNewMembers?: boolean;
+      hintIds?: string[];
+    }): Promise<boolean> => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        if (!opts?.silent) {
+          toast.error("You are offline — changes remain queued locally");
         }
-        return prev;
-      });
-      hydratedDeviceRef.current = true;
-      const info = await getLocalFolderInfo();
-      if (active) setLocalFolderInfo(info);
+        return false;
+      }
+      const reqId = opts?.explicitUsername ?? requesterIdentity;
+      if (!reqId) return false;
+
+      await drainSyncQueue(false);
+      // Avoid overwriting unsent offline changes while queued mutations remain
+      if (readSyncQueueSync().length > 0) {
+        return false;
+      }
 
       const health = await cloudCheckHealth();
-      if (active && health?.ok) {
-        setCloudDbStatus({ available: true, database: health.database });
-        await drainSyncQueue(false);
-        const idsToSync = (
-          deviceSnap?.trips?.length ? deviceSnap.trips : tripsRef.current
-        ).map((t) => t.id);
-        if (idsToSync.length > 0) {
-          const remoteTrips = await cloudFetchTripsByIds(idsToSync);
-          if (active && remoteTrips && remoteTrips.length > 0) {
-            const byId = new Map(remoteTrips.map((t) => [t.id, t]));
-            setState((prev) => ({
-              ...prev,
-              trips: prev.trips.map((localTrip) => {
-                const remote = byId.get(localTrip.id);
-                if (!remote) return localTrip;
-                const localSelfId =
-                  localTrip.members.find((m) => m.isSelf)?.id ?? null;
-                return {
-                  ...remote,
-                  members: remote.members.map((m) => ({
-                    ...m,
-                    isSelf: localSelfId ? m.id === localSelfId : m.isSelf,
-                  })),
-                };
-              }),
-            }));
+      if (!health?.ok) {
+        setCloudDbStatus({ available: false, database: null });
+        if (!opts?.silent) {
+          toast.error("Cloudflare D1 is unreachable right now");
+        }
+        return false;
+      }
+      setCloudDbStatus({ available: true, database: health.database });
+
+      const hintIds =
+        opts?.hintIds ?? tripsRef.current.map((t) => t.id);
+      const remoteTrips = await cloudFetchMyTrips(hintIds, reqId);
+      if (!remoteTrips) {
+        if (!opts?.silent) {
+          toast.error("Could not refresh workspace from cloud");
+        }
+        return false;
+      }
+
+      lastCloudPollRef.current = Date.now();
+      const displayName = opts?.explicitDisplayName ?? state.userName;
+      const localizedRemote = remoteTrips.map((t) =>
+        localizeTripForUser(t, reqId, displayName)
+      );
+
+      if (opts?.announceNewMembers) {
+        for (const rt of localizedRemote) {
+          const prevTrip = tripsRef.current.find((t) => t.id === rt.id);
+          if (!prevTrip) continue;
+          const prevKeys = new Set(
+            prevTrip.members
+              .flatMap((m) => [m.id, m.username?.toLowerCase()])
+              .filter(Boolean) as string[]
+          );
+          const joinedNow = rt.members.filter(
+            (m) =>
+              !m.isSelf &&
+              m.status !== "left" &&
+              !prevKeys.has(m.id) &&
+              !(m.username && prevKeys.has(m.username.toLowerCase()))
+          );
+          for (const member of joinedNow) {
+            toast.success(`${member.name} joined ${rt.name}`);
           }
         }
-      } else if (active) {
-        setCloudDbStatus({ available: false, database: null });
       }
+
+      setState((prev) => {
+        const localById = new Map(prev.trips.map((t) => [t.id, t]));
+        const pendingCreates = readSyncQueueSync()
+          .filter((op) => op.type === "create_trip" && op.payload)
+          .map((op) => op.payload as Trip);
+        const remoteIdSet = new Set(localizedRemote.map((t) => t.id));
+        const merged = [
+          ...pendingCreates.filter((t) => !remoteIdSet.has(t.id)),
+          ...localizedRemote.map((rt) => {
+            const localMatch = localById.get(rt.id);
+            return {
+              ...rt,
+              destCoords: rt.destCoords ?? localMatch?.destCoords,
+              originCoords: rt.originCoords ?? localMatch?.originCoords,
+            };
+          }),
+        ];
+        const nextActive =
+          prev.activeTripId && merged.some((t) => t.id === prev.activeTripId)
+            ? prev.activeTripId
+            : merged[0]?.id ?? null;
+        return {
+          ...prev,
+          trips: merged,
+          activeTripId: nextActive,
+        };
+      });
+      setLastCloudSyncAt(new Date().toISOString());
+      if (!opts?.silent) {
+        toast.success(`Synced with Cloudflare D1 (${health.database})`);
+      }
+      return true;
+    },
+    [drainSyncQueue, requesterIdentity, state.userName]
+  );
+
+  // Hydrate workspace from Cloudflare D1 on mount & account switch
+  React.useEffect(() => {
+    if (!isAuthenticated || !requesterIdentity) return;
+    let active = true;
+    void (async () => {
+      if (!active) return;
+      await pullCloudWorkspace({
+        explicitUsername: requesterIdentity,
+        silent: true,
+        announceNewMembers: false,
+      });
     })();
     return () => {
       active = false;
     };
-  }, [drainSyncQueue, urlInviteTrip]);
+  }, [isAuthenticated, requesterIdentity, pullCloudWorkspace]);
+
+  // Live background sync so newly joined members appear at runtime without reload
+  React.useEffect(() => {
+    if (!isAuthenticated || !requesterIdentity) return;
+    const maybePoll = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      if (Date.now() - lastCloudPollRef.current < 2500) return;
+      void pullCloudWorkspace({ silent: true, announceNewMembers: true });
+    };
+    const intervalId = window.setInterval(maybePoll, 4000);
+    const onFocus = () => maybePoll();
+    const onVisibility = () => {
+      if (!document.hidden) maybePoll();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [isAuthenticated, requesterIdentity, pullCloudWorkspace]);
 
   React.useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -515,7 +683,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     };
     const handleOnline = () => {
       setIsOnline(true);
-      void drainSyncQueue(true);
+      void drainSyncQueue(true).then(() =>
+        pullCloudWorkspace({ silent: true, announceNewMembers: true })
+      );
     };
     const handleOffline = () => {
       setIsOnline(false);
@@ -526,11 +696,6 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
 
-    // Publish URL invite trip to local directory if present
-    if (urlInviteTrip) {
-      publishTripToDirectory(urlInviteTrip);
-    }
-
     if ("BroadcastChannel" in window) {
       const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
       channelRef.current = ch;
@@ -538,14 +703,15 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         const msg = evt.data as { type?: string; trip?: Trip };
         if (msg?.type === "trip-updated" && msg.trip) {
           const updated = msg.trip;
-          publishTripToDirectory(updated);
+          if (requesterIdentity && resolveTripRole(updated, requesterIdentity) === null) {
+            return;
+          }
           setState((prev) => {
             if (!prev.trips.some((t) => t.id === updated.id)) return prev;
+            const localized = localizeTripForUser(updated, requesterIdentity, prev.userName);
             return {
               ...prev,
-              trips: prev.trips.map((t) =>
-                t.id === updated.id ? { ...updated, members: updated.members } : t
-              ),
+              trips: prev.trips.map((t) => (t.id === updated.id ? localized : t)),
             };
           });
         }
@@ -559,7 +725,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("offline", handleOffline);
       channelRef.current?.close();
     };
-  }, [drainSyncQueue, urlInviteTrip]);
+  }, [drainSyncQueue, pullCloudWorkspace, requesterIdentity, urlInviteTrip]);
 
   const activeTrip = React.useMemo(
     () => state.trips.find((t) => t.id === state.activeTripId) ?? state.trips[0] ?? null,
@@ -568,7 +734,6 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const broadcastTrip = React.useCallback(
     (trip: Trip, skipCloudSync = false) => {
-      publishTripToDirectory(trip);
       if (!skipCloudSync) {
         const nextQueue = enqueueSyncOperation("update_trip", trip.id, trip);
         setPendingSyncCount(nextQueue.length);
@@ -1003,12 +1168,16 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       const selfName = state.userName || "You";
       const nowISO = new Date().toISOString();
+      const ownerKey = requesterIdentity || "local";
+      const safeOwnerSlug = ownerKey.replace(/[^a-z0-9_-]/g, "").slice(0, 18) || "self";
+      const ownerMemberId = `usr-${safeOwnerSlug}-${Date.now().toString(36).slice(-4)}`;
       const members: Traveler[] = [
         {
-          id: `usr-self`,
+          id: ownerMemberId,
           name: selfName,
           initials: initialsOf(selfName),
-          username: authSession?.username,
+          username: ownerKey,
+          role: "owner",
           isSelf: true,
           status: "active",
           joinedAt: nowISO,
@@ -1020,15 +1189,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             id: `usr-${Date.now()}-${idx}`,
             name,
             initials: initialsOf(name),
+            role: "member" as const,
             status: "active" as const,
             joinedAt: nowISO,
           })),
       ];
 
-      const existingCodes = new Set<string>([
-        ...state.trips.map((t) => t.joinCode),
-        ...Object.keys(readSharedDirectory()),
-      ]);
+      const existingCodes = new Set<string>(state.trips.map((t) => t.joinCode));
       const joinCode = generateJoinCode(existingCodes);
       const originCity = input.originCity?.trim() || "Home";
       const hasExplicitOrigin = originCity.toLowerCase() !== "home";
@@ -1064,6 +1231,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         baseCurrency: state.currency,
         notes: "Add booking references, stay address, and local reminders here.",
         joinCode,
+        ownerUsername: ownerKey,
+        ownerMemberId,
         members,
         days,
         expenses: [],
@@ -1077,7 +1246,6 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         reminderLastSent: {},
       };
 
-      hydratedDeviceRef.current = true;
       broadcastTrip(newTrip, true);
       setState((prev) => ({
         ...prev,
@@ -1129,14 +1297,17 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       return newTrip;
     },
-    [authSession?.username, broadcastTrip, drainSyncQueue, state.currency, state.trips, state.userName]
+    [broadcastTrip, drainSyncQueue, requesterIdentity, state.currency, state.trips, state.userName]
   );
 
   const deleteTrip = React.useCallback(
     (tripId: string) => {
       const target = state.trips.find((t) => t.id === tripId);
       if (!target) return;
-      removeTripFromDirectory(target.joinCode);
+      if (!isOwner(target)) {
+        toast.error("Only the trip owner can delete this trip");
+        return;
+      }
       const nextQueue = enqueueSyncOperation("delete_trip", tripId);
       setPendingSyncCount(nextQueue.length);
       void drainSyncQueue(false);
@@ -1167,7 +1338,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         },
       });
     },
-    [broadcastTrip, drainSyncQueue, state.trips]
+    [broadcastTrip, drainSyncQueue, isOwner, state.trips]
   );
 
   const joinTripByCode = React.useCallback(
@@ -1176,13 +1347,17 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       if (code.length !== 6) return false;
 
       const cleanMember = memberName.trim() || state.userName || "Traveler";
-      const cloudRes = await cloudJoinByCode(code, cleanMember, authSession?.username);
+      const effectiveUsername =
+        requesterIdentity ?? (cleanMember.toLowerCase().replace(/\s+/g, "-") || "traveler");
+      const cloudRes = await cloudJoinByCode(code, cleanMember, effectiveUsername);
 
       if (cloudRes.status === "not_found") {
         // Double check local state / URL payload in case trip was created while offline
         const offlineOnly =
-          state.trips.find((t) => t.joinCode === code) ??
-          (urlInviteTrip?.joinCode === code ? urlInviteTrip : null);
+          state.trips.find((t) => normalizeJoinCode(t.joinCode) === code) ??
+          (urlInviteTrip && normalizeJoinCode(urlInviteTrip.joinCode) === code
+            ? urlInviteTrip
+            : null);
         if (!offlineOnly) {
           return false;
         }
@@ -1197,26 +1372,24 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       if (cloudRes.status === "joined" && cloudRes.trip) {
         alreadyMember = Boolean(cloudRes.alreadyMember);
-        joinedTrip = {
-          ...cloudRes.trip,
-          members: cloudRes.trip.members.map((m) => ({
-            ...m,
-            isSelf: m.name.toLowerCase() === cleanMember.toLowerCase(),
-          })),
-        };
+        joinedTrip = localizeTripForUser(cloudRes.trip, effectiveUsername, cleanMember);
         broadcastTrip(joinedTrip, true);
       } else {
-        const localMatch = state.trips.find((t) => t.joinCode === code);
-        const dirMatch = findTripInDirectory(code);
-        const urlMatch = urlInviteTrip?.joinCode === code ? urlInviteTrip : null;
-        const found = localMatch ?? dirMatch ?? urlMatch;
+        const localMatch = state.trips.find((t) => normalizeJoinCode(t.joinCode) === code);
+        const urlMatch =
+          urlInviteTrip && normalizeJoinCode(urlInviteTrip.joinCode) === code
+            ? urlInviteTrip
+            : null;
+        const found = localMatch ?? urlMatch;
 
         if (!found) {
           return false;
         }
 
         const existingMember = found.members.find(
-          (m) => m.name.toLowerCase() === cleanMember.toLowerCase()
+          (m) =>
+            (m.username && m.username.toLowerCase() === effectiveUsername.toLowerCase()) ||
+            m.name.toLowerCase() === cleanMember.toLowerCase()
         );
         alreadyMember = Boolean(existingMember);
 
@@ -1232,30 +1405,35 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
                 id: `usr-${Date.now()}`,
                 name: cleanMember,
                 initials: initialsOf(cleanMember),
-                username: authSession?.username,
-                isSelf: found.members.length === 0,
+                username: effectiveUsername,
+                role: "member" as const,
+                isSelf: false,
                 status: "active",
                 joinedAt: new Date().toISOString(),
               },
             ];
 
-        joinedTrip = {
-          ...found,
-          members: updatedMembers,
-          activityLogs: existingMember
-            ? found.activityLogs
-            : [
-                {
-                  id: `act-${Date.now()}`,
-                  action: "member_joined",
-                  actorId: updatedMembers[updatedMembers.length - 1].id,
-                  actorName: cleanMember,
-                  summary: `${cleanMember} joined via code ${code}`,
-                  createdAt: new Date().toISOString(),
-                },
-                ...(found.activityLogs ?? []),
-              ],
-        };
+        joinedTrip = localizeTripForUser(
+          {
+            ...found,
+            members: updatedMembers,
+            activityLogs: existingMember
+              ? found.activityLogs
+              : [
+                  {
+                    id: `act-${Date.now()}`,
+                    action: "member_joined",
+                    actorId: updatedMembers[updatedMembers.length - 1].id,
+                    actorName: cleanMember,
+                    summary: `${cleanMember} joined via code ${code}`,
+                    createdAt: new Date().toISOString(),
+                  },
+                  ...(found.activityLogs ?? []),
+                ],
+          },
+          effectiveUsername,
+          cleanMember
+        );
         broadcastTrip(joinedTrip);
       }
 
@@ -1276,7 +1454,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       if (!authSession && !isStandalonePWA) {
         const guestSession: AuthSession = {
-          username: cleanMember.toLowerCase() || "traveler",
+          username: effectiveUsername,
           displayName: cleanMember,
           mode: "local",
         };
@@ -1296,20 +1474,26 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       );
       return true;
     },
-    [authSession, broadcastTrip, isStandalonePWA, state.trips, state.userName, urlInviteTrip]
+    [
+      authSession,
+      broadcastTrip,
+      isStandalonePWA,
+      requesterIdentity,
+      state.trips,
+      state.userName,
+      urlInviteTrip,
+    ]
   );
 
   const regenerateJoinCode = React.useCallback(
     (tripId: string): string => {
       const target = state.trips.find((t) => t.id === tripId);
-      const existing = new Set<string>([
-        ...state.trips.map((t) => t.joinCode),
-        ...Object.keys(readSharedDirectory()),
-      ]);
-      const nextCode = generateJoinCode(existing);
-      if (target) {
-        removeTripFromDirectory(target.joinCode);
+      if (target && !isOwner(target)) {
+        toast.error("Only the trip owner can generate a new invite code");
+        return "";
       }
+      const existing = new Set<string>(state.trips.map((t) => t.joinCode));
+      const nextCode = generateJoinCode(existing);
       setState((prev) => ({
         ...prev,
         trips: prev.trips.map((t) => {
@@ -1319,14 +1503,19 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           return updated;
         }),
       }));
-      toast.success(`New 6-digit code: ${nextCode}`);
+      toast.success(`New invite code: ${nextCode}`);
       return nextCode;
     },
-    [broadcastTrip, state.trips]
+    [broadcastTrip, isOwner, state.trips]
   );
 
   const renameTrip = React.useCallback(
     (tripId: string, name: string) => {
+      const target = state.trips.find((t) => t.id === tripId);
+      if (target && !isOwner(target)) {
+        toast.error("Only the trip owner can rename this trip");
+        return;
+      }
       setState((prev) => ({
         ...prev,
         trips: prev.trips.map((t) => {
@@ -1338,7 +1527,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }));
       toast.success("Trip title updated");
     },
-    [broadcastTrip]
+    [broadcastTrip, isOwner, state.trips]
   );
 
   const updateTripNotes = React.useCallback(
@@ -1359,7 +1548,6 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const updateTripCover = React.useCallback(
     (tripId: string, heroImage: string | undefined) => {
-      hydratedDeviceRef.current = true;
       setState((prev) => ({
         ...prev,
         trips: prev.trips.map((t) => {
@@ -1729,6 +1917,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       if (!activeTrip) return;
       const target = activeTrip.members.find((m) => m.id === memberId);
       if (!target || target.status === "left") return;
+      if (!isOwner(activeTrip) && !target.isSelf) {
+        toast.error("Only the trip owner can remove other members");
+        return;
+      }
       const now = new Date().toISOString();
       const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
       const log: ExpenseActivityEntry = {
@@ -1748,12 +1940,16 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }));
       toast(`${target.name} marked left · Past expenses & balances preserved`);
     },
-    [activeTrip, mutateActiveTrip]
+    [activeTrip, isOwner, mutateActiveTrip]
   );
 
   const reactivateMember = React.useCallback(
     (memberId: string) => {
       if (!activeTrip) return;
+      if (!isOwner(activeTrip)) {
+        toast.error("Only the trip owner can restore members");
+        return;
+      }
       const target = activeTrip.members.find((m) => m.id === memberId);
       if (!target) return;
       mutateActiveTrip((trip) => ({
@@ -1764,13 +1960,17 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }));
       toast.success(`${target.name} restored to active trip members`);
     },
-    [activeTrip, mutateActiveTrip]
+    [activeTrip, isOwner, mutateActiveTrip]
   );
 
   const toggleTripArchived = React.useCallback(
     (tripId: string, archived: boolean) => {
       const target = state.trips.find((t) => t.id === tripId);
       if (!target) return;
+      if (!isOwner(target)) {
+        toast.error("Only the trip owner can archive or reopen this trip");
+        return;
+      }
       const now = new Date().toISOString();
       const selfMember = target.members.find((m) => m.isSelf) ?? target.members[0];
       const updated: Trip = {
@@ -1796,7 +1996,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }));
       toast.success(archived ? `${target.name} archived` : `${target.name} reopened`);
     },
-    [broadcastTrip, state.trips]
+    [broadcastTrip, isOwner, state.trips]
   );
 
   const markNotificationsRead = React.useCallback(() => {
@@ -1844,24 +2044,23 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   );
 
   const clearAllTrips = React.useCallback(() => {
-    hydratedDeviceRef.current = true;
     clearSyncQueue();
     setPendingSyncCount(0);
-    window.localStorage.removeItem(STORAGE_KEY);
+    const key = workspaceStorageKey(authSession, isStandalonePWA);
+    if (key) {
+      window.localStorage.removeItem(key);
+    }
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     window.localStorage.removeItem("trekko-shared-trips-v1");
-    const emptyState: PersistedState = {
+    setState({
       trips: [],
       activeTripId: null,
       currency: state.currency,
       userName: state.userName,
-    };
-    setState(emptyState);
-    void syncWorkspaceToDevice(toSnapshot(emptyState)).then(async () => {
-      setLocalFolderInfo(await getLocalFolderInfo());
     });
     setActiveTab("home");
-    toast.success("All trip data cleared");
-  }, [state.currency, state.userName, toSnapshot]);
+    toast.success("Local cache cleared");
+  }, [authSession, isStandalonePWA, state.currency, state.userName]);
 
   const loginWithCredentials = React.useCallback(
     async (
@@ -1882,18 +2081,29 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // Ignore storage error
       }
+      const isolatedState = loadWorkspaceState(
+        nextSession,
+        isStandalonePWA,
+        res.user.displayName
+      );
+      tripsRef.current = isolatedState.trips;
       setAuthSession(nextSession);
-      setUserName(res.user.displayName);
+      setState(isolatedState);
       setLoginModalOpen(false);
       toast.success(
         res.isNew
           ? `Welcome to trekko, ${res.user.displayName}`
           : `Signed in as ${res.user.displayName}`
       );
-      void drainSyncQueue(false);
+      void pullCloudWorkspace({
+        explicitUsername: res.user.username,
+        explicitDisplayName: res.user.displayName,
+        silent: true,
+        announceNewMembers: false,
+      });
       return { ok: true };
     },
-    [drainSyncQueue, setUserName]
+    [isStandalonePWA, pullCloudWorkspace]
   );
 
   const continueLocalOffline = React.useCallback(() => {
@@ -1907,7 +2117,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage error
     }
+    const localState = loadWorkspaceState(nextSession, true, state.userName || "You");
+    tripsRef.current = localState.trips;
     setAuthSession(nextSession);
+    setState(localState);
     toast.success("Using local offline workspace");
   }, [state.userName]);
 
@@ -1917,121 +2130,21 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage error
     }
+    tripsRef.current = [];
+    setState((prev) => ({
+      trips: [],
+      activeTripId: null,
+      currency: prev.currency,
+      userName: "You",
+    }));
     setAuthSession(null);
+    setLastCloudSyncAt(null);
     setActiveTab("home");
   }, []);
 
-  const connectLocalFolder = React.useCallback(async () => {
-    try {
-      const snap = toSnapshot(state);
-      const { info, restoredWorkspace } = await connectTrekkoFolder(snap);
-      setLocalFolderInfo(info);
-      hydratedDeviceRef.current = true;
-      if (restoredWorkspace && restoredWorkspace.trips.length > 0) {
-        setState({
-          trips: restoredWorkspace.trips,
-          activeTripId:
-            restoredWorkspace.activeTripId ?? restoredWorkspace.trips[0]?.id ?? null,
-          currency: restoredWorkspace.currency ?? state.currency,
-          userName: restoredWorkspace.userName ?? state.userName,
-        });
-        toast.success(
-          `Restored ${restoredWorkspace.trips.length} trip(s) from trekko folder`
-        );
-      } else {
-        toast.success(`Connected local folder "${info.folderName ?? "trekko"}"`);
-      }
-    } catch (err) {
-      if ((err as Error)?.name === "AbortError") return;
-      toast.error(err instanceof Error ? err.message : "Could not connect local folder");
-    }
-  }, [state, toSnapshot]);
-
-  const reconnectLocalFolder = React.useCallback(async () => {
-    try {
-      const { info, restoredWorkspace } = await reconnectTrekkoFolder();
-      setLocalFolderInfo(info);
-      hydratedDeviceRef.current = true;
-      if (restoredWorkspace && restoredWorkspace.trips.length > 0 && state.trips.length === 0) {
-        setState({
-          trips: restoredWorkspace.trips,
-          activeTripId:
-            restoredWorkspace.activeTripId ?? restoredWorkspace.trips[0]?.id ?? null,
-          currency: restoredWorkspace.currency ?? state.currency,
-          userName: restoredWorkspace.userName ?? state.userName,
-        });
-      }
-      if (info.status === "connected") {
-        await syncWorkspaceToDevice(toSnapshot(state));
-        setLocalFolderInfo(await getLocalFolderInfo());
-        toast.success(`Synced with local "${info.folderName ?? "trekko"}" folder`);
-      }
-    } catch {
-      toast.error("Folder permission was declined");
-    }
-  }, [state, toSnapshot]);
-
-  const disconnectLocalFolder = React.useCallback(async () => {
-    const info = await disconnectTrekkoFolder();
-    setLocalFolderInfo(info);
-    toast("Disconnected local folder sync");
-  }, []);
-
-  const exportBackupJson = React.useCallback(() => {
-    downloadWorkspaceJson(toSnapshot(state));
-    toast.success("Downloaded trekko-workspace.json");
-  }, [state, toSnapshot]);
-
-  const importBackupJson = React.useCallback(async (file: File) => {
-    try {
-      const imported = await parseWorkspaceFile(file);
-      hydratedDeviceRef.current = true;
-      setState({
-        trips: imported.trips,
-        activeTripId: imported.activeTripId ?? imported.trips[0]?.id ?? null,
-        currency: imported.currency,
-        userName: imported.userName,
-      });
-      toast.success(`Imported ${imported.trips.length} trip(s) from backup`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Invalid backup file");
-    }
-  }, []);
-
   const syncCloudTrips = React.useCallback(async () => {
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      toast.error("You are offline — changes remain queued locally");
-      return;
-    }
-    const health = await cloudCheckHealth();
-    if (!health?.ok) {
-      setCloudDbStatus({ available: false, database: null });
-      toast.error("Cloudflare D1 is unreachable right now");
-      return;
-    }
-    setCloudDbStatus({ available: true, database: health.database });
-    await drainSyncQueue(false);
-    const remote = await cloudFetchTripsByIds(state.trips.map((t) => t.id));
-    if (remote) {
-      const byId = new Map(remote.map((t) => [t.id, t]));
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((localTrip) => {
-          const hit = byId.get(localTrip.id);
-          if (!hit) return localTrip;
-          const localSelfId = localTrip.members.find((m) => m.isSelf)?.id ?? null;
-          return {
-            ...hit,
-            members: hit.members.map((m) => ({
-              ...m,
-              isSelf: localSelfId ? m.id === localSelfId : m.isSelf,
-            })),
-          };
-        }),
-      }));
-    }
-    toast.success(`Synced with Cloudflare D1 (${health.database})`);
-  }, [drainSyncQueue, state.trips]);
+    await pullCloudWorkspace({ silent: false, announceNewMembers: true });
+  }, [pullCloudWorkspace]);
 
   const promptInstallPWA = React.useCallback(async () => {
     if (!installEvent) return;
@@ -2105,13 +2218,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     canInstallPWA: Boolean(installEvent),
     isStandalonePWA,
     promptInstallPWA,
-    localFolderInfo,
-    connectLocalFolder,
-    reconnectLocalFolder,
-    disconnectLocalFolder,
-    exportBackupJson,
-    importBackupJson,
+    getRole,
+    isOwner,
     cloudDbStatus,
+    lastCloudSyncAt,
     syncCloudTrips,
   };
 

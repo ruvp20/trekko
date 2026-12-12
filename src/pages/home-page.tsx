@@ -84,7 +84,7 @@ export function HomePage() {
             starts here.
           </h1>
           <p className="mt-2.5 text-[14.5px] leading-relaxed text-muted-foreground">
-            Plan daily itineraries, track budgets, and invite friends with a 6-digit code.
+            Plan daily itineraries, track budgets, and invite friends with a 6-character code.
           </p>
         </div>
 
@@ -93,13 +93,13 @@ export function HomePage() {
             <EmptyState
               scene="inbox"
               title="No trips yet"
-              description="Start a fresh getaway or join a friend's trip using their 6-digit invite code."
+              description="Start a fresh getaway or join a friend's trip using their 6-character invite code."
               action={{
                 label: "Create a trip",
                 onAction: () => setTripModalOpen(true),
               }}
               secondaryAction={{
-                label: "Join with 6-digit code",
+                label: "Join with 6-character code",
                 onAction: () => setJoinModalOpen(true),
               }}
               className="!bg-card h-full rounded-[22px] border border-border"
@@ -117,7 +117,7 @@ export function HomePage() {
               <ul className="mt-4 flex flex-col gap-3 text-[13px] text-white/85">
                 <li className="flex items-start gap-2.5">
                   <MapPinIcon size={15} className="mt-0.5 shrink-0 text-[#E9B45C]" />
-                  <span>Create a trip to get a randomized 6-digit invite code.</span>
+                  <span>Create a trip to get a randomized 6-character invite code.</span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <CompassIcon size={15} className="mt-0.5 shrink-0 text-[#E9B45C]" />

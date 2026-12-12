@@ -1428,3 +1428,49 @@ export function mergeTripCategories(
   }
   return merged;
 }
+
+/**
+ * Resolves a user's RBAC role within a trip (`owner` vs `member` vs `null` non-member).
+ */
+export function resolveTripRole(
+  trip: Trip,
+  requesterUsernameOrId?: string | null
+): "owner" | "member" | null {
+  if (!requesterUsernameOrId) return null;
+  const q = requesterUsernameOrId.trim().toLowerCase();
+  if (!q) return null;
+
+  if (trip.ownerUsername && trip.ownerUsername.trim().toLowerCase() === q) {
+    return "owner";
+  }
+
+  const matched = trip.members.find(
+    (m) =>
+      m.status !== "left" &&
+      (m.username?.toLowerCase() === q ||
+        m.id.toLowerCase() === q ||
+        m.name.toLowerCase() === q)
+  );
+  if (!matched) {
+    // Allow legacy trips created before username binding only if owner matches first self member
+    if (!trip.ownerUsername && q !== "local") {
+      const legacySelf = trip.members.find((m) => m.isSelf && !m.username);
+      if (legacySelf && legacySelf.name.toLowerCase() === q) return "owner";
+    }
+    return null;
+  }
+
+  if (matched.role === "owner") return "owner";
+  if (matched.role === "member") return "member";
+  if (trip.ownerMemberId && matched.id === trip.ownerMemberId) return "owner";
+  if (!trip.ownerUsername && !trip.ownerMemberId && matched.isSelf) return "owner";
+  return "member";
+}
+
+export function isTripOwner(
+  trip: Trip | null | undefined,
+  requesterUsernameOrId?: string | null
+): boolean {
+  if (!trip) return false;
+  return resolveTripRole(trip, requesterUsernameOrId) === "owner";
+}

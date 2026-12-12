@@ -72,11 +72,14 @@ export type CategoryIconKey =
   | "sparkles"
   | "receipt";
 
+export type TripRole = "owner" | "member";
+
 export interface Traveler {
   id: string;
   name: string;
   initials: string;
   username?: string;
+  role?: TripRole;
   isSelf?: boolean;
   avatar?: string;
   status?: "active" | "left";
@@ -334,6 +337,8 @@ export interface Trip {
   baseCurrency?: CurrencyCode;
   notes: string;
   joinCode: string;
+  ownerUsername?: string;
+  ownerMemberId?: string;
   members: Traveler[];
   days: ItineraryDay[];
   expenses: TripExpense[];

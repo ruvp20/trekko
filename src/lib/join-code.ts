@@ -3,28 +3,47 @@ import type { Trip } from "@/types/trip";
 export const SHARED_DIRECTORY_KEY = "trekko-shared-trips-v1";
 export const SYNC_CHANNEL_NAME = "trekko-sync-v1";
 
+const ALPHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+const NUM_CHARS = "23456789";
+
+function secureRandInt(max: number): number {
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return buf[0] % max;
+  }
+  return Math.floor(Math.random() * max);
+}
+
 /**
- * Generates a unique randomized 6-digit numeric invite code (100000–999999).
+ * Generates a unique randomized 6-character alphanumeric invite code mixing
+ * 3 unambiguous uppercase letters and 3 numbers (e.g. K7M4P9).
  */
 export function generateJoinCode(existingCodes: Iterable<string> = []): string {
-  const taken = new Set(existingCodes);
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    let num: number;
-    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-      const buf = new Uint32Array(1);
-      crypto.getRandomValues(buf);
-      num = 100000 + (buf[0] % 900000);
-    } else {
-      num = 100000 + Math.floor(Math.random() * 900000);
+  const taken = new Set(Array.from(existingCodes, (c) => normalizeJoinCode(c)));
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const chars = [
+      ALPHA_CHARS[secureRandInt(ALPHA_CHARS.length)],
+      ALPHA_CHARS[secureRandInt(ALPHA_CHARS.length)],
+      ALPHA_CHARS[secureRandInt(ALPHA_CHARS.length)],
+      NUM_CHARS[secureRandInt(NUM_CHARS.length)],
+      NUM_CHARS[secureRandInt(NUM_CHARS.length)],
+      NUM_CHARS[secureRandInt(NUM_CHARS.length)],
+    ];
+    for (let i = chars.length - 1; i > 0; i -= 1) {
+      const j = secureRandInt(i + 1);
+      const tmp = chars[i];
+      chars[i] = chars[j];
+      chars[j] = tmp;
     }
-    const code = String(num);
+    const code = chars.join("");
     if (!taken.has(code)) return code;
   }
-  return String(100000 + (Date.now() % 900000));
+  return `TR${String(Date.now()).slice(-4)}`;
 }
 
 export function normalizeJoinCode(raw: string): string {
-  return raw.replace(/\D/g, "").slice(0, 6);
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
 }
 
 export function readSharedDirectory(): Record<string, Trip> {
@@ -41,7 +60,7 @@ export function readSharedDirectory(): Record<string, Trip> {
 export function publishTripToDirectory(trip: Trip): void {
   try {
     const dir = readSharedDirectory();
-    dir[trip.joinCode] = trip;
+    dir[normalizeJoinCode(trip.joinCode)] = trip;
     window.localStorage.setItem(SHARED_DIRECTORY_KEY, JSON.stringify(dir));
   } catch {
     // Ignore storage quota errors
@@ -51,8 +70,9 @@ export function publishTripToDirectory(trip: Trip): void {
 export function removeTripFromDirectory(joinCode: string): void {
   try {
     const dir = readSharedDirectory();
-    if (joinCode in dir) {
-      delete dir[joinCode];
+    const norm = normalizeJoinCode(joinCode);
+    if (norm in dir) {
+      delete dir[norm];
       window.localStorage.setItem(SHARED_DIRECTORY_KEY, JSON.stringify(dir));
     }
   } catch {
@@ -71,7 +91,7 @@ export function encodeInviteLink(trip: Trip): string {
   const url = new URL(window.location.href);
   url.search = "";
   url.hash = "";
-  url.searchParams.set("join", trip.joinCode);
+  url.searchParams.set("join", normalizeJoinCode(trip.joinCode));
   try {
     const shareableTrip: Trip = { ...trip, heroImage: undefined };
     const bytes = new TextEncoder().encode(JSON.stringify(shareableTrip));
@@ -109,7 +129,12 @@ export function decodeInviteFromUrl(search: string): { code: string; trip?: Trip
     }
     const json = new TextDecoder().decode(bytes);
     const parsed = JSON.parse(json) as Trip;
-    if (parsed && parsed.joinCode === code && parsed.name && Array.isArray(parsed.days)) {
+    if (
+      parsed &&
+      normalizeJoinCode(parsed.joinCode) === code &&
+      parsed.name &&
+      Array.isArray(parsed.days)
+    ) {
       return { code, trip: parsed };
     }
   } catch {

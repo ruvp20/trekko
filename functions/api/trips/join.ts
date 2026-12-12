@@ -2,6 +2,7 @@ import { filterTripForRequester } from "../../../src/lib/expense-engine";
 import {
   ensureSchema,
   errorResponse,
+  extractRequesterIdentity,
   initialsOf,
   jsonResponse,
   normalizeJoinCode,
@@ -25,11 +26,11 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     };
     const code = normalizeJoinCode(body?.code ?? "");
     if (code.length !== 6) {
-      return errorResponse("Enter a valid 6-digit invite code.", 400);
+      return errorResponse("Enter a valid 6-character invite code.", 400);
     }
 
     const row = await context.env.DB.prepare(
-      "SELECT data FROM trips WHERE join_code = ?"
+      "SELECT data FROM trips WHERE UPPER(join_code) = ?"
     )
       .bind(code)
       .first<{ data: string }>();
@@ -43,8 +44,10 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       return errorResponse("Stored trip data is invalid.", 500);
     }
 
-    const cleanMember = (body?.memberName ?? "").trim() || "Traveler";
-    const cleanUsername = body?.username?.trim().toLowerCase() || undefined;
+    const headerUser = extractRequesterIdentity(context.request);
+    const cleanUsername =
+      (body?.username ?? headerUser ?? "").trim().toLowerCase() || undefined;
+    const cleanMember = (body?.memberName ?? "").trim() || headerUser || "Traveler";
     const now = new Date().toISOString();
 
     const existing = trip.members.find(
@@ -58,7 +61,6 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
 
     if (existing) {
       if (existing.status === "left") {
-        // Reactivate returning member while preserving historical expense IDs & balances
         updatedTrip = {
           ...trip,
           members: trip.members.map((m) =>
@@ -85,6 +87,15 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
           ],
         };
         await persistTripTransaction(context.env.DB, updatedTrip, now);
+      } else if (cleanUsername && !existing.username) {
+        updatedTrip = {
+          ...trip,
+          members: trip.members.map((m) =>
+            m.id === existing.id ? { ...m, username: cleanUsername } : m
+          ),
+        };
+        await persistTripTransaction(context.env.DB, updatedTrip, now);
+        alreadyMember = true;
       } else {
         alreadyMember = true;
       }
@@ -94,13 +105,13 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         name: cleanMember,
         initials: initialsOf(cleanMember),
         username: cleanUsername,
+        role: "member",
         avatar: body.avatar,
-        isSelf: trip.members.length === 0,
+        isSelf: false,
         status: "active",
         joinedAt: now,
       };
-      // IMPORTANT: Do NOT mutate trip.expenses — newly joined members are only available
-      // for new expenses, never retroactively added to historical splits.
+      // Newly joined users are always standard "member" role; never retroactively added to past expenses.
       updatedTrip = {
         ...trip,
         members: [...trip.members, nextMember],
@@ -114,6 +125,18 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
             createdAt: now,
           },
           ...(trip.activityLogs ?? []),
+        ],
+        notifications: [
+          {
+            id: `notif-join-${Date.now()}`,
+            kind: "expense_added",
+            title: `${nextMember.name} joined ${trip.name}`,
+            body: `${nextMember.name} is now active in the trip and ready for expense splits.`,
+            recipientIds: trip.members.map((m) => m.id),
+            read: false,
+            createdAt: now,
+          },
+          ...(trip.notifications ?? []),
         ],
       };
 

@@ -4,8 +4,11 @@ import {
   calculateSplitAllocations,
   computeFinancialLedger,
   filterTripForRequester,
+  isTripOwner,
+  resolveTripRole,
   toMinorUnits,
 } from "../src/lib/expense-engine.ts";
+import { generateJoinCode, normalizeJoinCode } from "../src/lib/join-code.ts";
 import { parseReceiptText } from "../src/lib/receipt-ocr.ts";
 import type { SettlementRecord, Traveler, Trip, TripExpense } from "../src/types/trip.ts";
 
@@ -514,5 +517,33 @@ describe("Expense Split Calculation & Validation Engine", () => {
     assert.equal(parsed.taxMinor, 3200);
     assert.equal(parsed.tipMinor, 2800);
     assert.equal(parsed.totalMinor, 42000);
+  });
+
+  it("generates mixed alphanumeric 6-char codes and enforces RBAC role resolution", () => {
+    for (let i = 0; i < 20; i += 1) {
+      const code = generateJoinCode();
+      assert.equal(code.length, 6);
+      assert.match(code, /^[A-Z0-9]{6}$/);
+      assert.match(code, /[A-Z]/);
+      assert.match(code, /[0-9]/);
+    }
+    assert.equal(normalizeJoinCode("a7-b4 c9"), "A7B4C9");
+    assert.equal(normalizeJoinCode("485389"), "485389");
+
+    const members = makeMembers(2);
+    members[0] = { ...members[0], username: "alice", role: "owner" };
+    members[1] = { ...members[1], username: "bob", role: "member" };
+    const trip: Trip = {
+      ...makeTrip(members),
+      ownerUsername: "alice",
+      ownerMemberId: "usr-1",
+    };
+
+    assert.equal(resolveTripRole(trip, "alice"), "owner");
+    assert.equal(isTripOwner(trip, "alice"), true);
+    assert.equal(resolveTripRole(trip, "bob"), "member");
+    assert.equal(isTripOwner(trip, "bob"), false);
+    assert.equal(resolveTripRole(trip, "stranger"), null);
+    assert.equal(isTripOwner(trip, "stranger"), false);
   });
 });

@@ -68,6 +68,32 @@ function ActiveScreen() {
 function AppContent() {
   const { isAuthenticated } = useTrips();
 
+  React.useEffect(() => {
+    const bgColor = isAuthenticated ? "#f6f7f4" : "#06402B";
+    const statusStyle = isAuthenticated ? "default" : "black-translucent";
+
+    let themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!themeMeta) {
+      themeMeta = document.createElement("meta");
+      themeMeta.name = "theme-color";
+      document.head.appendChild(themeMeta);
+    }
+    themeMeta.content = bgColor;
+
+    let appleMeta = document.querySelector<HTMLMetaElement>(
+      'meta[name="apple-mobile-web-app-status-bar-style"]'
+    );
+    if (!appleMeta) {
+      appleMeta = document.createElement("meta");
+      appleMeta.name = "apple-mobile-web-app-status-bar-style";
+      document.head.appendChild(appleMeta);
+    }
+    appleMeta.content = statusStyle;
+
+    document.documentElement.style.backgroundColor = bgColor;
+    document.body.style.backgroundColor = bgColor;
+  }, [isAuthenticated]);
+
   return (
     <>
       {isAuthenticated ? (

@@ -1,13 +1,13 @@
 {
   "name": "trekko — Trip planner",
   "short_name": "trekko",
-  "description": "Plan itineraries, manage trip budgets, invite friends with a 6-digit code, and split group expenses.",
+  "description": "Plan itineraries, manage trip budgets, invite friends with a 6-character code, and split group expenses.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#f6f7f4",
-  "theme_color": "#06402B",
+  "theme_color": "#f6f7f4",
   "categories": ["travel", "productivity", "finance"],
   "icons": [
     {

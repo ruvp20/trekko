@@ -47,7 +47,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     if (!trip) return errorResponse("Corrupted trip payload.", 500);
 
     const requester = extractRequesterIdentity(context.request);
-    if (!isAuthorizedTripMember(trip, requester)) {
+    if (!requester || !isAuthorizedTripMember(trip, requester)) {
       return errorResponse("Only active trip members can update expenses.", 403);
     }
 
@@ -65,6 +65,9 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     if (body.action === "delete") {
       const target = trip.expenses.find((e) => e.id === body.expenseId);
       if (!target) return errorResponse("Expense not found.", 404);
+      if (target.isPrivate && target.createdById !== actorId && target.paidById !== actorId) {
+        return errorResponse("Forbidden: private expense belongs to another member.", 403);
+      }
       const log: ExpenseActivityEntry = {
         id: `act-${Date.now()}`,
         action: "expense_deleted",

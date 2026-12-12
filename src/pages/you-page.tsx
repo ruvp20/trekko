@@ -1,10 +1,10 @@
 import * as React from "react";
+import { Cloud, RefreshCw } from "lucide-react";
 import { ActionButton } from "@/components/action-button";
 import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { GlobeIcon } from "@/components/icons/globe";
-import { LuggageIcon } from "@/components/icons/luggage";
 import { SparklesIcon } from "@/components/icons/sparkles";
 import { TrashIcon } from "@/components/icons/trash";
 import { UsersIcon } from "@/components/icons/users";
@@ -12,7 +12,6 @@ import { InlineEdit } from "@/components/inline-edit";
 import { NumberRoll } from "@/components/number-roll";
 import { Select } from "@/components/select";
 import { CURRENCIES } from "@/data/constants";
-import { isDirectoryPickerSupported } from "@/lib/device-storage";
 import { formatMoney } from "@/lib/trip-math";
 import { useTrips } from "@/context/trip-context";
 import type { CurrencyCode } from "@/types/trip";
@@ -29,13 +28,8 @@ export function YouPage() {
     canInstallPWA,
     isStandalonePWA,
     promptInstallPWA,
-    localFolderInfo,
-    connectLocalFolder,
-    reconnectLocalFolder,
-    disconnectLocalFolder,
-    exportBackupJson,
-    importBackupJson,
     cloudDbStatus,
+    lastCloudSyncAt,
     syncCloudTrips,
     authSession,
     setLoginModalOpen,
@@ -44,15 +38,6 @@ export function YouPage() {
     pendingSyncCount,
     isSyncingQueue,
   } = useTrips();
-
-  const importRef = React.useRef<HTMLInputElement>(null);
-  const pickerSupported = isDirectoryPickerSupported();
-
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) await importBackupJson(file);
-  };
 
   const totalDays = React.useMemo(
     () => trips.reduce((acc, t) => acc + t.days.length, 0),
@@ -178,7 +163,7 @@ export function YouPage() {
                   <UsersIcon size={16} />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[13.5px] font-semibold">Join via 6-digit code</div>
+                  <div className="text-[13.5px] font-semibold">Join via 6-character code</div>
                   <div className="text-[11.5px] text-muted-foreground">
                     Enter an organizer’s invite code
                   </div>
@@ -229,11 +214,11 @@ export function YouPage() {
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
-                  <LuggageIcon size={16} />
+                  <Cloud size={16} />
                 </span>
                 <div>
                   <h3 className="font-heading text-[18px] font-bold">
-                    Device storage (trekko folder)
+                    Cloud Sync (Cloudflare D1)
                   </h3>
                   <p className="mt-1 text-[12.5px] text-muted-foreground">
                     {pendingSyncCount > 0
@@ -242,115 +227,48 @@ export function YouPage() {
                         : isSyncingQueue
                           ? `Sending ${pendingSyncCount} queued update(s) to Cloudflare D1 one by one…`
                           : `${pendingSyncCount} change(s) ready to sync to D1.`
-                      : localFolderInfo.status === "connected"
-                        ? `Syncing trips, plans, and cover photos into "${localFolderInfo.folderName ?? "trekko"}/" on your device.`
-                        : localFolderInfo.status === "needs-permission"
-                          ? `Permission needed to resume auto-saving to "${localFolderInfo.folderName ?? "trekko"}/".`
-                          : pickerSupported
-                            ? "Pick a location on your device to save a real trekko/ folder with trekko-workspace.json, per-trip files, and covers/."
-                            : "Automatically stores data inside the browser's private on-device trekko storage (OPFS + IndexedDB). Export JSON backups anytime."}
+                      : cloudDbStatus.available && isOnline
+                        ? `Workspace${authSession?.username ? ` (@${authSession.username})` : ""} syncs automatically across devices${lastCloudSyncAt ? ` · Last synced ${new Date(lastCloudSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}.`
+                        : "Offline mode active — your trips stay cached locally and sync when connected."}
                   </p>
                 </div>
               </div>
               <Badge
                 tone={
-                  localFolderInfo.status === "connected"
-                    ? "success"
-                    : localFolderInfo.status === "needs-permission"
-                      ? "warning"
+                  !isOnline
+                    ? "warning"
+                    : cloudDbStatus.available
+                      ? "success"
                       : "primary"
                 }
                 size="sm"
                 dot
               >
-                {localFolderInfo.status === "connected"
-                  ? "Folder synced"
-                  : localFolderInfo.status === "needs-permission"
-                    ? "Reconnect"
-                    : localFolderInfo.opfsActive
-                      ? "OPFS active"
-                      : "Local"}
+                {!isOnline
+                  ? "Offline queue"
+                  : cloudDbStatus.available
+                    ? "Cloud synced"
+                    : "Local cache"}
               </Badge>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {cloudDbStatus.available && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void syncCloudTrips()}
-                >
-                  Sync D1 ({cloudDbStatus.database ?? "trekko-db"})
-                </Button>
-              )}
-              {pickerSupported && localFolderInfo.status === "needs-permission" && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void reconnectLocalFolder()}
-                >
-                  Reconnect {localFolderInfo.folderName ?? "trekko"} folder
-                </Button>
-              )}
-
-              {pickerSupported && localFolderInfo.status !== "connected" && (
-                <Button
-                  variant={localFolderInfo.status === "needs-permission" ? "outline" : "primary"}
-                  size="sm"
-                  onClick={() => void connectLocalFolder()}
-                >
-                  Connect trekko folder
-                </Button>
-              )}
-
-              {pickerSupported && localFolderInfo.status === "connected" && (
-                <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void connectLocalFolder()}
-                  >
-                    Change folder
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void disconnectLocalFolder()}
-                  >
-                    Disconnect
-                  </Button>
-                </>
-              )}
-
               <Button
-                variant="outline"
+                variant="primary"
                 size="sm"
-                onClick={exportBackupJson}
+                icon={<RefreshCw size={13} />}
+                onClick={() => void syncCloudTrips()}
               >
-                Export backup (.json)
+                Sync now ({cloudDbStatus.database ?? "trekko-db"})
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => importRef.current?.click()}
-              >
-                Import .json
-              </Button>
-              <input
-                ref={importRef}
-                type="file"
-                accept=".json,application/json"
-                onChange={(e) => void handleImportFile(e)}
-                className="sr-only"
-              />
             </div>
           </div>
 
           <div className="rounded-2xl border border-border bg-card p-5 flex items-center justify-between gap-4">
             <div>
-              <h3 className="font-heading text-[17px] font-bold">Local workspace</h3>
+              <h3 className="font-heading text-[17px] font-bold">Offline cache</h3>
               <p className="mt-0.5 text-[12px] text-muted-foreground">
-                Remove all trips and expenses stored in this browser.
+                Clear cached trips stored in this browser (cloud trips remain safe in D1).
               </p>
             </div>
             <ActionButton
@@ -359,7 +277,7 @@ export function YouPage() {
               disabled={trips.length === 0}
               icon={<TrashIcon size={13} />}
               labels={{
-                idle: "Clear all trips",
+                idle: "Clear local cache",
                 pending: "Clearing…",
                 success: "Cleared",
               }}

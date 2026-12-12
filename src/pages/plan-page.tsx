@@ -75,13 +75,13 @@ export function PlanPage() {
         <EmptyState
           scene="inbox"
           title="No active trip selected"
-          description="Start a new trip or enter a 6-digit invite code to build an itinerary."
+          description="Start a new trip or enter a 6-character invite code to build an itinerary."
           action={{
             label: "Create a trip",
             onAction: () => setTripModalOpen(true),
           }}
           secondaryAction={{
-            label: "Join with 6-digit code",
+            label: "Join with 6-character code",
             onAction: () => setJoinModalOpen(true),
           }}
           className="!bg-card rounded-[22px] border border-border"

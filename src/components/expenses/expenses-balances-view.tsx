@@ -35,6 +35,7 @@ export function ExpensesBalancesView({
   onSendReminder,
   onMarkMemberLeft,
   onReactivateMember,
+  isOwner = true,
 }: {
   trip: Trip;
   ledger: FinancialLedgerResult;
@@ -52,6 +53,7 @@ export function ExpensesBalancesView({
   onSendReminder: (fromId: string, toId: string, amountMinor: number) => void;
   onMarkMemberLeft: (memberId: string) => void;
   onReactivateMember: (memberId: string) => void;
+  isOwner?: boolean;
 }) {
   const baseCurrency = ledger.baseCurrency;
   const cfg = CURRENCIES[displayCurrency];
@@ -136,7 +138,7 @@ export function ExpensesBalancesView({
                     </div>
                   </div>
 
-                  {!m.isSelf && (
+                  {(isOwner ? !m.isSelf : m.isSelf && !isLeft) && (
                     <button
                       type="button"
                       onClick={() =>
@@ -145,7 +147,9 @@ export function ExpensesBalancesView({
                       title={
                         isLeft
                           ? "Restore member to new expenses"
-                          : "Mark member as left (preserves past balances)"
+                          : m.isSelf
+                            ? "Leave trip (preserves past balances)"
+                            : "Mark member as left (preserves past balances)"
                       }
                       className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
                     >

@@ -70,6 +70,7 @@ export function ExpensesPage() {
     markMemberLeft,
     reactivateMember,
     toggleTripArchived,
+    isOwner,
   } = useTrips();
 
   const [section, setSection] = React.useState<ExpenseSection>("overview");
@@ -143,13 +144,13 @@ export function ExpensesPage() {
         <EmptyState
           scene="inbox"
           title="No active trip selected"
-          description="Start a new trip or join one using a 6-digit invite code."
+          description="Start a new trip or join one using a 6-character invite code."
           action={{
             label: "Create a trip",
             onAction: () => setTripModalOpen(true),
           }}
           secondaryAction={{
-            label: "Join with 6-digit code",
+            label: "Join with 6-character code",
             onAction: () => setJoinModalOpen(true),
           }}
           className="!bg-card rounded-[22px] border border-border"
@@ -451,20 +452,22 @@ export function ExpensesPage() {
           >
             Print / PDF
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            icon={
-              activeTrip.archived ? (
-                <ArchiveRestore size={14} />
-              ) : (
-                <Archive size={14} />
-              )
-            }
-            onClick={() => toggleTripArchived(activeTrip.id, !activeTrip.archived)}
-          >
-            {activeTrip.archived ? "Reopen" : "Finish trip"}
-          </Button>
+          {isOwner(activeTrip) && (
+            <Button
+              variant="outline"
+              size="sm"
+              icon={
+                activeTrip.archived ? (
+                  <ArchiveRestore size={14} />
+                ) : (
+                  <Archive size={14} />
+                )
+              }
+              onClick={() => toggleTripArchived(activeTrip.id, !activeTrip.archived)}
+            >
+              {activeTrip.archived ? "Reopen" : "Finish trip"}
+            </Button>
+          )}
           <Button
             variant="primary"
             size="md"
@@ -963,6 +966,7 @@ export function ExpensesPage() {
             onSendReminder={sendPaymentReminder}
             onMarkMemberLeft={markMemberLeft}
             onReactivateMember={reactivateMember}
+            isOwner={isOwner(activeTrip)}
           />
         </div>
       )}

@@ -39,7 +39,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     if (!trip) return errorResponse("Corrupted trip payload.", 500);
 
     const requester = extractRequesterIdentity(context.request);
-    if (!isAuthorizedTripMember(trip, requester)) {
+    if (!requester || !isAuthorizedTripMember(trip, requester)) {
       return errorResponse("Only active trip members can record or confirm settlements.", 403);
     }
 

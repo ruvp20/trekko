@@ -47,7 +47,7 @@ export function LandingPage() {
           "radial-gradient(circle at 76% 32%, rgba(47, 166, 119, 0.22), transparent 46%), radial-gradient(circle at 18% 82%, rgba(233, 180, 92, 0.14), transparent 48%), linear-gradient(155deg, #06402B 0%, #074C33 52%, #032619 100%)",
       }}
     >
-      <header className="relative z-20 mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
+      <header className="relative z-20 mx-auto flex min-h-16 w-full max-w-6xl items-center justify-between px-4 pt-[env(safe-area-inset-top)] sm:px-6">
         <span className="font-heading text-[26px] font-bold tracking-[-0.04em] text-[#F6F7F4]">
           trekko<span className="text-[#E9B45C]">.</span>
         </span>
@@ -99,8 +99,8 @@ export function LandingPage() {
               ))}
             </h1>
             <p className="mt-4 max-w-md text-[15px] sm:text-[16px] leading-relaxed text-[#F6F7F4]/80">
-              Your calm trip companion for routes, 6-digit crew invites, and effortless
-              expense splits — built to run completely locally offline as a PWA.
+              Your calm trip companion for routes, 6-character crew invites, and effortless
+              expense splits — built to sync to the cloud and work offline as a PWA.
             </p>
           </div>
 
@@ -122,7 +122,7 @@ export function LandingPage() {
               onClick={() => setJoinModalOpen(true)}
               className="!border-white/30 !bg-white/10 !text-[#F6F7F4] hover:!bg-white/18 hover:!text-white"
             >
-              Join by 6-digit code
+              Join by 6-character code
             </Button>
 
             <button

@@ -37,6 +37,7 @@ export function TripsPage() {
     setJoinModalOpen,
     updateTripCover,
     toggleTripArchived,
+    isOwner,
     currency,
   } = useTrips();
 
@@ -107,7 +108,7 @@ export function TripsPage() {
             Your trips
           </h1>
           <p className="mt-1 text-[13.5px] text-muted-foreground">
-            Create a getaway, share a 6-digit invite code, or join a friend’s trip.
+            Create a getaway, share a 6-character invite code, or join a friend’s trip.
           </p>
         </div>
 
@@ -148,13 +149,13 @@ export function TripsPage() {
         <EmptyState
           scene="inbox"
           title="No trips planned yet"
-          description="Create your first trip to generate a 6-digit invite code, or join one from a friend."
+          description="Create your first trip to generate a 6-character invite code, or join one from a friend."
           action={{
             label: "Create a trip",
             onAction: () => setTripModalOpen(true),
           }}
           secondaryAction={{
-            label: "Join with 6-digit code",
+            label: "Join with 6-character code",
             onAction: () => setJoinModalOpen(true),
           }}
           className="!bg-card rounded-[22px] border border-border"
@@ -228,6 +229,12 @@ export function TripsPage() {
                             >
                               {trip.status.toUpperCase()}
                             </Badge>
+                            <Badge
+                              tone={isOwner(trip) ? "primary" : "neutral"}
+                              size="sm"
+                            >
+                              {isOwner(trip) ? "Owner" : "Member"}
+                            </Badge>
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
                             <span className="inline-flex items-center gap-1">
@@ -279,28 +286,32 @@ export function TripsPage() {
                             icon={<CameraIcon size={14} className="text-primary" />}
                           />
 
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={trip.archived ? `Reopen ${trip.name}` : `Archive ${trip.name}`}
-                            title={trip.archived ? "Reopen trip" : "Complete & archive trip"}
-                            onClick={() => toggleTripArchived(trip.id, !trip.archived)}
-                            icon={
-                              trip.archived ? (
-                                <ArchiveRestore size={14} className="text-primary" />
-                              ) : (
-                                <Archive size={14} className="text-muted-foreground" />
-                              )
-                            }
-                          />
+                          {isOwner(trip) && (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={trip.archived ? `Reopen ${trip.name}` : `Archive ${trip.name}`}
+                                title={trip.archived ? "Reopen trip" : "Complete & archive trip"}
+                                onClick={() => toggleTripArchived(trip.id, !trip.archived)}
+                                icon={
+                                  trip.archived ? (
+                                    <ArchiveRestore size={14} className="text-primary" />
+                                  ) : (
+                                    <Archive size={14} className="text-muted-foreground" />
+                                  )
+                                }
+                              />
 
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Delete ${trip.name}`}
-                            onClick={() => setDeleteTarget(trip)}
-                            icon={<TrashIcon size={14} className="text-destructive" />}
-                          />
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Delete ${trip.name}`}
+                                onClick={() => setDeleteTarget(trip)}
+                                icon={<TrashIcon size={14} className="text-destructive" />}
+                              />
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>

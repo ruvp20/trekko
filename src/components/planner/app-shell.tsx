@@ -78,7 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         id: "cmd-new-trip",
         group: "Actions",
         label: "Create new trip",
-        description: "Set dates, budget, and get a 6-digit code",
+        description: "Set dates, budget, and get a 6-character code",
         icon: <MapPinIcon size={16} />,
         shortcut: ["N"],
         onSelect: () => setTripModalOpen(true),
@@ -86,7 +86,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {
         id: "cmd-join-trip",
         group: "Actions",
-        label: "Join trip with 6-digit code",
+        label: "Join trip with 6-character code",
         description: "Enter a friend's invite code",
         icon: <UsersIcon size={16} />,
         shortcut: ["J"],
@@ -106,7 +106,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {
               id: "cmd-share-code",
               group: "Actions",
-              label: `Share 6-digit code (${activeTrip.joinCode})`,
+              label: `Share 6-character code (${activeTrip.joinCode})`,
               description: `Invite travelers to ${activeTrip.name}`,
               icon: <UsersIcon size={16} />,
               onSelect: () => setShareOpen(true),
@@ -176,7 +176,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-background text-foreground pb-28 md:pb-12">
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-background/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-border/80 bg-background pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button

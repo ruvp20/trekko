@@ -1,11 +1,13 @@
 import {
   normalizeExpenseRecord,
+  resolveTripRole,
 } from "../../src/lib/expense-engine";
 import type {
   CurrencyCode,
   Traveler,
   Trip,
   TripExpense,
+  TripRole,
 } from "../../src/types/trip";
 
 export interface D1PreparedStatement {
@@ -36,13 +38,18 @@ export interface PagesContext<P = Record<string, string>> {
 export type StoredMember = Traveler;
 export type StoredTrip = Trip;
 
+const ALPHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+const NUM_CHARS = "23456789";
+
 let schemaReady = false;
 
 const SCHEMA_STATEMENTS = [
-  "CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY, join_code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, destination TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY, join_code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, destination TEXT NOT NULL, owner_username TEXT, data TEXT NOT NULL, updated_at TEXT NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_trips_join_code ON trips (join_code)",
+  "CREATE INDEX IF NOT EXISTS idx_trips_owner ON trips (owner_username)",
   "CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, display_name TEXT NOT NULL, salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS trip_members (trip_id TEXT NOT NULL, member_id TEXT NOT NULL, username TEXT, display_name TEXT NOT NULL, initials TEXT NOT NULL, avatar TEXT, is_self INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', joined_at TEXT NOT NULL, left_at TEXT, PRIMARY KEY (trip_id, member_id))",
+  "CREATE INDEX IF NOT EXISTS idx_trip_members_username ON trip_members (username)",
   "CREATE TABLE IF NOT EXISTS expense_categories (id TEXT NOT NULL, trip_id TEXT NOT NULL, label TEXT NOT NULL, default_sub TEXT NOT NULL, icon_key TEXT NOT NULL, is_custom INTEGER NOT NULL DEFAULT 0, created_by TEXT, PRIMARY KEY (trip_id, id))",
   "CREATE TABLE IF NOT EXISTS expenses (id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, title TEXT NOT NULL, notes TEXT, location TEXT, linked_stop_id TEXT, category_id TEXT NOT NULL, sub_category TEXT NOT NULL, original_amount_minor INTEGER NOT NULL, original_currency TEXT NOT NULL, exchange_rate REAL NOT NULL DEFAULT 1, base_currency TEXT NOT NULL, base_amount_minor INTEGER NOT NULL, split_method TEXT NOT NULL, expense_at TEXT NOT NULL, day_number INTEGER NOT NULL DEFAULT 1, is_personal INTEGER NOT NULL DEFAULT 0, is_private INTEGER NOT NULL DEFAULT 0, is_reimbursement INTEGER NOT NULL DEFAULT 0, reimbursement_status TEXT, reimbursed_minor INTEGER NOT NULL DEFAULT 0, reimbursement_notes TEXT, receipt_name TEXT, receipt_mime TEXT, receipt_data_url TEXT, created_by_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, idempotency_key TEXT)",
   "CREATE INDEX IF NOT EXISTS idx_expenses_trip ON expenses (trip_id, expense_at DESC)",
@@ -62,7 +69,19 @@ const SCHEMA_STATEMENTS = [
 
 export async function ensureSchema(db: D1Database): Promise<void> {
   if (schemaReady) return;
-  for (const sql of SCHEMA_STATEMENTS) {
+  // Create core tables first (trips without owner index until column verified below)
+  await db.prepare(SCHEMA_STATEMENTS[0]).run();
+  await db.prepare(SCHEMA_STATEMENTS[1]).run();
+  try {
+    const info = await db.prepare("PRAGMA table_info(trips)").all<{ name: string }>();
+    const hasOwnerCol = (info.results ?? []).some((col) => col.name === "owner_username");
+    if (!hasOwnerCol && (info.results ?? []).length > 0) {
+      await db.prepare("ALTER TABLE trips ADD COLUMN owner_username TEXT").run();
+    }
+  } catch {
+    // Ignore PRAGMA in mock tests
+  }
+  for (const sql of SCHEMA_STATEMENTS.slice(2)) {
     await db.prepare(sql).run();
   }
   schemaReady = true;
@@ -87,7 +106,7 @@ export function errorResponse(message: string, status = 400): Response {
 }
 
 export function normalizeJoinCode(raw: string): string {
-  return raw.replace(/\D/g, "").slice(0, 6);
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
 }
 
 export function initialsOf(name: string): string {
@@ -102,38 +121,21 @@ export function extractRequesterIdentity(request: Request): string | null {
   return header && header.length > 0 ? header : null;
 }
 
-/**
- * Checks whether a requester is authorized for trip-level mutations.
- * Allows authenticated/named trip members, plus legacy single-user local workspaces
- * where username metadata hasn't been bound yet.
- */
+export function getRequesterRole(
+  trip: Trip,
+  requester: string | null
+): TripRole | null {
+  return resolveTripRole(trip, requester);
+}
+
 export function isAuthorizedTripMember(
   trip: Trip,
   requester: string | null
 ): boolean {
-  if (!requester) return true;
-  if (trip.members.length === 0) return true;
-  const q = requester.toLowerCase();
-  if (q === "local" || q === "you") {
-    return trip.members.some((m) => m.isSelf && m.status !== "left");
-  }
-  const hasAnyUsername = trip.members.some((m) => Boolean(m.username));
-  const matched = trip.members.find(
-    (m) =>
-      m.status !== "left" &&
-      (m.id.toLowerCase() === q ||
-        m.username?.toLowerCase() === q ||
-        m.name.toLowerCase() === q)
-  );
-  if (matched) return true;
-  // Allow creator migration only if trip has no member usernames recorded yet
-  return !hasAnyUsername;
+  if (!requester) return false;
+  return resolveTripRole(trip, requester) !== null;
 }
 
-/**
- * Validates all financial records inside a trip on the server before persisting:
- * ensures minor-unit integers, payer sum === total, and share sum === total.
- */
 export function validateTripExpensesOnServer(trip: Trip): string | null {
   const baseCurrency: CurrencyCode = trip.baseCurrency ?? "INR";
   for (const raw of trip.expenses ?? []) {
@@ -156,35 +158,42 @@ export function validateTripExpensesOnServer(trip: Trip): string | null {
   return null;
 }
 
-/**
- * Executes D1 mutations in an atomic batch transaction mirroring `trips.data`
- * into the normalized relational tables (`trip_members`, `expenses`, `expense_payers`,
- * `expense_shares`, `settlements`, `expense_categories`, `expense_audit_logs`, `trip_notifications`).
- */
 export async function persistTripTransaction(
   db: D1Database,
   trip: Trip,
   now = new Date().toISOString()
 ): Promise<void> {
   const baseCurrency: CurrencyCode = trip.baseCurrency ?? "INR";
+  const ownerUsername =
+    trip.ownerUsername?.toLowerCase() ??
+    trip.members.find((m) => m.role === "owner")?.username?.toLowerCase() ??
+    null;
   const stmts: D1PreparedStatement[] = [];
 
   stmts.push(
     db
       .prepare(
-        `INSERT INTO trips (id, join_code, name, destination, data, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO trips (id, join_code, name, destination, owner_username, data, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            join_code = excluded.join_code,
            name = excluded.name,
            destination = excluded.destination,
+           owner_username = COALESCE(trips.owner_username, excluded.owner_username),
            data = excluded.data,
            updated_at = excluded.updated_at`
       )
-      .bind(trip.id, trip.joinCode, trip.name, trip.destination, JSON.stringify(trip), now)
+      .bind(
+        trip.id,
+        normalizeJoinCode(trip.joinCode),
+        trip.name,
+        trip.destination,
+        ownerUsername,
+        JSON.stringify(trip),
+        now
+      )
   );
 
-  // Clean and re-sync child relational rows inside the same atomic batch
   stmts.push(db.prepare("DELETE FROM trip_members WHERE trip_id = ?").bind(trip.id));
   for (const m of trip.members ?? []) {
     stmts.push(
@@ -196,7 +205,7 @@ export async function persistTripTransaction(
         .bind(
           trip.id,
           m.id,
-          m.username ?? null,
+          m.username?.toLowerCase() ?? null,
           m.name,
           m.initials,
           m.avatar ?? null,
@@ -220,7 +229,6 @@ export async function persistTripTransaction(
     );
   }
 
-  // Delete expense child rows for this trip cleanly
   stmts.push(
     db
       .prepare(
@@ -442,30 +450,53 @@ export async function persistTripTransaction(
   }
 }
 
+function generateMixedAlphanumericCode(): string {
+  const rand = (max: number) => {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return buf[0] % max;
+  };
+  const chars = [
+    ALPHA_CHARS[rand(ALPHA_CHARS.length)],
+    ALPHA_CHARS[rand(ALPHA_CHARS.length)],
+    ALPHA_CHARS[rand(ALPHA_CHARS.length)],
+    NUM_CHARS[rand(NUM_CHARS.length)],
+    NUM_CHARS[rand(NUM_CHARS.length)],
+    NUM_CHARS[rand(NUM_CHARS.length)],
+  ];
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = rand(i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join("");
+}
+
 export async function findAvailableJoinCode(
   db: D1Database,
   preferred?: string
 ): Promise<string> {
   const cleanPreferred = preferred ? normalizeJoinCode(preferred) : "";
-  if (cleanPreferred.length === 6) {
+  const hasMixed =
+    /[A-Z]/.test(cleanPreferred) && /[0-9]/.test(cleanPreferred);
+  if (cleanPreferred.length === 6 && hasMixed) {
     const existing = await db
-      .prepare("SELECT id FROM trips WHERE join_code = ?")
+      .prepare("SELECT id FROM trips WHERE UPPER(join_code) = ?")
       .bind(cleanPreferred)
       .first<{ id: string }>();
     if (!existing) return cleanPreferred;
   }
 
-  for (let i = 0; i < 20; i += 1) {
-    const buf = new Uint32Array(1);
-    crypto.getRandomValues(buf);
-    const candidate = String(100000 + (buf[0] % 900000));
+  for (let i = 0; i < 30; i += 1) {
+    const candidate = generateMixedAlphanumericCode();
     const existing = await db
-      .prepare("SELECT id FROM trips WHERE join_code = ?")
+      .prepare("SELECT id FROM trips WHERE UPPER(join_code) = ?")
       .bind(candidate)
       .first<{ id: string }>();
     if (!existing) return candidate;
   }
-  return String(100000 + (Date.now() % 900000));
+  return `T${String(Date.now()).slice(-4)}K`;
 }
 
 export function parseStoredTrip(raw: string): StoredTrip | null {

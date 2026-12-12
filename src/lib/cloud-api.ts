@@ -25,21 +25,52 @@ export interface CloudWriteResult {
   ok: boolean;
   retriable: boolean;
   conflict?: boolean;
+  forbidden?: boolean;
   trip?: Trip;
   error?: string;
 }
 
 const LOCAL_USERS_KEY = "trekko-local-users-v1";
 const AUTH_STORAGE_KEY = "trekko-auth-v1";
+const DEVICE_UID_KEY = "trekko-device-uid-v1";
 
-function getAuthHeaders(): Record<string, string> {
+/** Returns a stable per-device fallback identifier when using offline-only mode. */
+export function getStableLocalDeviceId(): string {
+  try {
+    const existing = window.localStorage.getItem(DEVICE_UID_KEY);
+    if (existing && existing.trim()) return existing.trim();
+    const generated =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `local-${crypto.randomUUID().slice(0, 12)}`
+        : `local-${Math.random().toString(36).slice(2, 12)}`;
+    window.localStorage.setItem(DEVICE_UID_KEY, generated);
+    return generated;
+  } catch {
+    return "local-device";
+  }
+}
+
+function resolveHeaderUsername(raw?: string | null): string | null {
+  const clean = raw?.trim().toLowerCase();
+  if (!clean) return null;
+  if (clean === "local") return getStableLocalDeviceId();
+  return clean;
+}
+
+export function getAuthHeaders(explicitUsername?: string): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const explicit = resolveHeaderUsername(explicitUsername);
+  if (explicit) {
+    headers["x-trekko-user"] = explicit;
+    return headers;
+  }
   try {
     const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as { username?: string };
-      if (parsed?.username) {
-        headers["x-trekko-user"] = parsed.username;
+      const resolved = resolveHeaderUsername(parsed?.username);
+      if (resolved) {
+        headers["x-trekko-user"] = resolved;
       }
     }
   } catch {
@@ -159,13 +190,20 @@ export async function cloudCheckHealth(): Promise<CloudHealth | null> {
   }
 }
 
-export async function cloudFetchTripsByIds(ids: string[]): Promise<Trip[] | null> {
-  if (ids.length === 0) return [];
+/** Fetches every trip owned by or joined by the authenticated user from Cloudflare D1. */
+export async function cloudFetchMyTrips(
+  hintIds: string[] = [],
+  explicitUsername?: string
+): Promise<Trip[] | null> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return null;
+  const headers = getAuthHeaders(explicitUsername);
+  if (!headers["x-trekko-user"]) return null;
   try {
-    const res = await fetch(`/api/trips?ids=${encodeURIComponent(ids.join(","))}`, {
+    const query =
+      hintIds.length > 0 ? `?ids=${encodeURIComponent(hintIds.join(","))}` : "";
+    const res = await fetch(`/api/trips${query}`, {
       cache: "no-store",
-      headers: getAuthHeaders(),
+      headers,
     });
     const ct = res.headers.get("content-type") ?? "";
     if (!res.ok || !ct.includes("application/json")) return null;
@@ -174,6 +212,11 @@ export async function cloudFetchTripsByIds(ids: string[]): Promise<Trip[] | null
   } catch {
     return null;
   }
+}
+
+export async function cloudFetchTripsByIds(ids: string[]): Promise<Trip[] | null> {
+  if (ids.length === 0) return [];
+  return cloudFetchMyTrips(ids);
 }
 
 export async function cloudCreateTrip(trip: Trip): Promise<CloudWriteResult> {
@@ -195,6 +238,7 @@ export async function cloudCreateTrip(trip: Trip): Promise<CloudWriteResult> {
       return {
         ok: false,
         retriable: res.status >= 500 || res.status === 429,
+        forbidden: res.status === 403,
         error: data.error,
       };
     }
@@ -224,6 +268,7 @@ export async function cloudUpdateTrip(trip: Trip): Promise<CloudWriteResult> {
         ok: false,
         retriable: res.status >= 500 || res.status === 429,
         conflict: res.status === 409,
+        forbidden: res.status === 403,
         error: data.error,
       };
     }
@@ -246,8 +291,14 @@ export async function cloudDeleteTrip(tripId: string): Promise<CloudWriteResult>
     if (!ct.includes("application/json")) {
       return { ok: false, retriable: false };
     }
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok && res.status !== 404) {
-      return { ok: false, retriable: res.status >= 500 || res.status === 429 };
+      return {
+        ok: false,
+        retriable: res.status >= 500 || res.status === 429,
+        forbidden: res.status === 403,
+        error: data.error,
+      };
     }
     return { ok: true, retriable: false };
   } catch {
@@ -282,6 +333,7 @@ export async function cloudSubmitExpenseAction(payload: {
         ok: false,
         retriable: res.status >= 500 || res.status === 429,
         conflict: res.status === 409,
+        forbidden: res.status === 403,
         error: data.error,
       };
     }
@@ -315,6 +367,7 @@ export async function cloudSubmitSettlementAction(payload: {
       return {
         ok: false,
         retriable: res.status >= 500 || res.status === 429,
+        forbidden: res.status === 403,
         error: data.error,
       };
     }
@@ -328,6 +381,7 @@ export interface CloudJoinResult {
   status: "joined" | "not_found" | "error" | "unavailable";
   trip?: Trip;
   alreadyMember?: boolean;
+  error?: string;
 }
 
 export async function cloudJoinByCode(
@@ -341,7 +395,7 @@ export async function cloudJoinByCode(
   try {
     const res = await fetch("/api/trips/join", {
       method: "POST",
-      headers: getAuthHeaders(),
+      headers: getAuthHeaders(username),
       body: JSON.stringify({ code, memberName, username }),
     });
     const contentType = res.headers.get("content-type") ?? "";
@@ -352,7 +406,8 @@ export async function cloudJoinByCode(
       if (!contentType.includes("application/json")) {
         return { status: "unavailable" };
       }
-      return { status: "error" };
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      return { status: "error", error: errData.error };
     }
     const data = (await res.json()) as { trip?: Trip; alreadyMember?: boolean };
     if (!data.trip) return { status: "error" };

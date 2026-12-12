@@ -210,7 +210,7 @@ export function CreateTripDialog() {
         if (!open) setError(null);
       }}
       title="Create a trip"
-      description="A randomized 6-digit invite code is generated so friends can join."
+      description="A randomized 6-character code (letters & numbers) is generated so friends can join."
       size="md"
     >
       {({ close }) => (
@@ -345,7 +345,7 @@ export function CreateTripDialog() {
 
           <Input
             label="Co-travelers (optional)"
-            placeholder="Comma-separated names, or share the 6-digit code later"
+            placeholder="Comma-separated names, or share the 6-character code later"
             value={coTravelers}
             onValueChange={setCoTravelers}
           />
@@ -392,7 +392,7 @@ export function JoinTripDialog() {
     setJoinError(null);
     const ok = await joinTripByCode(code, memberName || userName || "Traveler");
     if (!ok) {
-      setJoinError(`No trip found with code ${code}. Ask the organizer for their 6-digit code or invite link.`);
+      setJoinError(`No trip found with code ${code}. Ask the organizer for their 6-character code or invite link.`);
       return false;
     }
     setPendingJoinCode("");
@@ -412,7 +412,7 @@ export function JoinTripDialog() {
         }
       }}
       title="Join a trip"
-      description="Enter the 6-digit invite code shared by the trip organizer."
+      description="Enter the 6-character invite code (letters & numbers) shared by the trip owner."
       size="sm"
     >
       {({ close }) => (
@@ -427,9 +427,10 @@ export function JoinTripDialog() {
 
           <div className="rounded-2xl border border-border bg-muted/35 p-4">
             <CodeInput
-              label="6-digit trip code"
+              label="6-character trip code"
               length={6}
               groups={[3, 3]}
+              alphanumeric
               value={codeValue}
               onValueChange={(v) => {
                 setCodeValue(v);
@@ -472,10 +473,11 @@ export function ShareInviteDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { regenerateJoinCode } = useTrips();
+  const { regenerateJoinCode, isOwner } = useTrips();
 
   if (!trip) return null;
 
+  const canManageCode = isOwner(trip);
   const inviteUrl = encodeInviteLink(trip);
   const formattedCode = `${trip.joinCode.slice(0, 3)} ${trip.joinCode.slice(3)}`;
 
@@ -484,7 +486,7 @@ export function ShareInviteDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={`Invite to ${trip.name}`}
-      description="Share this randomized 6-digit code or invite link so friends can join your trip."
+      description="Share this randomized 6-character code or invite link so friends can join your trip."
       size="sm"
     >
       {({ close }) => (
@@ -492,9 +494,9 @@ export function ShareInviteDialog({
           <div className="flex items-center justify-between rounded-2xl border border-border bg-secondary/45 px-4 py-3.5">
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-                6-digit join code
+                6-character join code
               </div>
-              <div className="mt-0.5 font-heading text-[28px] font-bold tracking-[0.14em] text-primary tabular-nums">
+              <div className="mt-0.5 font-mono text-[26px] font-bold tracking-[0.14em] text-primary tabular-nums">
                 {formattedCode}
               </div>
             </div>
@@ -523,15 +525,21 @@ export function ShareInviteDialog({
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              icon={<SparklesIcon size={14} />}
-              onClick={() => regenerateJoinCode(trip.id)}
-            >
-              New code
-            </Button>
+            {canManageCode ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                icon={<SparklesIcon size={14} />}
+                onClick={() => regenerateJoinCode(trip.id)}
+              >
+                New code
+              </Button>
+            ) : (
+              <span className="text-[11px] text-muted-foreground">
+                Only trip owner can reset code
+              </span>
+            )}
             <Button type="button" variant="primary" size="sm" onClick={close}>
               Done
             </Button>
@@ -551,9 +559,9 @@ export function DeleteTripDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { deleteTrip } = useTrips();
+  const { deleteTrip, isOwner } = useTrips();
 
-  if (!trip) return null;
+  if (!trip || !isOwner(trip)) return null;
 
   return (
     <Dialog

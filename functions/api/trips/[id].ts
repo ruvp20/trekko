@@ -1,9 +1,11 @@
-import { filterTripForRequester } from "../../../src/lib/expense-engine";
+import {
+  filterTripForRequester,
+  resolveTripRole,
+} from "../../../src/lib/expense-engine";
 import {
   ensureSchema,
   errorResponse,
   extractRequesterIdentity,
-  isAuthorizedTripMember,
   jsonResponse,
   normalizeJoinCode,
   parseStoredTrip,
@@ -22,6 +24,10 @@ export async function onRequestGet(
   try {
     await ensureSchema(context.env.DB);
     const requester = extractRequesterIdentity(context.request);
+    if (!requester) {
+      return errorResponse("Authentication required to view trip details.", 401);
+    }
+
     const row = await context.env.DB.prepare("SELECT data FROM trips WHERE id = ?")
       .bind(context.params.id)
       .first<{ data: string }>();
@@ -33,6 +39,11 @@ export async function onRequestGet(
     if (!trip) {
       return errorResponse("Stored trip data is corrupted.", 500);
     }
+
+    if (resolveTripRole(trip, requester) === null) {
+      return errorResponse("Access denied: you are not a member of this trip.", 403);
+    }
+
     return jsonResponse({ trip: filterTripForRequester(trip, requester) });
   } catch (err) {
     return errorResponse(err instanceof Error ? err.message : "Failed to fetch trip.", 500);
@@ -48,6 +59,9 @@ export async function onRequestPut(
   try {
     await ensureSchema(context.env.DB);
     const requester = extractRequesterIdentity(context.request);
+    if (!requester) {
+      return errorResponse("Authentication required to update a trip.", 401);
+    }
     const body = (await context.request.json()) as { trip?: StoredTrip };
     const incoming = body?.trip;
     const tripId = context.params.id;
@@ -58,7 +72,7 @@ export async function onRequestPut(
 
     const code = normalizeJoinCode(incoming.joinCode || "");
     if (code.length !== 6) {
-      return errorResponse("Trip join code must be 6 digits.", 400);
+      return errorResponse("Trip join code must be 6 characters.", 400);
     }
 
     const validationErr = validateTripExpensesOnServer(incoming);
@@ -71,12 +85,33 @@ export async function onRequestPut(
       .first<{ data: string }>();
     const existingTrip = existingRow ? parseStoredTrip(existingRow.data) : null;
 
-    if (existingTrip && !isAuthorizedTripMember(existingTrip, requester)) {
+    if (!existingTrip) {
+      return errorResponse("Trip not found.", 404);
+    }
+
+    const callerRole = resolveTripRole(existingTrip, requester);
+    if (!callerRole) {
       return errorResponse("Forbidden: only active trip members can update this trip.", 403);
     }
 
+    if (callerRole !== "owner") {
+      const codeChanged = normalizeJoinCode(existingTrip.joinCode) !== code;
+      const metaChanged =
+        existingTrip.name !== incoming.name ||
+        existingTrip.destination !== incoming.destination ||
+        existingTrip.budgetINR !== incoming.budgetINR ||
+        Boolean(existingTrip.archived) !== Boolean(incoming.archived);
+
+      if (codeChanged || metaChanged) {
+        return errorResponse(
+          "Forbidden: only the trip owner can edit trip settings, invite codes, or archive status.",
+          403
+        );
+      }
+    }
+
     const codeConflict = await context.env.DB.prepare(
-      "SELECT id FROM trips WHERE join_code = ? AND id != ?"
+      "SELECT id FROM trips WHERE UPPER(join_code) = ? AND id != ?"
     )
       .bind(code, tripId)
       .first<{ id: string }>();
@@ -84,30 +119,46 @@ export async function onRequestPut(
       return errorResponse("Invite code is already in use by another trip.", 409);
     }
 
-    // Preserve members who joined remotely via 6-digit code + preserve other users' private expenses
     let mergedMembers = incoming.members;
-    let mergedExpenses = incoming.expenses;
-    if (existingTrip) {
-      const incomingMemberIds = new Set(incoming.members.map((m) => m.id));
-      const newRemoteMembers = existingTrip.members.filter(
-        (m) => !incomingMemberIds.has(m.id)
-      );
-      if (newRemoteMembers.length > 0) {
-        mergedMembers = [...incoming.members, ...newRemoteMembers];
-      }
+    const incomingMemberIds = new Set(incoming.members.map((m) => m.id));
+    const newRemoteMembers = existingTrip.members.filter(
+      (m) => !incomingMemberIds.has(m.id)
+    );
+    if (newRemoteMembers.length > 0) {
+      mergedMembers = [...incoming.members, ...newRemoteMembers];
+    }
 
-      const incomingExpIds = new Set(incoming.expenses.map((e) => e.id));
-      const hiddenPrivateOthers = existingTrip.expenses.filter(
-        (e) => e.isPrivate && !incomingExpIds.has(e.id)
-      );
-      if (hiddenPrivateOthers.length > 0) {
-        mergedExpenses = [...incoming.expenses, ...hiddenPrivateOthers];
-      }
+    // Never allow a non-owner member to alter owner roles or mark other members as left
+    if (callerRole !== "owner") {
+      const qLower = requester.toLowerCase();
+      mergedMembers = existingTrip.members.map((orig) => {
+        const inc = incoming.members.find((m) => m.id === orig.id);
+        if (!inc) return orig;
+        const isRequesterSelf =
+          orig.username?.toLowerCase() === qLower ||
+          orig.id.toLowerCase() === qLower ||
+          orig.name.toLowerCase() === qLower;
+        if (isRequesterSelf) {
+          return { ...orig, status: inc.status ?? orig.status, leftAt: inc.leftAt };
+        }
+        return orig;
+      });
+    }
+
+    let mergedExpenses = incoming.expenses;
+    const incomingExpIds = new Set(incoming.expenses.map((e) => e.id));
+    const hiddenPrivateOthers = existingTrip.expenses.filter(
+      (e) => e.isPrivate && !incomingExpIds.has(e.id)
+    );
+    if (hiddenPrivateOthers.length > 0) {
+      mergedExpenses = [...incoming.expenses, ...hiddenPrivateOthers];
     }
 
     const tripToSave: StoredTrip = {
       ...incoming,
       joinCode: code,
+      ownerUsername: existingTrip.ownerUsername,
+      ownerMemberId: existingTrip.ownerMemberId,
       members: mergedMembers,
       expenses: mergedExpenses,
     };
@@ -128,12 +179,24 @@ export async function onRequestDelete(
   try {
     await ensureSchema(context.env.DB);
     const requester = extractRequesterIdentity(context.request);
+    if (!requester) {
+      return errorResponse("Authentication required to delete a trip.", 401);
+    }
+
     const existingRow = await context.env.DB.prepare("SELECT data FROM trips WHERE id = ?")
       .bind(context.params.id)
       .first<{ data: string }>();
-    const existingTrip = existingRow ? parseStoredTrip(existingRow.data) : null;
-    if (existingTrip && !isAuthorizedTripMember(existingTrip, requester)) {
-      return errorResponse("Forbidden: only active trip members can delete this trip.", 403);
+    if (!existingRow) {
+      return errorResponse("Trip not found.", 404);
+    }
+    const existingTrip = parseStoredTrip(existingRow.data);
+    if (!existingTrip) {
+      return errorResponse("Corrupted trip payload.", 500);
+    }
+
+    const role = resolveTripRole(existingTrip, requester);
+    if (role !== "owner") {
+      return errorResponse("Forbidden: only the trip owner can delete this trip.", 403);
     }
 
     const id = context.params.id;
