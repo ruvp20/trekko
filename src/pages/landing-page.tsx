@@ -1,11 +1,33 @@
 import { Button } from "@/components/button";
-import { ParticleGlobe } from "@/components/landing/particle-globe";
+import { Globe3D, type GlobeMarker } from "@/components/ui/3d-globe";
 import { ArrowUpRightIcon } from "@/components/icons/arrow-up-right";
 import { SparklesIcon } from "@/components/icons/sparkles";
 import { UsersIcon } from "@/components/icons/users";
+import { toast } from "@/components/toast-stack";
 import { useTrips } from "@/context/trip-context";
 
 const BRAND_LETTERS = ["t", "r", "e", "k", "k", "o", "."];
+
+const LANDING_TRIP_MARKERS: GlobeMarker[] = [
+  {
+    lat: 15.2993,
+    lng: 74.124,
+    src: "https://images.unsplash.com/photo-1614082242765-7c98ca0f3df3?auto=format&fit=crop&w=160&q=80",
+    label: "Goa Escape",
+  },
+  {
+    lat: 35.0116,
+    lng: 135.7681,
+    src: "https://images.unsplash.com/photo-1545569341-9eb8b30979d9?auto=format&fit=crop&w=160&q=80",
+    label: "Kyoto Autumn",
+  },
+  {
+    lat: 46.0207,
+    lng: 7.7491,
+    src: "https://images.unsplash.com/photo-1531743579253-fa8d52993ba5?auto=format&fit=crop&w=160&q=80",
+    label: "Zermatt Snow",
+  },
+];
 
 export function LandingPage() {
   const {
@@ -114,7 +136,25 @@ export function LandingPage() {
         </div>
 
         <div className="flex flex-col items-center justify-center lg:col-span-6">
-          <ParticleGlobe />
+          <Globe3D
+            className="h-[380px] sm:h-[460px] lg:h-[520px] w-full"
+            markers={LANDING_TRIP_MARKERS}
+            config={{
+              atmosphereColor: "#6CD1A5",
+              atmosphereIntensity: 0.35,
+              atmosphereBlur: 2.6,
+              bumpScale: 4,
+              autoRotateSpeed: 0.55,
+              pauseOnHover: true,
+              showParticles: true,
+              particleGlow: 0.75,
+            }}
+            onMarkerClick={(marker) => {
+              if (marker.label) {
+                toast(`${marker.label} — Log in or use offline to start planning`);
+              }
+            }}
+          />
         </div>
       </main>
     </div>
