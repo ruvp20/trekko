@@ -1,5 +1,13 @@
 import * as React from "react";
 import {
+  cloudCheckHealth,
+  cloudCreateTrip,
+  cloudDeleteTrip,
+  cloudFetchTripsByIds,
+  cloudJoinByCode,
+  cloudUpdateTrip,
+} from "@/lib/cloud-api";
+import {
   connectTrekkoFolder,
   disconnectTrekkoFolder,
   downloadWorkspaceJson,
@@ -133,7 +141,7 @@ interface TripContextValue {
   deleteExpense: (expenseId: string) => void;
   addTrip: (input: AddTripInput) => Trip;
   deleteTrip: (tripId: string) => void;
-  joinTripByCode: (code: string, memberName: string) => boolean;
+  joinTripByCode: (code: string, memberName: string) => Promise<boolean>;
   regenerateJoinCode: (tripId: string) => string;
   renameTrip: (tripId: string, name: string) => void;
   updateTripNotes: (tripId: string, notes: string) => void;
@@ -154,6 +162,8 @@ interface TripContextValue {
   disconnectLocalFolder: () => Promise<void>;
   exportBackupJson: () => void;
   importBackupJson: (file: File) => Promise<void>;
+  cloudDbStatus: { available: boolean; database: string | null };
+  syncCloudTrips: () => Promise<void>;
 }
 
 const TripContext = React.createContext<TripContextValue | null>(null);
@@ -175,10 +185,19 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     opfsActive: false,
     lastSyncedAt: null,
   });
+  const [cloudDbStatus, setCloudDbStatus] = React.useState<{
+    available: boolean;
+    database: string | null;
+  }>({
+    available: import.meta.env.VITE_TREKKO_CLOUD_DB === "true",
+    database: import.meta.env.VITE_TREKKO_CLOUD_DB === "true" ? "trekko-db" : null,
+  });
 
   const channelRef = React.useRef<BroadcastChannel | null>(null);
   const hydratedDeviceRef = React.useRef(false);
   const resolvedGeoIdsRef = React.useRef(new Set<string>());
+  const tripsRef = React.useRef(state.trips);
+  tripsRef.current = state.trips;
 
   const toSnapshot = React.useCallback(
     (s: PersistedState): DeviceWorkspaceSnapshot => ({
@@ -230,6 +249,38 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       hydratedDeviceRef.current = true;
       const info = await getLocalFolderInfo();
       if (active) setLocalFolderInfo(info);
+
+      const health = await cloudCheckHealth();
+      if (active && health?.ok) {
+        setCloudDbStatus({ available: true, database: health.database });
+        const idsToSync = (
+          deviceSnap?.trips?.length ? deviceSnap.trips : tripsRef.current
+        ).map((t) => t.id);
+        if (idsToSync.length > 0) {
+          const remoteTrips = await cloudFetchTripsByIds(idsToSync);
+          if (active && remoteTrips && remoteTrips.length > 0) {
+            const byId = new Map(remoteTrips.map((t) => [t.id, t]));
+            setState((prev) => ({
+              ...prev,
+              trips: prev.trips.map((localTrip) => {
+                const remote = byId.get(localTrip.id);
+                if (!remote) return localTrip;
+                const localSelfId =
+                  localTrip.members.find((m) => m.isSelf)?.id ?? null;
+                return {
+                  ...remote,
+                  members: remote.members.map((m) => ({
+                    ...m,
+                    isSelf: localSelfId ? m.id === localSelfId : m.isSelf,
+                  })),
+                };
+              }),
+            }));
+          }
+        }
+      } else if (active) {
+        setCloudDbStatus({ available: false, database: null });
+      }
     })();
     return () => {
       active = false;
@@ -298,8 +349,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     [state.trips, state.activeTripId]
   );
 
-  const broadcastTrip = React.useCallback((trip: Trip) => {
+  const broadcastTrip = React.useCallback((trip: Trip, skipCloudPut = false) => {
     publishTripToDirectory(trip);
+    if (!skipCloudPut) {
+      void cloudUpdateTrip(trip);
+    }
     try {
       channelRef.current?.postMessage({ type: "trip-updated", trip });
     } catch {
@@ -497,7 +551,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       };
 
       hydratedDeviceRef.current = true;
-      broadcastTrip(newTrip);
+      broadcastTrip(newTrip, true);
       setState((prev) => ({
         ...prev,
         trips: [newTrip, ...prev.trips],
@@ -505,6 +559,23 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }));
       setActiveTab("home");
       toast.success(`Trip created · Invite code ${joinCode}`);
+
+      void cloudCreateTrip(newTrip).then((saved) => {
+        if (!saved) return;
+        setCloudDbStatus((prev) =>
+          prev.available ? prev : { available: true, database: "trekko-db" }
+        );
+        if (saved.joinCode !== newTrip.joinCode) {
+          removeTripFromDirectory(newTrip.joinCode);
+          broadcastTrip(saved, true);
+          setState((prev) => ({
+            ...prev,
+            trips: prev.trips.map((t) =>
+              t.id === saved.id ? { ...t, joinCode: saved.joinCode } : t
+            ),
+          }));
+        }
+      });
 
       // Runtime geocoding refine if exact coordinates weren't supplied
       if (!input.destCoords && syncDest?.precision !== "exact") {
@@ -552,6 +623,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const target = state.trips.find((t) => t.id === tripId);
       if (!target) return;
       removeTripFromDirectory(target.joinCode);
+      void cloudDeleteTrip(tripId);
       setState((prev) => {
         const remaining = prev.trips.filter((t) => t.id !== tripId);
         const nextActive =
@@ -566,7 +638,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         action: {
           label: "Undo",
           onClick: () => {
-            broadcastTrip(target);
+            broadcastTrip(target, true);
+            void cloudCreateTrip(target);
             setState((prev) => ({
               ...prev,
               trips: [target, ...prev.trips],
@@ -580,42 +653,74 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   );
 
   const joinTripByCode = React.useCallback(
-    (rawCode: string, memberName: string): boolean => {
+    async (rawCode: string, memberName: string): Promise<boolean> => {
       const code = normalizeJoinCode(rawCode);
       if (code.length !== 6) return false;
 
       const cleanMember = memberName.trim() || state.userName || "Traveler";
-      const localMatch = state.trips.find((t) => t.joinCode === code);
-      const dirMatch = findTripInDirectory(code);
-      const urlMatch = urlInviteTrip?.joinCode === code ? urlInviteTrip : null;
-      const found = localMatch ?? dirMatch ?? urlMatch;
+      const cloudRes = await cloudJoinByCode(code, cleanMember);
 
-      if (!found) {
+      if (cloudRes.status === "not_found") {
+        // Double check local state / URL payload in case trip was created while offline
+        const offlineOnly =
+          state.trips.find((t) => t.joinCode === code) ??
+          (urlInviteTrip?.joinCode === code ? urlInviteTrip : null);
+        if (!offlineOnly) {
+          return false;
+        }
+      }
+
+      if (cloudRes.status === "error") {
         return false;
       }
 
-      const alreadyMember = found.members.find(
-        (m) => m.name.toLowerCase() === cleanMember.toLowerCase()
-      );
+      let joinedTrip: Trip;
+      let alreadyMember = false;
 
-      const updatedMembers: Traveler[] = alreadyMember
-        ? found.members
-        : [
-            ...found.members,
-            {
-              id: `usr-${Date.now()}`,
-              name: cleanMember,
-              initials: initialsOf(cleanMember),
-              isSelf: found.members.length === 0,
-            },
-          ];
+      if (cloudRes.status === "joined" && cloudRes.trip) {
+        alreadyMember = Boolean(cloudRes.alreadyMember);
+        joinedTrip = {
+          ...cloudRes.trip,
+          members: cloudRes.trip.members.map((m) => ({
+            ...m,
+            isSelf: m.name.toLowerCase() === cleanMember.toLowerCase(),
+          })),
+        };
+        broadcastTrip(joinedTrip, true);
+      } else {
+        const localMatch = state.trips.find((t) => t.joinCode === code);
+        const dirMatch = findTripInDirectory(code);
+        const urlMatch = urlInviteTrip?.joinCode === code ? urlInviteTrip : null;
+        const found = localMatch ?? dirMatch ?? urlMatch;
 
-      const joinedTrip: Trip = {
-        ...found,
-        members: updatedMembers,
-      };
+        if (!found) {
+          return false;
+        }
 
-      broadcastTrip(joinedTrip);
+        const existingMember = found.members.find(
+          (m) => m.name.toLowerCase() === cleanMember.toLowerCase()
+        );
+        alreadyMember = Boolean(existingMember);
+
+        const updatedMembers: Traveler[] = existingMember
+          ? found.members
+          : [
+              ...found.members,
+              {
+                id: `usr-${Date.now()}`,
+                name: cleanMember,
+                initials: initialsOf(cleanMember),
+                isSelf: found.members.length === 0,
+              },
+            ];
+
+        joinedTrip = {
+          ...found,
+          members: updatedMembers,
+        };
+        broadcastTrip(joinedTrip);
+      }
+
       setState((prev) => {
         const exists = prev.trips.some((t) => t.id === joinedTrip.id);
         return {
@@ -962,6 +1067,39 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const syncCloudTrips = React.useCallback(async () => {
+    const health = await cloudCheckHealth();
+    if (!health?.ok) {
+      setCloudDbStatus({ available: false, database: null });
+      toast.error("Cloudflare D1 is unreachable right now");
+      return;
+    }
+    setCloudDbStatus({ available: true, database: health.database });
+    for (const trip of state.trips) {
+      await cloudCreateTrip(trip);
+    }
+    const remote = await cloudFetchTripsByIds(state.trips.map((t) => t.id));
+    if (remote) {
+      const byId = new Map(remote.map((t) => [t.id, t]));
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((localTrip) => {
+          const hit = byId.get(localTrip.id);
+          if (!hit) return localTrip;
+          const localSelfId = localTrip.members.find((m) => m.isSelf)?.id ?? null;
+          return {
+            ...hit,
+            members: hit.members.map((m) => ({
+              ...m,
+              isSelf: localSelfId ? m.id === localSelfId : m.isSelf,
+            })),
+          };
+        }),
+      }));
+    }
+    toast.success(`Synced with Cloudflare D1 (${health.database})`);
+  }, [state.trips]);
+
   const promptInstallPWA = React.useCallback(async () => {
     if (!installEvent) return;
     await installEvent.prompt();
@@ -1012,6 +1150,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     disconnectLocalFolder,
     exportBackupJson,
     importBackupJson,
+    cloudDbStatus,
+    syncCloudTrips,
   };
 
   return <TripContext.Provider value={value}>{children}</TripContext.Provider>;

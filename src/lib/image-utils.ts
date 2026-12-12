@@ -1,5 +1,5 @@
-const MAX_COVER_WIDTH = 1400;
-const JPEG_QUALITY = 0.82;
+const MAX_COVER_WIDTH = 1080;
+const JPEG_QUALITY = 0.76;
 
 /**
  * Resizes and compresses a user-selected image file into a lightweight JPEG data URL

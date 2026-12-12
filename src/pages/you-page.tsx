@@ -35,6 +35,8 @@ export function YouPage() {
     disconnectLocalFolder,
     exportBackupJson,
     importBackupJson,
+    cloudDbStatus,
+    syncCloudTrips,
   } = useTrips();
 
   const importRef = React.useRef<HTMLInputElement>(null);
@@ -243,6 +245,15 @@ export function YouPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {cloudDbStatus.available && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void syncCloudTrips()}
+                >
+                  Sync D1 ({cloudDbStatus.database ?? "trekko-db"})
+                </Button>
+              )}
               {pickerSupported && localFolderInfo.status === "needs-permission" && (
                 <Button
                   variant="primary"

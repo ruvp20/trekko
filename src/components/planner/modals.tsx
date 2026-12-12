@@ -629,8 +629,7 @@ export function JoinTripDialog() {
 
   const handleJoin = async (code: string): Promise<boolean> => {
     setJoinError(null);
-    await new Promise((r) => setTimeout(r, 220));
-    const ok = joinTripByCode(code, memberName || userName || "Traveler");
+    const ok = await joinTripByCode(code, memberName || userName || "Traveler");
     if (!ok) {
       setJoinError(`No trip found with code ${code}. Ask the organizer for their 6-digit code or invite link.`);
       return false;

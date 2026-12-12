@@ -39,6 +39,14 @@ npm run dev
 | `npm run build` | Type-check and build production bundle into `dist/` |
 | `npm run preview` | Preview production build locally |
 
+### Cloudflare Pages + D1 Cloud Sync
+
+- API routes live in `functions/api/` (`health.ts`, `trips/index.ts`, `trips/[id].ts`, `trips/join.ts`).
+- Database schema is in `migrations/0001_init.sql` (`trips` table with unique `join_code`).
+- Required Cloudflare Pages settings:
+  - **D1 Binding**: `DB` → your D1 database (`trekko-db`)
+  - **Environment Variables**: `TREKKO_DB_NAME`, `TREKKO_APP_ENV`, `VITE_TREKKO_CLOUD_DB=true`
+
 ## License
 
 Released under the [MIT License](./LICENSE).
