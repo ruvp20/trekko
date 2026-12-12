@@ -1,21 +1,41 @@
-# React + TypeScript + Vite + shadcn/ui
+# trekko
 
-This is a template for a new Vite project with React, TypeScript, and shadcn/ui.
+An open-source Progressive Web App (PWA) for planning trips, day-by-day itineraries, and group expense splits. Built with React 19, Vite, Tailwind CSS v4, and [Hairline UI](https://hairlineui.com/) components.
 
-## Adding components
+## Features
 
-To add components to your app, run the following command:
+- **Clean start, no test seed**: Starts empty with clean `EmptyState` flows and persistent browser storage (`localStorage`) + `BroadcastChannel` tab sync.
+- **6-digit trip invite codes**: Every created trip generates a randomized 6-digit code (`joinCode`) with one-click copy (`CopyButton`), shareable invite link (`?join=CODE&d=...`), and instant code verification via Hairline `CodeInput`.
+- **Trip deletion with undo**: Delete any trip from `Trips` via confirmation dialog with toast undo recovery.
+- **Essential Hairline UI charts & controls**:
+  - `DonutChart` (Budget gauge/ring breakdown)
+  - `ActivityRings` (Daily stop/checklist/budget progress rings)
+  - `PillarChart` (Daily trip rhythm bars)
+  - `LiveMap` (Route & destination map on Trips)
+  - `StageTimeline` (Daily pacing timeline on Plan)
+  - `BalanceMeter`, `SpendingRing`, and `ShareBar` (Group net balance, category spend, and traveler contributions on Expenses)
+  - `LiquidTabs`, `CommandPalette`, `TaskCard`, `SlideToSend`, `SortableList`, `FilterBar`, and Hairline icon set
+- **Day-by-day itinerary & checklists**: Add/reorder stops, schedule pacing, edit trip notes inline, and manage travel checklists.
+- **Installable PWA**: Configured `manifest.webmanifest`, app icons (`192x192`, `512x512`, `apple-touch-icon`), service worker (`sw.js`) for offline caching, and install prompt integration.
+- **Light-only visual system**: `#06402B` forest green accent over `#F6F7F4` off-white background, using `Comic Neue` for headings (`h1`–`h6`) and `Inter` for body and inputs.
+
+## Getting Started
 
 ```bash
-npx shadcn@latest add button
+npm install
+npm run dev
 ```
 
-This will place the ui components in the `src/components` directory.
+### Scripts
 
-## Using components
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start Vite development server |
+| `npm run typecheck` | Run TypeScript check (`tsc --noEmit`) |
+| `npm run lint` | Run ESLint |
+| `npm run build` | Type-check and build production bundle into `dist/` |
+| `npm run preview` | Preview production build locally |
 
-To use the components in your app, import them as follows:
+## License
 
-```tsx
-import { Button } from "@/components/ui/button"
-```
+Released under the [MIT License](./LICENSE).

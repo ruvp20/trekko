@@ -1,0 +1,753 @@
+import * as React from "react";
+import { Badge } from "@/components/badge";
+import { Button } from "@/components/button";
+import { Checkbox } from "@/components/checkbox";
+import { CodeInput } from "@/components/code-input";
+import { CopyButton } from "@/components/copy-button";
+import { CurrencyInput } from "@/components/currency-input";
+import { DateRangePicker, type DateRange, type DateRangePreset } from "@/components/date-range-picker";
+import { Dialog } from "@/components/dialog";
+import { SparklesIcon } from "@/components/icons/sparkles";
+import { TrashIcon } from "@/components/icons/trash";
+import { Input } from "@/components/input";
+import { RatioBalancer, type RatioSegment } from "@/components/ratio-balancer";
+import { SegmentedControl } from "@/components/segmented-control";
+import { Select } from "@/components/select";
+import { CURRENCIES, EXPENSE_CATEGORIES } from "@/data/constants";
+import { encodeInviteLink, normalizeJoinCode } from "@/lib/join-code";
+import { getTodayISO, toINR } from "@/lib/trip-math";
+import { useTrips } from "@/context/trip-context";
+import type { ExpenseCategoryId, SplitType, StopKind, Trip } from "@/types/trip";
+
+export function AddExpenseDialog() {
+  const {
+    activeTrip,
+    currency,
+    expenseModalOpen,
+    setExpenseModalOpen,
+    addExpense,
+  } = useTrips();
+
+  const [title, setTitle] = React.useState("");
+  const [amount, setAmount] = React.useState<number | null>(null);
+  const [category, setCategory] = React.useState<ExpenseCategoryId>("food");
+  const [subCategory, setSubCategory] = React.useState("");
+  const [paidById, setPaidById] = React.useState("");
+  const [splitType, setSplitType] = React.useState<SplitType>("equal");
+  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+  const [customRatios, setCustomRatios] = React.useState<number[]>([]);
+  const [dayNumber, setDayNumber] = React.useState("1");
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!activeTrip) return;
+    const memberIds = activeTrip.members.map((m) => m.id);
+    setSelectedIds(memberIds);
+    setPaidById(activeTrip.members.find((m) => m.isSelf)?.id ?? memberIds[0] ?? "");
+    const even = Math.floor(100 / Math.max(1, memberIds.length));
+    const list = memberIds.map((_, i) =>
+      i === 0 ? 100 - even * (memberIds.length - 1) : even
+    );
+    setCustomRatios(list);
+    setDayNumber("1");
+  }, [activeTrip]);
+
+  const ratioSegments: RatioSegment[] = React.useMemo(() => {
+    if (!activeTrip) return [];
+    return activeTrip.members.map((m, i) => ({
+      id: m.id,
+      label: m.isSelf ? `${m.name} (You)` : m.name,
+      ratio: customRatios[i] ?? Math.round(100 / Math.max(1, activeTrip.members.length)),
+    }));
+  }, [activeTrip, customRatios]);
+
+  if (!activeTrip) return null;
+
+  const resetForm = () => {
+    setTitle("");
+    setAmount(null);
+    setCategory("food");
+    setSubCategory("");
+    setSplitType("equal");
+    setSelectedIds(activeTrip.members.map((m) => m.id));
+    setError(null);
+  };
+
+  const handleSubmit = (e: React.FormEvent, close: () => void) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      setError("Enter what the expense was for.");
+      return;
+    }
+    if (!amount || amount <= 0) {
+      setError("Enter a valid amount greater than 0.");
+      return;
+    }
+    const memberIds = activeTrip.members.map((m) => m.id);
+    const splitWithIds =
+      splitType === "selected"
+        ? selectedIds.length > 0
+          ? selectedIds
+          : memberIds
+        : memberIds;
+
+    const customShares: Record<string, number> = {};
+    if (splitType === "custom") {
+      activeTrip.members.forEach((m, i) => {
+        customShares[m.id] = ratioSegments[i]?.ratio ?? 0;
+      });
+    }
+
+    const catMeta = EXPENSE_CATEGORIES.find((c) => c.id === category);
+    addExpense({
+      title: title.trim(),
+      amountINR: toINR(amount, currency),
+      category,
+      subCategory: subCategory.trim() || catMeta?.defaultSub || "General",
+      paidById,
+      splitType,
+      splitWithIds,
+      customShares: splitType === "custom" ? customShares : undefined,
+      dayNumber: Number(dayNumber) || 1,
+    });
+    resetForm();
+    close();
+  };
+
+  const cfg = CURRENCIES[currency];
+
+  return (
+    <Dialog
+      open={expenseModalOpen}
+      onOpenChange={(open) => {
+        setExpenseModalOpen(open);
+        if (!open) setError(null);
+      }}
+      title="Add an expense"
+      description={`Split across ${activeTrip.name} (${activeTrip.members.length} ${activeTrip.members.length === 1 ? "member" : "members"})`}
+      size="md"
+    >
+      {({ close }) => (
+        <form onSubmit={(e) => handleSubmit(e, close)} className="flex flex-col gap-4">
+          <Input
+            label="What was it for?"
+            placeholder="e.g. Stay booking, lunch, cab"
+            value={title}
+            onValueChange={(v) => {
+              setTitle(v);
+              if (error) setError(null);
+            }}
+            clearable
+            required
+          />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <CurrencyInput
+              label={`Amount (${cfg.symbol})`}
+              currency={cfg.code}
+              locale={cfg.locale}
+              min={1}
+              step={currency === "INR" ? 50 : 5}
+              value={amount}
+              onValueChange={(v) => {
+                setAmount(v);
+                if (error) setError(null);
+              }}
+              placeholder="0"
+              clearable
+            />
+            <Select
+              label="Category"
+              value={category}
+              onValueChange={(v) => setCategory(v as ExpenseCategoryId)}
+              options={EXPENSE_CATEGORIES.map((c) => ({
+                value: c.id,
+                label: c.label,
+                description: c.defaultSub,
+              }))}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Select
+              label="Paid by"
+              value={paidById}
+              onValueChange={setPaidById}
+              options={activeTrip.members.map((m) => ({
+                value: m.id,
+                label: m.isSelf ? `${m.name} (You)` : m.name,
+              }))}
+            />
+            <Select
+              label="Trip day"
+              value={dayNumber}
+              onValueChange={setDayNumber}
+              options={activeTrip.days.map((d) => ({
+                value: String(d.dayNumber),
+                label: `Day ${d.dayNumber} · ${d.title}`,
+              }))}
+            />
+          </div>
+
+          <Input
+            label="Place or note (optional)"
+            placeholder="e.g. Airport transfer, cafe"
+            value={subCategory}
+            onValueChange={setSubCategory}
+          />
+
+          {activeTrip.members.length > 1 && (
+            <>
+              <div className="flex flex-col gap-2">
+                <span className="text-[12px] font-medium text-foreground">Split method</span>
+                <SegmentedControl
+                  label="Split method"
+                  block
+                  value={splitType}
+                  onValueChange={(v) => setSplitType(v as SplitType)}
+                  options={[
+                    { value: "equal", label: "Equally" },
+                    { value: "selected", label: "Selected" },
+                    { value: "custom", label: "Custom %" },
+                  ]}
+                />
+              </div>
+
+              {splitType === "selected" && (
+                <div className="flex flex-wrap gap-3 rounded-xl border border-border bg-muted/40 p-3">
+                  {activeTrip.members.map((m) => {
+                    const checked = selectedIds.includes(m.id);
+                    return (
+                      <Checkbox
+                        key={m.id}
+                        checked={checked}
+                        onCheckedChange={(on) => {
+                          setSelectedIds((prev) =>
+                            on
+                              ? [...prev, m.id]
+                              : prev.length > 1
+                                ? prev.filter((id) => id !== m.id)
+                                : prev
+                          );
+                        }}
+                        label={m.isSelf ? `${m.name} (You)` : m.name}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+
+              {splitType === "custom" && (
+                <div className="rounded-xl border border-border bg-muted/30 p-3">
+                  <RatioBalancer
+                    label="Drag dividers to set split shares"
+                    segments={ratioSegments}
+                    minRatio={5}
+                    onValueCommit={(ratios) => setCustomRatios(ratios)}
+                  />
+                </div>
+              )}
+            </>
+          )}
+
+          {error && <p className="text-[12px] font-medium text-destructive">{error}</p>}
+
+          <div className="mt-2 flex items-center justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary">
+              Save expense
+            </Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+const addDays = (d: Date, n: number) =>
+  new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+const TRIP_PRESETS: DateRangePreset[] = [
+  {
+    label: "3-day weekend",
+    range: (t) => ({ start: addDays(t, 7), end: addDays(t, 9) }),
+  },
+  {
+    label: "5-day escape",
+    range: (t) => ({ start: addDays(t, 14), end: addDays(t, 18) }),
+  },
+  {
+    label: "Week-long trail",
+    range: (t) => ({ start: addDays(t, 30), end: addDays(t, 36) }),
+  },
+];
+
+export function CreateTripDialog() {
+  const { currency, tripModalOpen, setTripModalOpen, addTrip } = useTrips();
+  const cfg = CURRENCIES[currency];
+
+  const today = React.useMemo(() => new Date(`${getTodayISO()}T12:00:00`), []);
+  const [name, setName] = React.useState("");
+  const [destination, setDestination] = React.useState("");
+  const [originCity, setOriginCity] = React.useState("");
+  const [range, setRange] = React.useState<DateRange>({
+    start: addDays(today, 14),
+    end: addDays(today, 17),
+  });
+  const [budget, setBudget] = React.useState<number | null>(
+    currency === "INR" ? 20000 : currency === "USD" ? 300 : 280
+  );
+  const [coTravelers, setCoTravelers] = React.useState("");
+  const [error, setError] = React.useState<string | null>(null);
+
+  const handleSubmit = (e: React.FormEvent, close: () => void) => {
+    e.preventDefault();
+    if (!name.trim() || !destination.trim()) {
+      setError("Please enter a trip name and destination.");
+      return;
+    }
+    const startISO = range.start.toISOString().slice(0, 10);
+    const endISO = range.end.toISOString().slice(0, 10);
+    const extraNames = coTravelers
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    addTrip({
+      name: name.trim(),
+      destination: destination.trim(),
+      originCity: originCity.trim() || "Home",
+      startDate: startISO,
+      endDate: endISO,
+      budgetINR: toINR(budget ?? 20000, currency),
+      coTravelers: extraNames,
+    });
+    setName("");
+    setDestination("");
+    setOriginCity("");
+    setCoTravelers("");
+    setError(null);
+    close();
+  };
+
+  return (
+    <Dialog
+      open={tripModalOpen}
+      onOpenChange={(open) => {
+        setTripModalOpen(open);
+        if (!open) setError(null);
+      }}
+      title="Create a trip"
+      description="A randomized 6-digit invite code is generated so friends can join."
+      size="md"
+    >
+      {({ close }) => (
+        <form onSubmit={(e) => handleSubmit(e, close)} className="flex flex-col gap-4">
+          <Input
+            label="Trip name"
+            placeholder="e.g. Goa getaway, Kyoto spring"
+            value={name}
+            onValueChange={(v) => {
+              setName(v);
+              if (error) setError(null);
+            }}
+            clearable
+            required
+          />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              label="Destination"
+              placeholder="e.g. Goa, India"
+              value={destination}
+              onValueChange={(v) => {
+                setDestination(v);
+                if (error) setError(null);
+              }}
+              clearable
+              required
+            />
+            <Input
+              label="Starting from (optional)"
+              placeholder="e.g. Mumbai"
+              value={originCity}
+              onValueChange={setOriginCity}
+              clearable
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-medium text-foreground">Travel dates</span>
+            <DateRangePicker
+              value={range}
+              onValueChange={setRange}
+              min={today}
+              unit="days"
+              presets={TRIP_PRESETS}
+              align="start"
+            />
+          </div>
+
+          <CurrencyInput
+            label={`Trip budget (${cfg.symbol})`}
+            currency={cfg.code}
+            locale={cfg.locale}
+            min={100}
+            step={currency === "INR" ? 1000 : 25}
+            value={budget}
+            onValueChange={setBudget}
+            clearable
+          />
+
+          <Input
+            label="Co-travelers (optional)"
+            placeholder="Comma-separated names, or share the 6-digit code later"
+            value={coTravelers}
+            onValueChange={setCoTravelers}
+          />
+
+          {error && <p className="text-[12px] font-medium text-destructive">{error}</p>}
+
+          <div className="mt-2 flex items-center justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary">
+              Create trip
+            </Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+export function JoinTripDialog() {
+  const {
+    userName,
+    joinModalOpen,
+    setJoinModalOpen,
+    pendingJoinCode,
+    setPendingJoinCode,
+    joinTripByCode,
+  } = useTrips();
+
+  const [memberName, setMemberName] = React.useState(
+    userName === "You" ? "" : userName
+  );
+  const [codeValue, setCodeValue] = React.useState(pendingJoinCode);
+  const [joinError, setJoinError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (pendingJoinCode) {
+      setCodeValue(normalizeJoinCode(pendingJoinCode));
+    }
+  }, [pendingJoinCode]);
+
+  const handleJoin = async (code: string): Promise<boolean> => {
+    setJoinError(null);
+    await new Promise((r) => setTimeout(r, 220));
+    const ok = joinTripByCode(code, memberName || userName || "Traveler");
+    if (!ok) {
+      setJoinError(`No trip found with code ${code}. Ask the organizer for their 6-digit code or invite link.`);
+      return false;
+    }
+    setPendingJoinCode("");
+    window.setTimeout(() => setJoinModalOpen(false), 450);
+    return true;
+  };
+
+  return (
+    <Dialog
+      open={joinModalOpen}
+      onOpenChange={(open) => {
+        setJoinModalOpen(open);
+        if (!open) {
+          setJoinError(null);
+          setCodeValue("");
+          setPendingJoinCode("");
+        }
+      }}
+      title="Join a trip"
+      description="Enter the 6-digit invite code shared by the trip organizer."
+      size="sm"
+    >
+      {({ close }) => (
+        <div className="flex flex-col gap-4">
+          <Input
+            label="Your name"
+            placeholder="e.g. Aarav"
+            value={memberName}
+            onValueChange={setMemberName}
+            clearable
+          />
+
+          <div className="rounded-2xl border border-border bg-muted/35 p-4">
+            <CodeInput
+              label="6-digit trip code"
+              length={6}
+              groups={[3, 3]}
+              value={codeValue}
+              onValueChange={(v) => {
+                setCodeValue(v);
+                if (joinError) setJoinError(null);
+              }}
+              onComplete={handleJoin}
+              autoFocus
+            />
+          </div>
+
+          {joinError && (
+            <p className="text-[12px] leading-relaxed text-destructive">{joinError}</p>
+          )}
+
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={codeValue.length !== 6}
+              onClick={() => void handleJoin(codeValue)}
+            >
+              Join trip
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+export function ShareInviteDialog({
+  trip,
+  open,
+  onOpenChange,
+}: {
+  trip: Trip | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { regenerateJoinCode } = useTrips();
+
+  if (!trip) return null;
+
+  const inviteUrl = encodeInviteLink(trip);
+  const formattedCode = `${trip.joinCode.slice(0, 3)} ${trip.joinCode.slice(3)}`;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Invite to ${trip.name}`}
+      description="Share this randomized 6-digit code or invite link so friends can join your trip."
+      size="sm"
+    >
+      {({ close }) => (
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between rounded-2xl border border-border bg-secondary/45 px-4 py-3.5">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                6-digit join code
+              </div>
+              <div className="mt-0.5 font-heading text-[28px] font-bold tracking-[0.14em] text-primary tabular-nums">
+                {formattedCode}
+              </div>
+            </div>
+            <CopyButton
+              text={trip.joinCode}
+              label="Copy code"
+              copiedLabel="Copied"
+              showLabel
+              variant="secondary"
+              size="md"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2.5">
+            <span className="truncate text-[12px] text-muted-foreground">
+              {inviteUrl}
+            </span>
+            <CopyButton
+              text={inviteUrl}
+              label="Copy link"
+              copiedLabel="Copied"
+              showLabel
+              variant="outline"
+              size="sm"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              icon={<SparklesIcon size={14} />}
+              onClick={() => regenerateJoinCode(trip.id)}
+            >
+              New code
+            </Button>
+            <Button type="button" variant="primary" size="sm" onClick={close}>
+              Done
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+export function DeleteTripDialog({
+  trip,
+  open,
+  onOpenChange,
+}: {
+  trip: Trip | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { deleteTrip } = useTrips();
+
+  if (!trip) return null;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Delete “${trip.name}”?`}
+      description={`This permanently removes its itinerary (${trip.days.length} days) and ${trip.expenses.length} logged expenses.`}
+      size="sm"
+    >
+      {({ close }) => (
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2.5 text-[12.5px] text-muted-foreground">
+            <Badge tone="neutral" size="sm">
+              {`Code ${trip.joinCode}`}
+            </Badge>
+            <span className="truncate">{trip.destination}</span>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              icon={<TrashIcon size={14} />}
+              onClick={() => {
+                deleteTrip(trip.id);
+                close();
+              }}
+            >
+              Delete trip
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+export function AddStopDialog({
+  open,
+  onOpenChange,
+  dayNumber,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  dayNumber: number;
+}) {
+  const { currency, addStop } = useTrips();
+  const cfg = CURRENCIES[currency];
+
+  const [time, setTime] = React.useState("14:30");
+  const [title, setTitle] = React.useState("");
+  const [location, setLocation] = React.useState("");
+  const [kind, setKind] = React.useState<StopKind>("explore");
+  const [cost, setCost] = React.useState<number | null>(0);
+
+  const handleSubmit = (e: React.FormEvent, close: () => void) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    addStop({
+      dayNumber,
+      time: time || "12:00",
+      title: title.trim(),
+      location: location.trim() || "Destination",
+      kind,
+      durationHrs: 2,
+      estimatedINR: toINR(cost ?? 0, currency),
+    });
+    setTitle("");
+    setLocation("");
+    setCost(0);
+    close();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Add stop to Day ${dayNumber}`}
+      description="Schedule an activity, meal, stay, or transit leg."
+      size="sm"
+    >
+      {({ close }) => (
+        <form onSubmit={(e) => handleSubmit(e, close)} className="flex flex-col gap-4">
+          <Input
+            label="Stop title"
+            placeholder="e.g. Check in, ferry crossing, cafe"
+            value={title}
+            onValueChange={setTitle}
+            required
+          />
+          <Input
+            label="Location"
+            placeholder="e.g. Old town"
+            value={location}
+            onValueChange={setLocation}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Time (24h)"
+              placeholder="14:30"
+              value={time}
+              onValueChange={setTime}
+            />
+            <Select
+              label="Type"
+              value={kind}
+              onValueChange={(v) => setKind(v as StopKind)}
+              options={[
+                { value: "explore", label: "Explore" },
+                { value: "food", label: "Food & Cafe" },
+                { value: "transit", label: "Transit" },
+                { value: "stay", label: "Stay" },
+              ]}
+            />
+          </div>
+          <CurrencyInput
+            label={`Estimated cost (${cfg.symbol})`}
+            currency={cfg.code}
+            locale={cfg.locale}
+            min={0}
+            value={cost}
+            onValueChange={setCost}
+          />
+          <div className="mt-1 flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary">
+              Add to day
+            </Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}

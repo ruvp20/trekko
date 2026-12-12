@@ -1,0 +1,749 @@
+import * as React from "react";
+import { resolveDestinationCoords } from "@/data/constants";
+import {
+  SYNC_CHANNEL_NAME,
+  decodeInviteFromUrl,
+  findTripInDirectory,
+  generateJoinCode,
+  normalizeJoinCode,
+  publishTripToDirectory,
+  readSharedDirectory,
+  removeTripFromDirectory,
+} from "@/lib/join-code";
+import { getTodayISO, initialsOf } from "@/lib/trip-math";
+import { toast } from "@/components/toast-stack";
+import type {
+  CurrencyCode,
+  ItineraryStop,
+  NavTab,
+  PackingTask,
+  Traveler,
+  Trip,
+  TripExpense,
+} from "@/types/trip";
+
+const STORAGE_KEY = "trekko-state-v1";
+
+interface PersistedState {
+  trips: Trip[];
+  activeTripId: string | null;
+  currency: CurrencyCode;
+  userName: string;
+}
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+function loadInitialState(): PersistedState {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      const trips = Array.isArray(parsed.trips) ? parsed.trips : [];
+      return {
+        trips,
+        activeTripId:
+          parsed.activeTripId && trips.some((t) => t.id === parsed.activeTripId)
+            ? parsed.activeTripId
+            : trips[0]?.id ?? null,
+        currency: parsed.currency ?? "INR",
+        userName: parsed.userName?.trim() || "You",
+      };
+    }
+  } catch {
+    // Fallback to clean empty state
+  }
+  return {
+    trips: [],
+    activeTripId: null,
+    currency: "INR",
+    userName: "You",
+  };
+}
+
+export interface AddExpenseInput {
+  title: string;
+  amountINR: number;
+  category: TripExpense["category"];
+  subCategory: string;
+  paidById: string;
+  splitType: TripExpense["splitType"];
+  splitWithIds: string[];
+  customShares?: Record<string, number>;
+  dayNumber: number;
+}
+
+export interface AddTripInput {
+  name: string;
+  destination: string;
+  originCity?: string;
+  startDate: string;
+  endDate: string;
+  budgetINR: number;
+  coTravelers?: string[];
+}
+
+export interface AddStopInput {
+  dayNumber: number;
+  time: string;
+  title: string;
+  location: string;
+  kind: ItineraryStop["kind"];
+  estimatedINR: number;
+  durationHrs: number;
+}
+
+interface TripContextValue {
+  trips: Trip[];
+  activeTrip: Trip | null;
+  activeTab: NavTab;
+  setActiveTab: (tab: NavTab) => void;
+  setActiveTripId: (id: string) => void;
+  currency: CurrencyCode;
+  setCurrency: (currency: CurrencyCode) => void;
+  userName: string;
+  setUserName: (name: string) => void;
+  expenseModalOpen: boolean;
+  setExpenseModalOpen: (open: boolean) => void;
+  tripModalOpen: boolean;
+  setTripModalOpen: (open: boolean) => void;
+  joinModalOpen: boolean;
+  setJoinModalOpen: (open: boolean) => void;
+  pendingJoinCode: string;
+  setPendingJoinCode: (code: string) => void;
+  addExpense: (input: AddExpenseInput) => void;
+  deleteExpense: (expenseId: string) => void;
+  addTrip: (input: AddTripInput) => Trip;
+  deleteTrip: (tripId: string) => void;
+  joinTripByCode: (code: string, memberName: string) => boolean;
+  regenerateJoinCode: (tripId: string) => string;
+  renameTrip: (tripId: string, name: string) => void;
+  updateTripNotes: (tripId: string, notes: string) => void;
+  toggleStopDone: (dayNumber: number, stopId: string) => void;
+  addStop: (input: AddStopInput) => void;
+  reorderStops: (dayNumber: number, nextStops: ItineraryStop[]) => void;
+  togglePackingTask: (listId: PackingTask["listId"], taskId: string, done: boolean) => void;
+  addPackingTask: (listId: PackingTask["listId"], label: string) => void;
+  markSettlementPaid: (transferKey: string, settled?: boolean) => void;
+  clearAllTrips: () => void;
+  canInstallPWA: boolean;
+  isStandalonePWA: boolean;
+  promptInstallPWA: () => Promise<void>;
+}
+
+const TripContext = React.createContext<TripContextValue | null>(null);
+
+export function TripProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = React.useState<PersistedState>(loadInitialState);
+  const [activeTab, setActiveTab] = React.useState<NavTab>("home");
+  const [expenseModalOpen, setExpenseModalOpen] = React.useState(false);
+  const [tripModalOpen, setTripModalOpen] = React.useState(false);
+  const [joinModalOpen, setJoinModalOpen] = React.useState(false);
+  const [pendingJoinCode, setPendingJoinCode] = React.useState("");
+  const [urlInviteTrip, setUrlInviteTrip] = React.useState<Trip | null>(null);
+  const [installEvent, setInstallEvent] =
+    React.useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalonePWA, setIsStandalonePWA] = React.useState(false);
+
+  const channelRef = React.useRef<BroadcastChannel | null>(null);
+
+  // Sync trips across tabs via BroadcastChannel and localStorage directory
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      state.trips.forEach(publishTripToDirectory);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [state]);
+
+  React.useEffect(() => {
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      Boolean((navigator as { standalone?: boolean }).standalone);
+    setIsStandalonePWA(standalone);
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallEvent(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstallEvent(null);
+      setIsStandalonePWA(true);
+      toast.success("trekko installed to your device");
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+
+    // Check URL invite query (?join=123456&d=...)
+    const invite = decodeInviteFromUrl(window.location.search);
+    if (invite) {
+      setPendingJoinCode(invite.code);
+      if (invite.trip) {
+        publishTripToDirectory(invite.trip);
+        setUrlInviteTrip(invite.trip);
+      }
+      setJoinModalOpen(true);
+    }
+
+    if ("BroadcastChannel" in window) {
+      const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      channelRef.current = ch;
+      ch.onmessage = (evt) => {
+        const msg = evt.data as { type?: string; trip?: Trip };
+        if (msg?.type === "trip-updated" && msg.trip) {
+          const updated = msg.trip;
+          publishTripToDirectory(updated);
+          setState((prev) => {
+            if (!prev.trips.some((t) => t.id === updated.id)) return prev;
+            return {
+              ...prev,
+              trips: prev.trips.map((t) =>
+                t.id === updated.id ? { ...updated, members: updated.members } : t
+              ),
+            };
+          });
+        }
+      };
+    }
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+      channelRef.current?.close();
+    };
+  }, []);
+
+  const activeTrip = React.useMemo(
+    () => state.trips.find((t) => t.id === state.activeTripId) ?? state.trips[0] ?? null,
+    [state.trips, state.activeTripId]
+  );
+
+  const broadcastTrip = React.useCallback((trip: Trip) => {
+    publishTripToDirectory(trip);
+    try {
+      channelRef.current?.postMessage({ type: "trip-updated", trip });
+    } catch {
+      // Ignore closed channel
+    }
+  }, []);
+
+  const mutateActiveTrip = React.useCallback(
+    (updater: (trip: Trip) => Trip) => {
+      setState((prev) => {
+        const targetId = prev.activeTripId ?? prev.trips[0]?.id;
+        if (!targetId) return prev;
+        let updatedTrip: Trip | null = null;
+        const trips = prev.trips.map((t) => {
+          if (t.id !== targetId) return t;
+          updatedTrip = updater(t);
+          return updatedTrip;
+        });
+        if (updatedTrip) broadcastTrip(updatedTrip);
+        return { ...prev, trips };
+      });
+    },
+    [broadcastTrip]
+  );
+
+  const setActiveTripId = React.useCallback((id: string) => {
+    setState((prev) => ({ ...prev, activeTripId: id }));
+  }, []);
+
+  const setCurrency = React.useCallback((currency: CurrencyCode) => {
+    setState((prev) => ({ ...prev, currency }));
+    toast.success(`Currency switched to ${currency}`);
+  }, []);
+
+  const setUserName = React.useCallback((name: string) => {
+    const clean = name.trim() || "You";
+    setState((prev) => ({
+      ...prev,
+      userName: clean,
+      trips: prev.trips.map((trip) => ({
+        ...trip,
+        members: trip.members.map((m) =>
+          m.isSelf ? { ...m, name: clean, initials: initialsOf(clean) } : m
+        ),
+      })),
+    }));
+    toast.success("Profile updated");
+  }, []);
+
+  const addExpense = React.useCallback(
+    (input: AddExpenseInput) => {
+      if (!activeTrip) return;
+      const expense: TripExpense = {
+        id: `exp-${Date.now()}`,
+        title: input.title,
+        amountINR: input.amountINR,
+        category: input.category,
+        subCategory: input.subCategory,
+        paidById: input.paidById,
+        splitType: input.splitType,
+        splitWithIds: input.splitWithIds,
+        customShares: input.customShares,
+        dayNumber: input.dayNumber,
+        dateLabel: "Just now",
+      };
+      mutateActiveTrip((trip) => ({
+        ...trip,
+        expenses: [expense, ...trip.expenses],
+      }));
+      toast.success(`Added “${input.title}” to ${activeTrip.name}`);
+    },
+    [activeTrip, mutateActiveTrip]
+  );
+
+  const deleteExpense = React.useCallback(
+    (expenseId: string) => {
+      let removed: TripExpense | undefined;
+      mutateActiveTrip((trip) => {
+        removed = trip.expenses.find((e) => e.id === expenseId);
+        return {
+          ...trip,
+          expenses: trip.expenses.filter((e) => e.id !== expenseId),
+        };
+      });
+      if (removed) {
+        const snapshot = removed;
+        toast(`Removed “${snapshot.title}”`, {
+          action: {
+            label: "Undo",
+            onClick: () => {
+              mutateActiveTrip((trip) => ({
+                ...trip,
+                expenses: [snapshot, ...trip.expenses],
+              }));
+            },
+          },
+        });
+      }
+    },
+    [mutateActiveTrip]
+  );
+
+  const addTrip = React.useCallback(
+    (input: AddTripInput): Trip => {
+      const start = new Date(`${input.startDate}T12:00:00`);
+      const end = new Date(`${input.endDate}T12:00:00`);
+      const dayCount = Math.max(
+        1,
+        Math.min(14, Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1)
+      );
+      const perDayBudget = Math.round(input.budgetINR / dayCount);
+      const cityShort = input.destination.split(",")[0].trim() || input.destination;
+
+      const days = Array.from({ length: dayCount }, (_, i) => {
+        const d = new Date(start);
+        d.setDate(start.getDate() + i);
+        const iso = d.toISOString().slice(0, 10);
+        return {
+          dayNumber: i + 1,
+          dateISO: iso,
+          dayBadge: String(d.getDate()).padStart(2, "0"),
+          title:
+            i === 0
+              ? `Arrival in ${cityShort}`
+              : i === dayCount - 1
+                ? "Departure day"
+                : `Day ${i + 1} in ${cityShort}`,
+          subtitle: `${d.toLocaleDateString("en-GB", { weekday: "long" })} · ${cityShort}`,
+          plannedBudgetINR: perDayBudget,
+          stops: [],
+        };
+      });
+
+      const selfName = state.userName || "You";
+      const members: Traveler[] = [
+        {
+          id: `usr-self`,
+          name: selfName,
+          initials: initialsOf(selfName),
+          isSelf: true,
+        },
+        ...(input.coTravelers ?? [])
+          .map((n) => n.trim())
+          .filter(Boolean)
+          .map((name, idx) => ({
+            id: `usr-${Date.now()}-${idx}`,
+            name,
+            initials: initialsOf(name),
+          })),
+      ];
+
+      const existingCodes = new Set<string>([
+        ...state.trips.map((t) => t.joinCode),
+        ...Object.keys(readSharedDirectory()),
+      ]);
+      const joinCode = generateJoinCode(existingCodes);
+      const originCity = input.originCity?.trim() || "Home";
+      const todayISO = getTodayISO();
+
+      const newTrip: Trip = {
+        id: `trip-${Date.now()}`,
+        name: input.name,
+        destination: input.destination,
+        country: input.destination.includes(",")
+          ? input.destination.split(",").pop()?.trim() || ""
+          : "",
+        originCity,
+        originCoords: resolveDestinationCoords(originCity),
+        destCoords: resolveDestinationCoords(input.destination),
+        startDate: input.startDate,
+        endDate: input.endDate,
+        status: input.endDate < todayISO ? "completed" : "upcoming",
+        budgetINR: input.budgetINR,
+        notes: "Add booking references, stay address, and local reminders here.",
+        joinCode,
+        members,
+        days,
+        expenses: [],
+        packingTasks: [],
+        settledTransfers: {},
+      };
+
+      broadcastTrip(newTrip);
+      setState((prev) => ({
+        ...prev,
+        trips: [newTrip, ...prev.trips],
+        activeTripId: newTrip.id,
+      }));
+      setActiveTab("home");
+      toast.success(`Trip created · Invite code ${joinCode}`);
+      return newTrip;
+    },
+    [broadcastTrip, state.trips, state.userName]
+  );
+
+  const deleteTrip = React.useCallback(
+    (tripId: string) => {
+      const target = state.trips.find((t) => t.id === tripId);
+      if (!target) return;
+      removeTripFromDirectory(target.joinCode);
+      setState((prev) => {
+        const remaining = prev.trips.filter((t) => t.id !== tripId);
+        const nextActive =
+          prev.activeTripId === tripId ? remaining[0]?.id ?? null : prev.activeTripId;
+        return {
+          ...prev,
+          trips: remaining,
+          activeTripId: nextActive,
+        };
+      });
+      toast(`Deleted “${target.name}”`, {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            broadcastTrip(target);
+            setState((prev) => ({
+              ...prev,
+              trips: [target, ...prev.trips],
+              activeTripId: target.id,
+            }));
+          },
+        },
+      });
+    },
+    [broadcastTrip, state.trips]
+  );
+
+  const joinTripByCode = React.useCallback(
+    (rawCode: string, memberName: string): boolean => {
+      const code = normalizeJoinCode(rawCode);
+      if (code.length !== 6) return false;
+
+      const cleanMember = memberName.trim() || state.userName || "Traveler";
+      const localMatch = state.trips.find((t) => t.joinCode === code);
+      const dirMatch = findTripInDirectory(code);
+      const urlMatch = urlInviteTrip?.joinCode === code ? urlInviteTrip : null;
+      const found = localMatch ?? dirMatch ?? urlMatch;
+
+      if (!found) {
+        return false;
+      }
+
+      const alreadyMember = found.members.find(
+        (m) => m.name.toLowerCase() === cleanMember.toLowerCase()
+      );
+
+      const updatedMembers: Traveler[] = alreadyMember
+        ? found.members
+        : [
+            ...found.members,
+            {
+              id: `usr-${Date.now()}`,
+              name: cleanMember,
+              initials: initialsOf(cleanMember),
+              isSelf: found.members.length === 0,
+            },
+          ];
+
+      const joinedTrip: Trip = {
+        ...found,
+        members: updatedMembers,
+      };
+
+      broadcastTrip(joinedTrip);
+      setState((prev) => {
+        const exists = prev.trips.some((t) => t.id === joinedTrip.id);
+        return {
+          ...prev,
+          trips: exists
+            ? prev.trips.map((t) => (t.id === joinedTrip.id ? joinedTrip : t))
+            : [joinedTrip, ...prev.trips],
+          activeTripId: joinedTrip.id,
+        };
+      });
+
+      if (window.location.search.includes("join=")) {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+
+      setActiveTab("home");
+      toast.success(
+        alreadyMember
+          ? `Opened ${joinedTrip.name}`
+          : `${cleanMember} joined ${joinedTrip.name}`
+      );
+      return true;
+    },
+    [broadcastTrip, state.trips, state.userName, urlInviteTrip]
+  );
+
+  const regenerateJoinCode = React.useCallback(
+    (tripId: string): string => {
+      const target = state.trips.find((t) => t.id === tripId);
+      const existing = new Set<string>([
+        ...state.trips.map((t) => t.joinCode),
+        ...Object.keys(readSharedDirectory()),
+      ]);
+      const nextCode = generateJoinCode(existing);
+      if (target) {
+        removeTripFromDirectory(target.joinCode);
+      }
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((t) => {
+          if (t.id !== tripId) return t;
+          const updated = { ...t, joinCode: nextCode };
+          broadcastTrip(updated);
+          return updated;
+        }),
+      }));
+      toast.success(`New 6-digit code: ${nextCode}`);
+      return nextCode;
+    },
+    [broadcastTrip, state.trips]
+  );
+
+  const renameTrip = React.useCallback(
+    (tripId: string, name: string) => {
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((t) => {
+          if (t.id !== tripId) return t;
+          const updated = { ...t, name };
+          broadcastTrip(updated);
+          return updated;
+        }),
+      }));
+      toast.success("Trip title updated");
+    },
+    [broadcastTrip]
+  );
+
+  const updateTripNotes = React.useCallback(
+    (tripId: string, notes: string) => {
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((t) => {
+          if (t.id !== tripId) return t;
+          const updated = { ...t, notes };
+          broadcastTrip(updated);
+          return updated;
+        }),
+      }));
+      toast.success("Trip notes saved");
+    },
+    [broadcastTrip]
+  );
+
+  const toggleStopDone = React.useCallback(
+    (dayNumber: number, stopId: string) => {
+      mutateActiveTrip((trip) => ({
+        ...trip,
+        days: trip.days.map((d) =>
+          d.dayNumber === dayNumber
+            ? {
+                ...d,
+                stops: d.stops.map((s) =>
+                  s.id === stopId ? { ...s, done: !s.done } : s
+                ),
+              }
+            : d
+        ),
+      }));
+    },
+    [mutateActiveTrip]
+  );
+
+  const addStop = React.useCallback(
+    (input: AddStopInput) => {
+      const stop: ItineraryStop = {
+        id: `stop-${Date.now()}`,
+        time: input.time,
+        title: input.title,
+        location: input.location,
+        kind: input.kind,
+        energy: input.kind === "explore" ? 82 : input.kind === "food" ? 60 : 40,
+        durationHrs: input.durationHrs,
+        estimatedINR: input.estimatedINR,
+        done: false,
+      };
+      mutateActiveTrip((trip) => ({
+        ...trip,
+        days: trip.days.map((d) =>
+          d.dayNumber === input.dayNumber
+            ? {
+                ...d,
+                stops: [...d.stops, stop].sort((a, b) => a.time.localeCompare(b.time)),
+              }
+            : d
+        ),
+      }));
+      toast.success(`Added “${input.title}” to Day ${input.dayNumber}`);
+    },
+    [mutateActiveTrip]
+  );
+
+  const reorderStops = React.useCallback(
+    (dayNumber: number, nextStops: ItineraryStop[]) => {
+      mutateActiveTrip((trip) => ({
+        ...trip,
+        days: trip.days.map((d) =>
+          d.dayNumber === dayNumber ? { ...d, stops: nextStops } : d
+        ),
+      }));
+    },
+    [mutateActiveTrip]
+  );
+
+  const togglePackingTask = React.useCallback(
+    (_listId: PackingTask["listId"], taskId: string, done: boolean) => {
+      mutateActiveTrip((trip) => ({
+        ...trip,
+        packingTasks: trip.packingTasks.map((pk) =>
+          pk.id === taskId ? { ...pk, done } : pk
+        ),
+      }));
+    },
+    [mutateActiveTrip]
+  );
+
+  const addPackingTask = React.useCallback(
+    (listId: PackingTask["listId"], label: string) => {
+      const selfId =
+        activeTrip?.members.find((m) => m.isSelf)?.id ??
+        activeTrip?.members[0]?.id ??
+        "usr-self";
+      const task: PackingTask = {
+        id: `pk-${Date.now()}`,
+        listId,
+        label,
+        done: false,
+        assigneeId: selfId,
+      };
+      mutateActiveTrip((trip) => ({
+        ...trip,
+        packingTasks: [task, ...trip.packingTasks],
+      }));
+      toast.success("Added to checklist");
+    },
+    [activeTrip?.members, mutateActiveTrip]
+  );
+
+  const markSettlementPaid = React.useCallback(
+    (transferKey: string, settled = true) => {
+      mutateActiveTrip((trip) => ({
+        ...trip,
+        settledTransfers: {
+          ...trip.settledTransfers,
+          [transferKey]: settled,
+        },
+      }));
+      toast.success(settled ? "Settlement marked as paid" : "Settlement reopened");
+    },
+    [mutateActiveTrip]
+  );
+
+  const clearAllTrips = React.useCallback(() => {
+    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem("trekko-shared-trips-v1");
+    setState({
+      trips: [],
+      activeTripId: null,
+      currency: state.currency,
+      userName: state.userName,
+    });
+    setActiveTab("home");
+    toast.success("All trip data cleared");
+  }, [state.currency, state.userName]);
+
+  const promptInstallPWA = React.useCallback(async () => {
+    if (!installEvent) return;
+    await installEvent.prompt();
+    await installEvent.userChoice;
+    setInstallEvent(null);
+  }, [installEvent]);
+
+  const value: TripContextValue = {
+    trips: state.trips,
+    activeTrip,
+    activeTab,
+    setActiveTab,
+    setActiveTripId,
+    currency: state.currency,
+    setCurrency,
+    userName: state.userName,
+    setUserName,
+    expenseModalOpen,
+    setExpenseModalOpen,
+    tripModalOpen,
+    setTripModalOpen,
+    joinModalOpen,
+    setJoinModalOpen,
+    pendingJoinCode,
+    setPendingJoinCode,
+    addExpense,
+    deleteExpense,
+    addTrip,
+    deleteTrip,
+    joinTripByCode,
+    regenerateJoinCode,
+    renameTrip,
+    updateTripNotes,
+    toggleStopDone,
+    addStop,
+    reorderStops,
+    togglePackingTask,
+    addPackingTask,
+    markSettlementPaid,
+    clearAllTrips,
+    canInstallPWA: Boolean(installEvent),
+    isStandalonePWA,
+    promptInstallPWA,
+  };
+
+  return <TripContext.Provider value={value}>{children}</TripContext.Provider>;
+}
+
+export function useTrips(): TripContextValue {
+  const ctx = React.useContext(TripContext);
+  if (!ctx) {
+    throw new Error("useTrips must be used inside TripProvider");
+  }
+  return ctx;
+}

@@ -1,13 +1,17 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
-
-@custom-variant dark (&:is(.dark *));
+@import "@fontsource/comic-neue/400.css";
+@import "@fontsource/comic-neue/700.css";
+@import "@fontsource/inter/300.css";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-heading: 'Comic Neue', serif;
+    --font-sans: 'Inter', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -46,85 +50,172 @@
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
+  @keyframes ui-col-in {
+  from {
+    max-width: 0;
+    opacity: 0;
+        }
+  to {
+    max-width: 1em;
+    opacity: 1;
+        }
+    }
+  @keyframes ui-col-out {
+  from {
+    max-width: 1em;
+    opacity: 1;
+        }
+  to {
+    max-width: 0;
+    opacity: 0;
+        }
+    }
+  @keyframes ui-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+        }
+  to {
+    opacity: 1;
+    transform: none;
+        }
+    }
+  @keyframes ui-sheen {
+  from {
+    mask-position: 150% 0;
+        }
+  to {
+    mask-position: -50% 0;
+        }
+    }
+  @keyframes ui-ping {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+        }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+        }
+    }
+  @keyframes ui-indeterminate {
+  from {
+    transform: translateX(-100%);
+        }
+  to {
+    transform: translateX(340%);
+        }
+    }
+  @keyframes ui-fade-in {
+  from {
+    opacity: 0;
+        }
+  to {
+    opacity: 1;
+        }
+    }
+  @keyframes ui-empty-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+    filter: blur(4px);
+        }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+        }
+    }
+  @keyframes ui-blink {
+  0%, 49% {
+    opacity: 1;
+        }
+  50%, 100% {
+    opacity: 0;
+        }
+    }
+  @keyframes ui-empty-out {
+  from {
+    opacity: 1;
+    transform: none;
+    filter: none;
+        }
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+    filter: blur(4px);
+        }
+    }
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --background: #f6f7f4;
+    --foreground: #0c2118;
+    --card: #ffffff;
+    --card-foreground: #0c2118;
+    --popover: #ffffff;
+    --popover-foreground: #0c2118;
+    --primary: #06402b;
+    --primary-foreground: #f6faf7;
+    --secondary: #e7efe9;
+    --secondary-foreground: #06402b;
+    --muted: #ecefe9;
+    --muted-foreground: #5a6a61;
+    --accent: #e7efe9;
+    --accent-foreground: #06402b;
+    --destructive: #c45e52;
+    --destructive-foreground: #ffffff;
+    --border: #e2e8e1;
+    --input: #d7e0d6;
+    --ring: #06402b;
+    --chart-1: #06402b;
+    --chart-2: #1f7353;
+    --chart-3: #d9a14a;
+    --chart-4: #4e8b73;
+    --chart-5: #c45e52;
+    --radius: 0.875rem;
+    --sidebar: #f2f4ef;
+    --sidebar-foreground: #0c2118;
+    --sidebar-primary: #06402b;
+    --sidebar-primary-foreground: #f6faf7;
+    --sidebar-accent: #e7efe9;
+    --sidebar-accent-foreground: #06402b;
+    --sidebar-border: #e2e8e1;
+    --sidebar-ring: #06402b;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
-  body {
-    @apply bg-background text-foreground;
-    }
+  }
   html {
-    @apply font-sans;
-    }
+    @apply font-sans antialiased;
+    color-scheme: light;
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+  body {
+    font-family: 'Inter', sans-serif;
+    @apply bg-background text-foreground selection:bg-primary/15 selection:text-primary;
+    overflow-x: clip;
+  }
+  h1, h2, h3, h4, h5, h6, .font-heading {
+    font-family: 'Comic Neue', serif;
+  }
+  p, input {
+    font-family: 'Inter', sans-serif;
+  }
+  table.sr-only {
+    position: fixed;
+    left: 0;
+    top: 0;
+    display: block;
+    max-width: 1px;
+    max-height: 1px;
+    overflow: hidden;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

@@ -1,21 +1,70 @@
-import { Button } from "@/components/ui/button"
+import * as React from "react";
+import { Toaster } from "@/components/toast-stack";
+import { AppShell } from "@/components/planner/app-shell";
+import {
+  AddExpenseDialog,
+  CreateTripDialog,
+  JoinTripDialog,
+} from "@/components/planner/modals";
+import { TripProvider, useTrips } from "@/context/trip-context";
+import { ExpensesPage } from "@/pages/expenses-page";
+import { HomePage } from "@/pages/home-page";
+import { PlanPage } from "@/pages/plan-page";
+import { TripsPage } from "@/pages/trips-page";
+import { YouPage } from "@/pages/you-page";
+
+class RenderErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="p-8 font-mono text-sm text-destructive">
+          <h1>Something went wrong</h1>
+          <pre>{this.state.error.message}</pre>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function ActiveScreen() {
+  const { activeTab } = useTrips();
+
+  switch (activeTab) {
+    case "home":
+      return <HomePage />;
+    case "trips":
+      return <TripsPage />;
+    case "plan":
+      return <PlanPage />;
+    case "expenses":
+      return <ExpensesPage />;
+    case "you":
+      return <YouPage />;
+  }
+}
 
 export function App() {
   return (
-    <div className="flex min-h-svh p-6">
-      <div className="flex max-w-md min-w-0 flex-col gap-4 text-sm leading-loose">
-        <div>
-          <h1 className="font-medium">Project ready!</h1>
-          <p>You may now add components and start building.</p>
-          <p>We&apos;ve already added the button component for you.</p>
-          <Button className="mt-2">Button</Button>
-        </div>
-        <div className="font-mono text-xs text-muted-foreground">
-          (Press <kbd>d</kbd> to toggle dark mode)
-        </div>
-      </div>
-    </div>
-  )
+    <RenderErrorBoundary>
+      <TripProvider>
+        <AppShell>
+          <ActiveScreen />
+        </AppShell>
+        <AddExpenseDialog />
+        <CreateTripDialog />
+        <JoinTripDialog />
+        <Toaster position="bottom-right" />
+      </TripProvider>
+    </RenderErrorBoundary>
+  );
 }
 
-export default App
+export default App;
