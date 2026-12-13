@@ -2,7 +2,7 @@ import { filterTripForRequester } from "../../../src/lib/expense-engine";
 import {
   ensureSchema,
   errorResponse,
-  extractRequesterIdentity,
+  extractAuthenticatedRequester,
   initialsOf,
   jsonResponse,
   normalizeJoinCode,
@@ -18,10 +18,18 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
   }
   try {
     await ensureSchema(context.env.DB);
+    const requester = await extractAuthenticatedRequester(
+      context.request,
+      context.env.DB,
+      context.env
+    );
+    if (!requester) {
+      return errorResponse("Sign in before joining a cloud trip.", 401);
+    }
+
     const body = (await context.request.json()) as {
       code?: string;
       memberName?: string;
-      username?: string;
       avatar?: string;
     };
     const code = normalizeJoinCode(body?.code ?? "");
@@ -44,16 +52,22 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       return errorResponse("Stored trip data is invalid.", 500);
     }
 
-    const headerUser = extractRequesterIdentity(context.request);
-    const cleanUsername =
-      (body?.username ?? headerUser ?? "").trim().toLowerCase() || undefined;
-    const cleanMember = (body?.memberName ?? "").trim() || headerUser || "Traveler";
+    const cleanUsername = requester.trim().toLowerCase();
+    const userRow = await context.env.DB.prepare(
+      "SELECT display_name FROM users WHERE username = ?"
+    )
+      .bind(cleanUsername)
+      .first<{ display_name: string }>();
+    const cleanMember =
+      (body?.memberName ?? "").trim() || userRow?.display_name || requester;
     const now = new Date().toISOString();
 
+    // Match strictly by authenticated username to prevent display-name collisions
     const existing = trip.members.find(
       (m) =>
-        (cleanUsername && m.username?.toLowerCase() === cleanUsername) ||
-        m.name.toLowerCase() === cleanMember.toLowerCase()
+        m.username?.toLowerCase() === cleanUsername ||
+        (trip.ownerUsername?.toLowerCase() === cleanUsername &&
+          (m.id === trip.ownerMemberId || m.role === "owner"))
     );
 
     let updatedTrip = trip;
@@ -70,13 +84,13 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
                   status: "active",
                   leftAt: undefined,
                   avatar: body.avatar ?? m.avatar,
-                  username: cleanUsername ?? m.username,
+                  username: cleanUsername,
                 }
               : m
           ),
           activityLogs: [
             {
-              id: `act-${Date.now()}`,
+              id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
               action: "member_joined",
               actorId: existing.id,
               actorName: existing.name,
@@ -87,15 +101,6 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
           ],
         };
         await persistTripTransaction(context.env.DB, updatedTrip, now);
-      } else if (cleanUsername && !existing.username) {
-        updatedTrip = {
-          ...trip,
-          members: trip.members.map((m) =>
-            m.id === existing.id ? { ...m, username: cleanUsername } : m
-          ),
-        };
-        await persistTripTransaction(context.env.DB, updatedTrip, now);
-        alreadyMember = true;
       } else {
         alreadyMember = true;
       }
@@ -117,7 +122,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         members: [...trip.members, nextMember],
         activityLogs: [
           {
-            id: `act-${Date.now()}`,
+            id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
             action: "member_joined",
             actorId: nextMember.id,
             actorName: nextMember.name,
@@ -128,12 +133,13 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         ],
         notifications: [
           {
-            id: `notif-join-${Date.now()}`,
+            id: `notif-join-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
             kind: "expense_added",
             title: `${nextMember.name} joined ${trip.name}`,
             body: `${nextMember.name} is now active in the trip and ready for expense splits.`,
             recipientIds: trip.members.map((m) => m.id),
             read: false,
+            readByIds: [],
             createdAt: now,
           },
           ...(trip.notifications ?? []),
@@ -143,9 +149,8 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       await persistTripTransaction(context.env.DB, updatedTrip, now);
     }
 
-    const requesterKey = cleanUsername ?? existing?.id ?? cleanMember;
     return jsonResponse({
-      trip: filterTripForRequester(updatedTrip, requesterKey),
+      trip: filterTripForRequester(updatedTrip, cleanUsername),
       alreadyMember,
     });
   } catch (err) {

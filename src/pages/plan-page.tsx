@@ -47,9 +47,20 @@ export function PlanPage() {
     setExpenseModalOpen,
   } = useTrips();
 
-  const [selectedDayNum, setSelectedDayNum] = React.useState<number>(
-    activeTrip?.days[0]?.dayNumber ?? 1
-  );
+  const [selectedDayNum, setSelectedDayNum] = React.useState<number>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const jump = Number(window.sessionStorage.getItem("trekko-plan-day"));
+        if (Number.isFinite(jump) && jump > 0) {
+          window.sessionStorage.removeItem("trekko-plan-day");
+          return jump;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return activeTrip?.days[0]?.dayNumber ?? 1;
+  });
   const [viewMode, setViewMode] = React.useState<"timeline" | "reorder">("timeline");
   const [stopDialogOpen, setStopDialogOpen] = React.useState(false);
 

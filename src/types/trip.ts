@@ -147,6 +147,7 @@ export interface ExpenseReceiptAttachment {
   name: string;
   mimeType: string;
   dataUrl: string;
+  hasDataUrl?: boolean;
   source?: "camera" | "gallery" | "file";
   extractedMerchant?: string;
   extractedDate?: string;
@@ -160,6 +161,31 @@ export interface ExpenseComment {
   authorName: string;
   text: string;
   createdAt: string;
+  editedAt?: string;
+  deletedAt?: string;
+}
+
+export interface ExpenseDispute {
+  id: string;
+  raisedById: string;
+  raisedByName: string;
+  reason: string;
+  status: "open" | "resolved";
+  createdAt: string;
+  resolvedById?: string;
+  resolvedByName?: string;
+  resolvedAt?: string;
+  resolutionNote?: string;
+}
+
+export interface ExpenseVersionEntry {
+  version: number;
+  editedById: string;
+  editedByName: string;
+  editedAt: string;
+  summary: string;
+  previousAmountMinor?: number;
+  previousSplitMethod?: SplitMethod;
 }
 
 export type ReimbursementStatus =
@@ -189,6 +215,8 @@ export interface TripExpense {
   originalAmountMinor?: number;
   originalCurrency?: CurrencyCode;
   exchangeRate?: number;
+  rateSource?: "static_estimate" | "manual" | "cached";
+  rateTimestamp?: string;
   baseCurrency?: CurrencyCode;
   baseAmountMinor?: number;
   payers?: ExpensePayer[];
@@ -201,8 +229,12 @@ export interface TripExpense {
   reimbursementStatus?: ReimbursementStatus;
   reimbursedMinor?: number;
   reimbursementNotes?: string;
+  isRefund?: boolean;
+  refundOfExpenseId?: string;
   receipt?: ExpenseReceiptAttachment;
   comments?: ExpenseComment[];
+  disputes?: ExpenseDispute[];
+  versionHistory?: ExpenseVersionEntry[];
   createdById?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -217,7 +249,12 @@ export type SettlementPaymentMethod =
   | "card"
   | "other";
 
-export type SettlementStatus = "pending_confirmation" | "confirmed";
+export type SettlementStatus =
+  | "pending_confirmation"
+  | "confirmed"
+  | "rejected"
+  | "cancelled"
+  | "reversed";
 
 export interface SettlementRecord {
   id: string;
@@ -231,11 +268,20 @@ export interface SettlementRecord {
   settledAt: string;
   referenceId?: string;
   proofDataUrl?: string;
+  hasProofDataUrl?: boolean;
   upiId?: string;
   notes?: string;
   status: SettlementStatus;
   confirmedById?: string;
   confirmedAt?: string;
+  rejectedById?: string;
+  rejectedAt?: string;
+  rejectionReason?: string;
+  cancelledAt?: string;
+  reversedById?: string;
+  reversedAt?: string;
+  reversalReason?: string;
+  isAdvancePayment?: boolean;
   reimbursementExpenseId?: string;
   idempotencyKey: string;
   createdById: string;
@@ -245,12 +291,20 @@ export type ExpenseActivityAction =
   | "expense_added"
   | "expense_edited"
   | "expense_deleted"
+  | "expense_duplicated"
+  | "expense_refunded"
+  | "expense_commented"
+  | "expense_dispute_opened"
+  | "expense_dispute_resolved"
   | "split_method_changed"
   | "member_added_to_expense"
   | "reimbursement_requested"
   | "reimbursement_updated"
   | "settlement_recorded"
   | "settlement_confirmed"
+  | "settlement_rejected"
+  | "settlement_cancelled"
+  | "settlement_reversed"
   | "category_created"
   | "member_joined"
   | "member_left"
@@ -264,6 +318,8 @@ export interface ExpenseActivityEntry {
   summary: string;
   expenseId?: string;
   settlementId?: string;
+  amountDeltaMinor?: number;
+  currency?: CurrencyCode;
   createdAt: string;
 }
 
@@ -275,15 +331,27 @@ export interface TripNotification {
     | "reimbursement_requested"
     | "settlement_recorded"
     | "settlement_confirmation_needed"
+    | "settlement_updated"
     | "budget_warning"
-    | "payment_reminder";
+    | "payment_reminder"
+    | "dispute_opened";
   title: string;
   body: string;
   recipientIds: string[];
   relatedId?: string;
   reminderKey?: string;
   read: boolean;
+  readByIds?: string[];
   createdAt: string;
+}
+
+export interface SavedSplitPreset {
+  id: string;
+  name: string;
+  splitMethod: SplitMethod;
+  participantIds: string[];
+  percentByMember?: Record<string, number>;
+  sharesByMember?: Record<string, number>;
 }
 
 export type StopKind = "transit" | "stay" | "food" | "explore";
@@ -345,6 +413,9 @@ export interface Trip {
   packingTasks: PackingTask[];
   settledTransfers: Record<string, boolean>;
   customCategories?: ExpenseCategoryMeta[];
+  categoryBudgetsINR?: Record<string, number>;
+  savedSplitPresets?: SavedSplitPreset[];
+  simplifyDebts?: boolean;
   settlements?: SettlementRecord[];
   activityLogs?: ExpenseActivityEntry[];
   notifications?: TripNotification[];

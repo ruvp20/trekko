@@ -24,14 +24,20 @@ import { toast } from "@/components/toast-stack";
 import { CURRENCIES } from "@/data/constants";
 import { compressCoverPhoto } from "@/lib/image-utils";
 import {
+  getSelfExpenseDeltaMinor,
+  normalizeExpenseRecord,
+} from "@/lib/expense-engine";
+import {
   computeCategoryBreakdown,
   computeGroupLedger,
   convertINR,
   daysUntilTrip,
   formatMoney,
   formatTripDateSpan,
+  formatTripMoneyMinor,
   getCurrencyFormatOptions,
 } from "@/lib/trip-math";
+import { cn } from "@/lib/utils";
 import { useTrips } from "@/context/trip-context";
 
 export function HomePage() {
@@ -42,6 +48,7 @@ export function HomePage() {
     setExpenseModalOpen,
     setTripModalOpen,
     setJoinModalOpen,
+    setEditingExpense,
     updateTripCover,
   } = useTrips();
 
@@ -529,13 +536,34 @@ export function HomePage() {
           />
         ) : (
           <div className="overflow-hidden rounded-2xl border border-border bg-card divide-y divide-border">
-            {activeTrip.expenses.slice(0, 4).map((exp) => {
+            {activeTrip.expenses.slice(0, 4).map((raw) => {
+              const baseCur = activeTrip.baseCurrency ?? "INR";
+              const exp = normalizeExpenseRecord(raw, baseCur);
+              const selfId =
+                activeTrip.members.find((m) => m.isSelf)?.id ??
+                activeTrip.members[0]?.id ??
+                "usr-self";
               const payer = activeTrip.members.find((m) => m.id === exp.paidById);
-              const payerLabel = payer?.isSelf ? "You" : payer?.name ?? "Member";
+              const payerLabel =
+                payer?.id === selfId || payer?.isSelf ? "You paid" : `${payer?.name ?? "Member"} paid`;
+              const delta = getSelfExpenseDeltaMinor(exp, selfId, baseCur);
               return (
                 <div
                   key={exp.id}
-                  className="flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-muted/35"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setEditingExpense(exp);
+                    setExpenseModalOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setEditingExpense(exp);
+                      setExpenseModalOpen(true);
+                    }
+                  }}
+                  className="flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-muted/35 cursor-pointer"
                 >
                   <CategoryIconBadge
                     category={exp.category}
@@ -546,15 +574,38 @@ export function HomePage() {
                       {exp.title}
                     </div>
                     <div className="truncate text-[11.5px] text-muted-foreground">
-                      Paid by {payerLabel} · {exp.subCategory} · {exp.dateLabel}
+                      {payerLabel} · {exp.subCategory} · {exp.dateLabel}
                     </div>
                   </div>
                   <div className="text-right tabular-nums">
                     <div className="text-[13.5px] font-bold text-foreground">
-                      {formatMoney(exp.amountINR, currency)}
+                      {formatTripMoneyMinor(
+                        exp.baseAmountMinor ?? 0,
+                        baseCur,
+                        currency
+                      )}
                     </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      Day {exp.dayNumber}
+                    <div
+                      className={cn(
+                        "text-[11px] font-semibold",
+                        exp.isPersonal
+                          ? "text-muted-foreground"
+                          : delta.netMinor > 0
+                            ? "text-[#16794F]"
+                            : delta.netMinor < 0
+                              ? "text-[#C0362C]"
+                              : "text-muted-foreground"
+                      )}
+                    >
+                      {exp.isPersonal
+                        ? "Personal"
+                        : delta.netMinor > 0
+                          ? `You lent ${formatTripMoneyMinor(delta.netMinor, baseCur, currency)}`
+                          : delta.netMinor < 0
+                            ? `You borrowed ${formatTripMoneyMinor(Math.abs(delta.netMinor), baseCur, currency)}`
+                            : delta.involved
+                              ? `Share ${formatTripMoneyMinor(delta.shareMinor, baseCur, currency)}`
+                              : "Not involved"}
                     </div>
                   </div>
                 </div>

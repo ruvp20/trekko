@@ -286,8 +286,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             {activeTrip && (() => {
-              const notifs = activeTrip.notifications ?? [];
-              const unreadCount = notifs.filter((n) => !n.read).length;
+              const selfId =
+                activeTrip.members.find((m) => m.isSelf)?.id ??
+                activeTrip.members[0]?.id ??
+                "usr-self";
+              const notifs = (activeTrip.notifications ?? []).filter(
+                (n) => !n.recipientIds || n.recipientIds.length === 0 || n.recipientIds.includes(selfId)
+              );
+              const isUnread = (n: (typeof notifs)[number]) =>
+                !n.read && !(n.readByIds ?? []).includes(selfId);
+              const unreadCount = notifs.filter(isUnread).length;
               return (
                 <Popover
                   label="Trip financial notifications"
@@ -345,7 +353,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                                 <span className="text-[12px] font-semibold text-foreground truncate">
                                   {n.title}
                                 </span>
-                                {!n.read && (
+                                {isUnread(n) && (
                                   <Badge tone="primary" size="sm">
                                     New
                                   </Badge>

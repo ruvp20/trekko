@@ -1,18 +1,26 @@
 import * as React from "react";
 import {
   cloudCheckHealth,
+  cloudFetchExpenseReceipt,
   cloudFetchMyTrips,
+  cloudFetchSettlementProof,
   cloudJoinByCode,
   cloudLogin,
+  cloudLogout,
   getStableLocalDeviceId,
 } from "@/lib/cloud-api";
 import {
   clearSyncQueue,
+  discardFailedSyncOp,
   enqueueSyncOperation,
   flushSyncQueue,
   loadSyncQueue,
+  readFailedSyncOpsSync,
   readSyncQueueSync,
+  retryFailedSyncOp,
   type ExpenseOutboxPayload,
+  type NotificationOutboxPayload,
+  type OutboxOperation,
   type SettlementOutboxPayload,
 } from "@/lib/sync-queue";
 import { resolvePlaceAsync, resolvePlaceSync } from "@/lib/geocoder";
@@ -25,6 +33,7 @@ import {
 import {
   computeFinancialLedger,
   convertMinorUnits,
+  formatMinorMoney,
   fromMinorUnits,
   getDefaultExchangeRate,
   isTripOwner,
@@ -33,13 +42,14 @@ import {
   resolveTripRole,
   toMinorUnits,
 } from "@/lib/expense-engine";
-import { getTodayISO, initialsOf } from "@/lib/trip-math";
+import { formatLocalDateISO, getTodayISO, initialsOf } from "@/lib/trip-math";
 import { toast } from "@/components/toast-stack";
 import type {
   CategoryIconKey,
   CurrencyCode,
   ExpenseActivityEntry,
   ExpenseCategoryMeta,
+  ExpenseDispute,
   ExpenseParticipantShare,
   ExpensePayer,
   ExpenseReceiptAttachment,
@@ -47,6 +57,7 @@ import type {
   ItineraryStop,
   NavTab,
   PackingTask,
+  SavedSplitPreset,
   SettlementPaymentMethod,
   SettlementRecord,
   SplitMethod,
@@ -65,6 +76,7 @@ export interface AuthSession {
   username: string;
   displayName: string;
   mode: "account" | "local";
+  token?: string;
 }
 
 function detectStandalonePWA(): boolean {
@@ -249,6 +261,8 @@ export interface SaveExpenseInput {
   originalCurrency: CurrencyCode;
   originalAmountMinor: number;
   exchangeRate: number;
+  rateSource?: "static_estimate" | "manual" | "cached";
+  rateTimestamp?: string;
   baseCurrency: CurrencyCode;
   baseAmountMinor: number;
   payers: ExpensePayer[];
@@ -260,6 +274,8 @@ export interface SaveExpenseInput {
   isPrivate: boolean;
   isReimbursement: boolean;
   reimbursementNotes?: string;
+  isRefund?: boolean;
+  refundOfExpenseId?: string;
   receipt?: ExpenseReceiptAttachment;
   idempotencyKey?: string;
 }
@@ -293,6 +309,7 @@ export interface RecordSettlementInput {
   upiId?: string;
   notes?: string;
   confirmImmediately: boolean;
+  isAdvancePayment?: boolean;
   reimbursementExpenseId?: string;
   idempotencyKey: string;
 }
@@ -360,13 +377,31 @@ interface TripContextValue {
   isOnline: boolean;
   pendingSyncCount: number;
   isSyncingQueue: boolean;
+  failedSyncOps: OutboxOperation[];
+  retrySyncOp: (opId: string) => void;
+  discardSyncOp: (opId: string) => void;
+  sessionNeedsReauth: boolean;
   addExpense: (input: AddExpenseInput) => void;
   saveExpense: (input: SaveExpenseInput, existingExpense?: TripExpense | null) => void;
+  duplicateExpense: (expenseId: string) => void;
+  recordRefundExpense: (origExpense: TripExpense, refundOrigMinor: number, notes?: string) => void;
   deleteExpense: (expenseId: string) => void;
   addExpenseComment: (expenseId: string, text: string) => void;
+  editExpenseComment: (expenseId: string, commentId: string, text: string) => void;
+  deleteExpenseComment: (expenseId: string, commentId: string) => void;
+  openExpenseDispute: (expenseId: string, reason: string) => void;
+  resolveExpenseDispute: (expenseId: string, disputeId: string, resolutionNote?: string) => void;
   recordSettlement: (input: RecordSettlementInput) => void;
   confirmSettlement: (settlementId: string) => void;
+  rejectSettlement: (settlementId: string, reason?: string) => void;
+  cancelSettlement: (settlementId: string) => void;
+  reverseSettlement: (settlementId: string, reason?: string) => void;
   sendPaymentReminder: (fromMemberId: string, toMemberId: string, amountMinor: number) => void;
+  setSimplifyDebtsPref: (enabled: boolean) => void;
+  setCategoryBudget: (categoryId: string, budgetInr: number) => void;
+  saveSplitPreset: (preset: SavedSplitPreset) => void;
+  hydrateExpenseReceipt: (expenseId: string) => Promise<string | null>;
+  hydrateSettlementProof: (settlementId: string) => Promise<string | null>;
   createCustomCategory: (input: {
     label: string;
     iconKey: CategoryIconKey;
@@ -434,6 +469,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const [pendingSyncCount, setPendingSyncCount] = React.useState<number>(
     () => readSyncQueueSync().length
   );
+  const [failedSyncOps, setFailedSyncOps] = React.useState<OutboxOperation[]>(
+    () => readFailedSyncOpsSync()
+  );
+  const [sessionNeedsReauth, setSessionNeedsReauth] = React.useState(false);
   const [isSyncingQueue, setIsSyncingQueue] = React.useState(false);
   const [lastCloudSyncAt, setLastCloudSyncAt] = React.useState<string | null>(null);
   const [cloudDbStatus, setCloudDbStatus] = React.useState<{
@@ -453,6 +492,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   }, [state.trips]);
 
   const isAuthenticated = Boolean(authSession) || isStandalonePWA;
+  const isCloudAccount = authSession?.mode === "account";
   const requesterIdentity = React.useMemo(
     () => requesterIdForSession(authSession, isStandalonePWA),
     [authSession, isStandalonePWA]
@@ -475,6 +515,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   );
 
   const drainSyncQueue = React.useCallback(async (announce = false) => {
+    if (!isCloudAccount) {
+      setPendingSyncCount(0);
+      return;
+    }
     const queue = await loadSyncQueue();
     setPendingSyncCount(queue.length);
     if (queue.length === 0) return;
@@ -484,6 +528,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await flushSyncQueue((progress) => {
         setPendingSyncCount(progress.remaining);
+        setFailedSyncOps(readFailedSyncOpsSync());
         if (progress.lastSyncedTrip) {
           const synced = progress.lastSyncedTrip;
           setCloudDbStatus((prev) =>
@@ -503,7 +548,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         }
       });
       setPendingSyncCount(res.remaining);
-      if (announce && res.sent > 0 && res.remaining === 0) {
+      const latestFailed = readFailedSyncOpsSync();
+      setFailedSyncOps(latestFailed);
+      if (latestFailed.length > 0 && announce) {
+        toast.error(
+          `${latestFailed.length} offline operation(s) require review or retry`
+        );
+      } else if (announce && res.sent > 0 && res.remaining === 0) {
         toast.success(
           `Online · Synced ${res.sent} offline change${res.sent === 1 ? "" : "s"} one by one`
         );
@@ -511,7 +562,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsSyncingQueue(false);
     }
-  }, [requesterIdentity]);
+  }, [isCloudAccount, requesterIdentity]);
 
   // Persist user's isolated workspace cache cleanly
   React.useEffect(() => {
@@ -527,11 +578,15 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const pullCloudWorkspace = React.useCallback(
     async (opts?: {
       explicitUsername?: string;
+      explicitToken?: string;
       explicitDisplayName?: string;
       silent?: boolean;
       announceNewMembers?: boolean;
       hintIds?: string[];
     }): Promise<boolean> => {
+      if (!isCloudAccount && !opts?.explicitUsername) {
+        return false;
+      }
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         if (!opts?.silent) {
           toast.error("You are offline — changes remain queued locally");
@@ -559,7 +614,17 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       const hintIds =
         opts?.hintIds ?? tripsRef.current.map((t) => t.id);
-      const remoteTrips = await cloudFetchMyTrips(hintIds, reqId);
+      const { trips: remoteTrips, unauthorized } = await cloudFetchMyTrips(
+        hintIds,
+        opts?.explicitToken ?? authSession?.token
+      );
+      if (unauthorized) {
+        if (authSession?.mode === "account") {
+          setSessionNeedsReauth(true);
+        }
+        return false;
+      }
+      setSessionNeedsReauth(false);
       if (!remoteTrips) {
         if (!opts?.silent) {
           toast.error("Could not refresh workspace from cloud");
@@ -605,10 +670,28 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           ...pendingCreates.filter((t) => !remoteIdSet.has(t.id)),
           ...localizedRemote.map((rt) => {
             const localMatch = localById.get(rt.id);
+            const localExpMap = new Map((localMatch?.expenses ?? []).map((e) => [e.id, e]));
+            const localStlMap = new Map((localMatch?.settlements ?? []).map((s) => [s.id, s]));
             return {
               ...rt,
               destCoords: rt.destCoords ?? localMatch?.destCoords,
               originCoords: rt.originCoords ?? localMatch?.originCoords,
+              expenses: rt.expenses.map((exp) => {
+                if (exp.receipt?.hasDataUrl && !exp.receipt.dataUrl) {
+                  const cachedData = localExpMap.get(exp.id)?.receipt?.dataUrl;
+                  if (cachedData) {
+                    return { ...exp, receipt: { ...exp.receipt, dataUrl: cachedData } };
+                  }
+                }
+                return exp;
+              }),
+              settlements: (rt.settlements ?? []).map((st) => {
+                if (st.hasProofDataUrl && !st.proofDataUrl) {
+                  const cachedProof = localStlMap.get(st.id)?.proofDataUrl;
+                  if (cachedProof) return { ...st, proofDataUrl: cachedProof };
+                }
+                return st;
+              }),
             };
           }),
         ];
@@ -628,12 +711,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }
       return true;
     },
-    [drainSyncQueue, requesterIdentity, state.userName]
+    [authSession?.mode, authSession?.token, drainSyncQueue, isCloudAccount, requesterIdentity, state.userName]
   );
 
   // Hydrate workspace from Cloudflare D1 on mount & account switch
   React.useEffect(() => {
-    if (!isAuthenticated || !requesterIdentity) return;
+    if (!isAuthenticated || !isCloudAccount || !requesterIdentity) return;
     let active = true;
     void (async () => {
       if (!active) return;
@@ -646,11 +729,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, requesterIdentity, pullCloudWorkspace]);
+  }, [isAuthenticated, isCloudAccount, requesterIdentity, pullCloudWorkspace]);
 
   // Live background sync so newly joined members appear at runtime without reload
   React.useEffect(() => {
-    if (!isAuthenticated || !requesterIdentity) return;
+    if (!isAuthenticated || !isCloudAccount || !requesterIdentity) return;
     const maybePoll = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
@@ -669,7 +752,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [isAuthenticated, requesterIdentity, pullCloudWorkspace]);
+  }, [isAuthenticated, isCloudAccount, requesterIdentity, pullCloudWorkspace]);
 
   React.useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -734,7 +817,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const broadcastTrip = React.useCallback(
     (trip: Trip, skipCloudSync = false) => {
-      if (!skipCloudSync) {
+      if (!skipCloudSync && isCloudAccount) {
         const nextQueue = enqueueSyncOperation("update_trip", trip.id, trip);
         setPendingSyncCount(nextQueue.length);
         void drainSyncQueue(false);
@@ -745,7 +828,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         // Ignore closed channel
       }
     },
-    [drainSyncQueue]
+    [drainSyncQueue, isCloudAccount]
   );
 
   const mutateActiveTrip = React.useCallback(
@@ -792,19 +875,38 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const enqueueTransactionalMutation = React.useCallback(
     (
-      opType: "expense_action" | "settlement_action",
+      opType: "expense_action" | "settlement_action" | "notification_action",
       tripId: string,
       extra: {
+        label?: string;
         expensePayload?: ExpenseOutboxPayload;
         settlementPayload?: SettlementOutboxPayload;
+        notificationPayload?: NotificationOutboxPayload;
       }
     ) => {
+      if (!isCloudAccount) return;
       const nextQueue = enqueueSyncOperation(opType, tripId, undefined, extra);
       setPendingSyncCount(nextQueue.length);
       void drainSyncQueue(false);
     },
+    [drainSyncQueue, isCloudAccount]
+  );
+
+  const retrySyncOp = React.useCallback(
+    (opId: string) => {
+      const res = retryFailedSyncOp(opId);
+      setPendingSyncCount(res.queue.length);
+      setFailedSyncOps(res.failed);
+      void drainSyncQueue(true);
+    },
     [drainSyncQueue]
   );
+
+  const discardSyncOp = React.useCallback((opId: string) => {
+    const nextFailed = discardFailedSyncOp(opId);
+    setFailedSyncOps(nextFailed);
+    toast("Discarded failed offline operation");
+  }, []);
 
   const openAddExpense = React.useCallback((preset?: ExpenseDraftPreset) => {
     setEditingExpense(null);
@@ -851,6 +953,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         originalAmountMinor: input.originalAmountMinor,
         originalCurrency: input.originalCurrency,
         exchangeRate: input.exchangeRate,
+        rateSource: input.rateSource ?? (input.originalCurrency === input.baseCurrency ? "manual" : "static_estimate"),
+        rateTimestamp: input.rateTimestamp ?? now,
         baseCurrency: input.baseCurrency,
         baseAmountMinor: input.baseAmountMinor,
         payers: input.payers,
@@ -870,8 +974,25 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           ? existingExpense?.reimbursedMinor ?? 0
           : undefined,
         reimbursementNotes: input.reimbursementNotes,
+        isRefund: input.isRefund,
+        refundOfExpenseId: input.refundOfExpenseId,
         receipt: input.receipt,
         comments: existingExpense?.comments ?? [],
+        disputes: existingExpense?.disputes ?? [],
+        versionHistory: existingExpense
+          ? [
+              {
+                version: existingExpense.version ?? 1,
+                editedById: actorId,
+                editedByName: actorName,
+                editedAt: now,
+                summary: `Updated from ${formatMinorMoney(existingExpense.baseAmountMinor ?? 0, input.baseCurrency)} (${existingExpense.splitMethod ?? "equal"})`,
+                previousAmountMinor: existingExpense.baseAmountMinor,
+                previousSplitMethod: existingExpense.splitMethod,
+              },
+              ...(existingExpense.versionHistory ?? []),
+            ]
+          : [],
         dayNumber: input.dayNumber,
         expenseAt: input.expenseAt,
         dateLabel: new Date(input.expenseAt).toLocaleDateString("en-GB", {
@@ -893,9 +1014,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         ? existingExpense?.splitMethod !== savedExpense.splitMethod
           ? "split_method_changed"
           : "expense_edited"
-        : savedExpense.isReimbursement
-          ? "reimbursement_requested"
-          : "expense_added";
+        : savedExpense.isRefund
+          ? "expense_refunded"
+          : savedExpense.isReimbursement
+            ? "reimbursement_requested"
+            : "expense_added";
 
       const log: ExpenseActivityEntry = {
         id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -904,8 +1027,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         actorName,
         summary: isEdit
           ? `Updated “${savedExpense.title}” (${savedExpense.splitMethod})`
-          : `Added “${savedExpense.title}” (${savedExpense.splitMethod})`,
+          : savedExpense.isRefund
+            ? `Logged refund “${savedExpense.title}”`
+            : `Added “${savedExpense.title}” (${savedExpense.splitMethod})`,
         expenseId: savedExpense.id,
+        amountDeltaMinor: savedExpense.baseAmountMinor,
+        currency: input.baseCurrency,
         createdAt: now,
       };
 
@@ -921,6 +1048,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         recipientIds: savedExpense.isPrivate ? [actorId] : savedExpense.splitWithIds,
         relatedId: savedExpense.id,
         read: false,
+        readByIds: [],
         createdAt: now,
       };
 
@@ -1080,21 +1208,342 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         enqueueTransactionalMutation("expense_action", activeTrip.id, {
           expensePayload: { action: "delete", expenseId },
         });
-        const snapshot = removed;
-        toast(`Removed “${snapshot.title}”`, {
+        const snapshot: TripExpense = {
+          ...removed,
+          id: `exp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          idempotencyKey: `exp-undo-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+          version: 1,
+        };
+        toast(`Removed “${removed.title}”`, {
           action: {
             label: "Undo",
             onClick: () => {
-              mutateActiveTrip((trip) => ({
-                ...trip,
-                expenses: [snapshot, ...trip.expenses],
+              let restoredTrip: Trip | null = null;
+              setState((prev) => ({
+                ...prev,
+                trips: prev.trips.map((trip) => {
+                  if (trip.id !== activeTrip.id) return trip;
+                  restoredTrip = {
+                    ...trip,
+                    expenses: [snapshot, ...trip.expenses],
+                  };
+                  return restoredTrip;
+                }),
               }));
+              if (restoredTrip) {
+                broadcastTrip(restoredTrip, true);
+                enqueueTransactionalMutation("expense_action", activeTrip.id, {
+                  label: `Restore ${snapshot.title}`,
+                  expensePayload: { action: "create", expense: snapshot },
+                });
+              }
             },
           },
         });
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation, mutateActiveTrip]
+    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+  );
+
+  const duplicateExpense = React.useCallback(
+    (expenseId: string) => {
+      if (!activeTrip) return;
+      const source = activeTrip.expenses.find((e) => e.id === expenseId);
+      if (!source) return;
+      const now = new Date().toISOString();
+      const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
+      const dup: TripExpense = {
+        ...source,
+        id: `exp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        title: `${source.title} (Copy)`,
+        createdById: selfMember?.id ?? source.createdById,
+        createdAt: now,
+        updatedAt: now,
+        expenseAt: now,
+        comments: [],
+        disputes: [],
+        versionHistory: [],
+        version: 1,
+        idempotencyKey: `exp-dup-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      };
+      const log: ExpenseActivityEntry = {
+        id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        action: "expense_duplicated",
+        actorId: selfMember?.id ?? "usr-self",
+        actorName: selfMember?.name ?? "You",
+        summary: `Duplicated “${source.title}”`,
+        expenseId: dup.id,
+        createdAt: now,
+      };
+      let nextTripRef: Trip | null = null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((t) => {
+          if (t.id !== activeTrip.id) return t;
+          nextTripRef = {
+            ...t,
+            expenses: [dup, ...t.expenses],
+            activityLogs: [log, ...(t.activityLogs ?? [])],
+          };
+          return nextTripRef;
+        }),
+      }));
+      if (nextTripRef) {
+        broadcastTrip(nextTripRef, true);
+        enqueueTransactionalMutation("expense_action", activeTrip.id, {
+          label: `Duplicate ${source.title}`,
+          expensePayload: { action: "create", expense: dup },
+        });
+        toast.success(`Duplicated “${source.title}”`);
+      }
+    },
+    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+  );
+
+  const recordRefundExpense = React.useCallback(
+    (origExpense: TripExpense, refundOrigMinor: number, notes?: string) => {
+      if (!activeTrip || refundOrigMinor <= 0) return;
+      const baseCurrency = activeTrip.baseCurrency ?? "INR";
+      const origCurrency = origExpense.originalCurrency ?? baseCurrency;
+      const origTotal = Math.max(1, origExpense.originalAmountMinor ?? origExpense.baseAmountMinor ?? 1);
+      const clampedOrig = Math.min(origTotal, Math.round(refundOrigMinor));
+      const exchangeRate = origExpense.exchangeRate ?? 1;
+      const refundBaseMinor = convertMinorUnits(clampedOrig, origCurrency, baseCurrency, exchangeRate);
+
+      // Proportional payers & shares scaled to the refund amount
+      const payersOrigTotal = Math.max(
+        1,
+        (origExpense.payers ?? []).reduce((a, p) => a + p.paidMinor, 0)
+      );
+      const refundPayers: ExpensePayer[] = (origExpense.payers ?? []).map((p, idx, arr) => {
+        if (idx === arr.length - 1) {
+          const prevSum = arr
+            .slice(0, idx)
+            .reduce((s, item) => s + Math.round((refundBaseMinor * item.paidMinor) / payersOrigTotal), 0);
+          return { memberId: p.memberId, paidMinor: Math.max(0, refundBaseMinor - prevSum) };
+        }
+        return {
+          memberId: p.memberId,
+          paidMinor: Math.round((refundBaseMinor * p.paidMinor) / payersOrigTotal),
+        };
+      });
+
+      const includedShares = (origExpense.shares ?? []).filter((s) => s.included && s.shareMinor > 0);
+      const sharesOrigTotal = Math.max(
+        1,
+        includedShares.reduce((a, s) => a + s.shareMinor, 0)
+      );
+      const refundShares: ExpenseParticipantShare[] = includedShares.map((s, idx, arr) => {
+        if (idx === arr.length - 1) {
+          const prevSum = arr
+            .slice(0, idx)
+            .reduce((sum, item) => sum + Math.round((refundBaseMinor * item.shareMinor) / sharesOrigTotal), 0);
+          return {
+            memberId: s.memberId,
+            shareMinor: Math.max(0, refundBaseMinor - prevSum),
+            exactMinor: Math.max(0, clampedOrig - arr.slice(0, idx).reduce((sum, it) => sum + Math.round((clampedOrig * it.shareMinor) / sharesOrigTotal), 0)),
+            included: true,
+          };
+        }
+        return {
+          memberId: s.memberId,
+          shareMinor: Math.round((refundBaseMinor * s.shareMinor) / sharesOrigTotal),
+          exactMinor: Math.round((clampedOrig * s.shareMinor) / sharesOrigTotal),
+          included: true,
+        };
+      });
+
+      saveExpense({
+        title: `Refund: ${origExpense.title}`,
+        notes: notes?.trim() || `Refund against “${origExpense.title}”`,
+        category: origExpense.category,
+        subCategory: origExpense.subCategory,
+        expenseAt: new Date().toISOString(),
+        dayNumber: origExpense.dayNumber,
+        originalCurrency: origCurrency,
+        originalAmountMinor: clampedOrig,
+        exchangeRate,
+        rateSource: origExpense.rateSource ?? "manual",
+        baseCurrency,
+        baseAmountMinor: refundBaseMinor,
+        payers: refundPayers,
+        splitMethod: "exact",
+        shares: refundShares,
+        splitWithIds: includedShares.map((s) => s.memberId),
+        isPersonal: Boolean(origExpense.isPersonal),
+        isPrivate: Boolean(origExpense.isPrivate),
+        isReimbursement: false,
+        isRefund: true,
+        refundOfExpenseId: origExpense.id,
+      });
+    },
+    [activeTrip, saveExpense]
+  );
+
+  const editExpenseComment = React.useCallback(
+    (expenseId: string, commentId: string, text: string) => {
+      const clean = text.trim();
+      if (!activeTrip || !clean) return;
+      const now = new Date().toISOString();
+      let nextTripRef: Trip | null = null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((trip) => {
+          if (trip.id !== activeTrip.id) return trip;
+          nextTripRef = {
+            ...trip,
+            expenses: trip.expenses.map((e) =>
+              e.id === expenseId
+                ? {
+                    ...e,
+                    comments: (e.comments ?? []).map((c) =>
+                      c.id === commentId ? { ...c, text: clean, editedAt: now } : c
+                    ),
+                    updatedAt: now,
+                  }
+                : e
+            ),
+          };
+          return nextTripRef;
+        }),
+      }));
+      if (nextTripRef) {
+        broadcastTrip(nextTripRef, true);
+        enqueueTransactionalMutation("expense_action", activeTrip.id, {
+          expensePayload: { action: "edit_comment", expenseId, commentId, commentText: clean },
+        });
+        toast.success("Comment updated");
+      }
+    },
+    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+  );
+
+  const deleteExpenseComment = React.useCallback(
+    (expenseId: string, commentId: string) => {
+      if (!activeTrip) return;
+      const now = new Date().toISOString();
+      let nextTripRef: Trip | null = null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((trip) => {
+          if (trip.id !== activeTrip.id) return trip;
+          nextTripRef = {
+            ...trip,
+            expenses: trip.expenses.map((e) =>
+              e.id === expenseId
+                ? {
+                    ...e,
+                    comments: (e.comments ?? []).filter((c) => c.id !== commentId),
+                    updatedAt: now,
+                  }
+                : e
+            ),
+          };
+          return nextTripRef;
+        }),
+      }));
+      if (nextTripRef) {
+        broadcastTrip(nextTripRef, true);
+        enqueueTransactionalMutation("expense_action", activeTrip.id, {
+          expensePayload: { action: "delete_comment", expenseId, commentId },
+        });
+        toast.success("Comment deleted");
+      }
+    },
+    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+  );
+
+  const openExpenseDispute = React.useCallback(
+    (expenseId: string, reason: string) => {
+      const clean = reason.trim();
+      if (!activeTrip || !clean) return;
+      const now = new Date().toISOString();
+      const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
+      const dispute: ExpenseDispute = {
+        id: `dsp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        raisedById: selfMember?.id ?? "usr-self",
+        raisedByName: selfMember?.name ?? state.userName ?? "You",
+        reason: clean,
+        status: "open",
+        createdAt: now,
+      };
+      let nextTripRef: Trip | null = null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((trip) => {
+          if (trip.id !== activeTrip.id) return trip;
+          nextTripRef = {
+            ...trip,
+            expenses: trip.expenses.map((e) =>
+              e.id === expenseId
+                ? { ...e, disputes: [...(e.disputes ?? []), dispute], updatedAt: now }
+                : e
+            ),
+          };
+          return nextTripRef;
+        }),
+      }));
+      if (nextTripRef) {
+        broadcastTrip(nextTripRef, true);
+        enqueueTransactionalMutation("expense_action", activeTrip.id, {
+          expensePayload: { action: "open_dispute", expenseId, disputeReason: clean },
+        });
+        toast.warning("Split flagged for review");
+      }
+    },
+    [activeTrip, broadcastTrip, enqueueTransactionalMutation, state.userName]
+  );
+
+  const resolveExpenseDispute = React.useCallback(
+    (expenseId: string, disputeId: string, resolutionNote?: string) => {
+      if (!activeTrip) return;
+      const now = new Date().toISOString();
+      const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
+      let nextTripRef: Trip | null = null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((trip) => {
+          if (trip.id !== activeTrip.id) return trip;
+          nextTripRef = {
+            ...trip,
+            expenses: trip.expenses.map((e) =>
+              e.id === expenseId
+                ? {
+                    ...e,
+                    disputes: (e.disputes ?? []).map((d) =>
+                      d.id === disputeId
+                        ? {
+                            ...d,
+                            status: "resolved" as const,
+                            resolvedById: selfMember?.id ?? "usr-self",
+                            resolvedByName: selfMember?.name ?? state.userName ?? "You",
+                            resolvedAt: now,
+                            resolutionNote: resolutionNote?.trim() || undefined,
+                          }
+                        : d
+                    ),
+                    updatedAt: now,
+                  }
+                : e
+            ),
+          };
+          return nextTripRef;
+        }),
+      }));
+      if (nextTripRef) {
+        broadcastTrip(nextTripRef, true);
+        enqueueTransactionalMutation("expense_action", activeTrip.id, {
+          expensePayload: {
+            action: "resolve_dispute",
+            expenseId,
+            disputeId,
+            resolutionNote,
+          },
+        });
+        toast.success("Dispute marked resolved");
+      }
+    },
+    [activeTrip, broadcastTrip, enqueueTransactionalMutation, state.userName]
   );
 
   const addExpenseComment = React.useCallback(
@@ -1149,7 +1598,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const days = Array.from({ length: dayCount }, (_, i) => {
         const d = new Date(start);
         d.setDate(start.getDate() + i);
-        const iso = d.toISOString().slice(0, 10);
+        const iso = formatLocalDateISO(d);
         return {
           dayNumber: i + 1,
           dateISO: iso,
@@ -1255,9 +1704,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       setActiveTab("home");
       toast.success(`Trip created · Invite code ${joinCode}`);
 
-      const nextQueue = enqueueSyncOperation("create_trip", newTrip.id, newTrip);
-      setPendingSyncCount(nextQueue.length);
-      void drainSyncQueue(false);
+      if (isCloudAccount) {
+        const nextQueue = enqueueSyncOperation("create_trip", newTrip.id, newTrip);
+        setPendingSyncCount(nextQueue.length);
+        void drainSyncQueue(false);
+      }
 
       // Runtime geocoding refine if exact coordinates weren't supplied
       if (!input.destCoords && syncDest?.precision !== "exact") {
@@ -1297,7 +1748,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       return newTrip;
     },
-    [broadcastTrip, drainSyncQueue, requesterIdentity, state.currency, state.trips, state.userName]
+    [broadcastTrip, drainSyncQueue, isCloudAccount, requesterIdentity, state.currency, state.trips, state.userName]
   );
 
   const deleteTrip = React.useCallback(
@@ -1308,9 +1759,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.error("Only the trip owner can delete this trip");
         return;
       }
-      const nextQueue = enqueueSyncOperation("delete_trip", tripId);
-      setPendingSyncCount(nextQueue.length);
-      void drainSyncQueue(false);
+      if (isCloudAccount) {
+        const nextQueue = enqueueSyncOperation("delete_trip", tripId);
+        setPendingSyncCount(nextQueue.length);
+        void drainSyncQueue(false);
+      }
       setState((prev) => {
         const remaining = prev.trips.filter((t) => t.id !== tripId);
         const nextActive =
@@ -1326,9 +1779,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           label: "Undo",
           onClick: () => {
             broadcastTrip(target, true);
-            const undoQ = enqueueSyncOperation("create_trip", target.id, target);
-            setPendingSyncCount(undoQ.length);
-            void drainSyncQueue(false);
+            if (isCloudAccount) {
+              const undoQ = enqueueSyncOperation("create_trip", target.id, target);
+              setPendingSyncCount(undoQ.length);
+              void drainSyncQueue(false);
+            }
             setState((prev) => ({
               ...prev,
               trips: [target, ...prev.trips],
@@ -1338,7 +1793,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         },
       });
     },
-    [broadcastTrip, drainSyncQueue, isOwner, state.trips]
+    [broadcastTrip, drainSyncQueue, isCloudAccount, isOwner, state.trips]
   );
 
   const joinTripByCode = React.useCallback(
@@ -1349,7 +1804,14 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const cleanMember = memberName.trim() || state.userName || "Traveler";
       const effectiveUsername =
         requesterIdentity ?? (cleanMember.toLowerCase().replace(/\s+/g, "-") || "traveler");
-      const cloudRes = await cloudJoinByCode(code, cleanMember, effectiveUsername);
+      const cloudRes = await cloudJoinByCode(code, cleanMember);
+
+      if (cloudRes.status === "unauthorized") {
+        setPendingJoinCode(code);
+        setLoginModalOpen(true);
+        toast.info("Sign in to join a cloud trip with this code");
+        return false;
+      }
 
       if (cloudRes.status === "not_found") {
         // Double check local state / URL payload in case trip was created while offline
@@ -1708,6 +2170,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const fromName = activeTrip.members.find((m) => m.id === input.fromMemberId)?.name ?? "Member";
       const toName = activeTrip.members.find((m) => m.id === input.toMemberId)?.name ?? "Member";
 
+      const canAutoConfirm =
+        input.confirmImmediately &&
+        (input.toMemberId === actorId || authSession?.mode === "local" || isStandalonePWA);
+
       const settlement: SettlementRecord = {
         id: `stl-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         fromMemberId: input.fromMemberId,
@@ -1722,9 +2188,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         proofDataUrl: input.proofDataUrl,
         upiId: input.upiId,
         notes: input.notes,
-        status: input.confirmImmediately ? "confirmed" : "pending_confirmation",
-        confirmedById: input.confirmImmediately ? actorId : undefined,
-        confirmedAt: input.confirmImmediately ? now : undefined,
+        status: canAutoConfirm ? "confirmed" : "pending_confirmation",
+        confirmedById: canAutoConfirm ? actorId : undefined,
+        confirmedAt: canAutoConfirm ? now : undefined,
+        isAdvancePayment: input.isAdvancePayment,
         reimbursementExpenseId: input.reimbursementExpenseId,
         idempotencyKey: input.idempotencyKey,
         createdById: actorId,
@@ -1732,24 +2199,25 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       const log: ExpenseActivityEntry = {
         id: `act-${Date.now()}`,
-        action: input.confirmImmediately ? "settlement_confirmed" : "settlement_recorded",
+        action: canAutoConfirm ? "settlement_confirmed" : "settlement_recorded",
         actorId,
         actorName,
-        summary: `${fromName} ${input.confirmImmediately ? "settled" : "logged pending repayment to"} ${toName}`,
+        summary: `${fromName} ${canAutoConfirm ? "settled" : "logged pending repayment to"} ${toName}`,
         settlementId: settlement.id,
         createdAt: now,
       };
 
       const notif: TripNotification = {
         id: `notif-${Date.now()}`,
-        kind: input.confirmImmediately ? "settlement_recorded" : "settlement_confirmation_needed",
-        title: input.confirmImmediately
+        kind: canAutoConfirm ? "settlement_recorded" : "settlement_confirmation_needed",
+        title: canAutoConfirm
           ? `Payment settled: ${fromName} → ${toName}`
           : `Confirm repayment from ${fromName}`,
         body: `${fromName} submitted ${input.method.toUpperCase()} repayment to ${toName}.`,
         recipientIds: [input.toMemberId],
         relatedId: settlement.id,
         read: false,
+        readByIds: [],
         createdAt: now,
       };
 
@@ -1778,16 +2246,17 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
         enqueueTransactionalMutation("settlement_action", activeTrip.id, {
+          label: `Settlement ${fromName} -> ${toName}`,
           settlementPayload: { action: "record", settlement },
         });
         toast.success(
-          input.confirmImmediately
+          canAutoConfirm
             ? `Settlement confirmed (${fromName} → ${toName})`
-            : `Repayment logged — awaiting confirmation`
+            : `Repayment logged — awaiting recipient confirmation`
         );
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation, state.userName]
+    [activeTrip, authSession?.mode, broadcastTrip, enqueueTransactionalMutation, isStandalonePWA, state.userName]
   );
 
   const confirmSettlement = React.useCallback(
@@ -1797,6 +2266,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
       const actorId = selfMember?.id ?? "usr-self";
       const actorName = selfMember?.name ?? state.userName ?? "You";
+      const existingTarget = (activeTrip.settlements ?? []).find((s) => s.id === settlementId);
+      if (existingTarget && existingTarget.toMemberId !== actorId && authSession?.mode === "account") {
+        toast.error("Only the payment recipient can confirm this repayment");
+        return;
+      }
 
       let nextTripRef: Trip | null = null;
       setState((prev) => ({
@@ -1837,7 +2311,152 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.success("Settlement confirmed & balances updated");
       }
     },
+    [activeTrip, authSession?.mode, broadcastTrip, enqueueTransactionalMutation, state.userName]
+  );
+
+  const rejectSettlement = React.useCallback(
+    (settlementId: string, reason?: string) => {
+      if (!activeTrip) return;
+      const now = new Date().toISOString();
+      const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
+      const actorId = selfMember?.id ?? "usr-self";
+      const actorName = selfMember?.name ?? state.userName ?? "You";
+      let nextTripRef: Trip | null = null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((trip) => {
+          if (trip.id !== activeTrip.id) return trip;
+          nextTripRef = {
+            ...trip,
+            settlements: (trip.settlements ?? []).map((s) =>
+              s.id === settlementId
+                ? {
+                    ...s,
+                    status: "rejected",
+                    rejectedById: actorId,
+                    rejectedAt: now,
+                    rejectionReason: reason?.trim() || "Payment not received",
+                  }
+                : s
+            ),
+            activityLogs: [
+              {
+                id: `act-${Date.now()}`,
+                action: "settlement_rejected",
+                actorId,
+                actorName,
+                summary: `Rejected pending repayment`,
+                settlementId,
+                createdAt: now,
+              },
+              ...(trip.activityLogs ?? []),
+            ],
+          };
+          return nextTripRef;
+        }),
+      }));
+      if (nextTripRef) {
+        broadcastTrip(nextTripRef, true);
+        enqueueTransactionalMutation("settlement_action", activeTrip.id, {
+          settlementPayload: { action: "reject", settlementId, reason },
+        });
+        toast("Settlement rejected");
+      }
+    },
     [activeTrip, broadcastTrip, enqueueTransactionalMutation, state.userName]
+  );
+
+  const cancelSettlement = React.useCallback(
+    (settlementId: string) => {
+      if (!activeTrip) return;
+      const now = new Date().toISOString();
+      const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
+      let nextTripRef: Trip | null = null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((trip) => {
+          if (trip.id !== activeTrip.id) return trip;
+          nextTripRef = {
+            ...trip,
+            settlements: (trip.settlements ?? []).map((s) =>
+              s.id === settlementId ? { ...s, status: "cancelled", cancelledAt: now } : s
+            ),
+            activityLogs: [
+              {
+                id: `act-${Date.now()}`,
+                action: "settlement_cancelled",
+                actorId: selfMember?.id ?? "usr-self",
+                actorName: selfMember?.name ?? "You",
+                summary: "Cancelled pending settlement",
+                settlementId,
+                createdAt: now,
+              },
+              ...(trip.activityLogs ?? []),
+            ],
+          };
+          return nextTripRef;
+        }),
+      }));
+      if (nextTripRef) {
+        broadcastTrip(nextTripRef, true);
+        enqueueTransactionalMutation("settlement_action", activeTrip.id, {
+          settlementPayload: { action: "cancel", settlementId },
+        });
+        toast("Settlement cancelled");
+      }
+    },
+    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+  );
+
+  const reverseSettlement = React.useCallback(
+    (settlementId: string, reason?: string) => {
+      if (!activeTrip) return;
+      const now = new Date().toISOString();
+      const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
+      const actorId = selfMember?.id ?? "usr-self";
+      let nextTripRef: Trip | null = null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((trip) => {
+          if (trip.id !== activeTrip.id) return trip;
+          nextTripRef = {
+            ...trip,
+            settlements: (trip.settlements ?? []).map((s) =>
+              s.id === settlementId
+                ? {
+                    ...s,
+                    status: "reversed",
+                    reversedById: actorId,
+                    reversedAt: now,
+                    reversalReason: reason?.trim() || "Reversed by member/owner",
+                  }
+                : s
+            ),
+            activityLogs: [
+              {
+                id: `act-${Date.now()}`,
+                action: "settlement_reversed",
+                actorId,
+                actorName: selfMember?.name ?? "You",
+                summary: "Reversed confirmed settlement",
+                settlementId,
+                createdAt: now,
+              },
+              ...(trip.activityLogs ?? []),
+            ],
+          };
+          return nextTripRef;
+        }),
+      }));
+      if (nextTripRef) {
+        broadcastTrip(nextTripRef, true);
+        enqueueTransactionalMutation("settlement_action", activeTrip.id, {
+          settlementPayload: { action: "reverse", settlementId, reason },
+        });
+        toast("Settlement reversed & balances recalculated");
+      }
+    },
+    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
   );
 
   const sendPaymentReminder = React.useCallback(
@@ -1852,24 +2471,40 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }
       const fromName = activeTrip.members.find((m) => m.id === fromMemberId)?.name ?? "Member";
       const toName = activeTrip.members.find((m) => m.id === toMemberId)?.name ?? "Member";
+      const baseCurrency = activeTrip.baseCurrency ?? "INR";
       const notif: TripNotification = {
         id: `notif-rem-${nowMs}`,
         kind: "payment_reminder",
         title: `Friendly payment reminder`,
-        body: `Reminder sent to ${fromName} for ${(amountMinor / 100).toFixed(2)} ${activeTrip.baseCurrency ?? "INR"} owed to ${toName}.`,
+        body: `Reminder sent to ${fromName} for ${formatMinorMoney(amountMinor, baseCurrency)} owed to ${toName}.`,
         recipientIds: [fromMemberId],
         reminderKey: key,
         read: false,
+        readByIds: [],
         createdAt: new Date(nowMs).toISOString(),
       };
-      mutateActiveTrip((trip) => ({
-        ...trip,
-        reminderLastSent: { ...(trip.reminderLastSent ?? {}), [key]: new Date(nowMs).toISOString() },
-        notifications: [notif, ...(trip.notifications ?? [])],
+      let nextTripRef: Trip | null = null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((trip) => {
+          if (trip.id !== activeTrip.id) return trip;
+          nextTripRef = {
+            ...trip,
+            reminderLastSent: { ...(trip.reminderLastSent ?? {}), [key]: new Date(nowMs).toISOString() },
+            notifications: [notif, ...(trip.notifications ?? [])],
+          };
+          return nextTripRef;
+        }),
       }));
-      toast.success(`Reminder logged for ${fromName}`);
+      if (nextTripRef) {
+        broadcastTrip(nextTripRef, true);
+        enqueueTransactionalMutation("notification_action", activeTrip.id, {
+          notificationPayload: { action: "send_reminder", fromMemberId, toMemberId, amountMinor },
+        });
+        toast.success(`Reminder logged for ${fromName}`);
+      }
     },
-    [activeTrip, mutateActiveTrip]
+    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
   );
 
   const createCustomCategory = React.useCallback(
@@ -2001,11 +2636,133 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const markNotificationsRead = React.useCallback(() => {
     if (!activeTrip) return;
-    mutateActiveTrip((trip) => ({
-      ...trip,
-      notifications: (trip.notifications ?? []).map((n) => ({ ...n, read: true })),
+    const selfId =
+      activeTrip.members.find((m) => m.isSelf)?.id ??
+      activeTrip.members[0]?.id ??
+      "usr-self";
+    let nextTripRef: Trip | null = null;
+    setState((prev) => ({
+      ...prev,
+      trips: prev.trips.map((trip) => {
+        if (trip.id !== activeTrip.id) return trip;
+        nextTripRef = {
+          ...trip,
+          notifications: (trip.notifications ?? []).map((n) => ({
+            ...n,
+            readByIds: Array.from(new Set([...(n.readByIds ?? []), selfId])),
+          })),
+        };
+        return nextTripRef;
+      }),
     }));
-  }, [activeTrip, mutateActiveTrip]);
+    if (nextTripRef) {
+      broadcastTrip(nextTripRef, true);
+      enqueueTransactionalMutation("notification_action", activeTrip.id, {
+        notificationPayload: { action: "mark_read" },
+      });
+    }
+  }, [activeTrip, broadcastTrip, enqueueTransactionalMutation]);
+
+  const setSimplifyDebtsPref = React.useCallback(
+    (enabled: boolean) => {
+      if (!activeTrip) return;
+      if (!isOwner(activeTrip) && authSession?.mode === "account") {
+        toast.info("Viewing debts locally — trip owner persists default group setting");
+        setState((prev) => ({
+          ...prev,
+          trips: prev.trips.map((t) =>
+            t.id === activeTrip.id ? { ...t, simplifyDebts: enabled } : t
+          ),
+        }));
+        return;
+      }
+      mutateActiveTrip((trip) => ({ ...trip, simplifyDebts: enabled }));
+    },
+    [activeTrip, authSession?.mode, isOwner, mutateActiveTrip]
+  );
+
+  const setCategoryBudget = React.useCallback(
+    (categoryId: string, budgetInr: number) => {
+      if (!activeTrip) return;
+      if (!isOwner(activeTrip)) {
+        toast.error("Only the trip owner can configure category budgets");
+        return;
+      }
+      mutateActiveTrip((trip) => {
+        const nextMap = { ...(trip.categoryBudgetsINR ?? {}) };
+        if (budgetInr > 0) nextMap[categoryId] = Math.round(budgetInr);
+        else delete nextMap[categoryId];
+        return { ...trip, categoryBudgetsINR: nextMap };
+      });
+      toast.success("Category budget saved");
+    },
+    [activeTrip, isOwner, mutateActiveTrip]
+  );
+
+  const saveSplitPreset = React.useCallback(
+    (preset: SavedSplitPreset) => {
+      if (!activeTrip) return;
+      mutateActiveTrip((trip) => ({
+        ...trip,
+        savedSplitPresets: [
+          preset,
+          ...(trip.savedSplitPresets ?? []).filter((p) => p.id !== preset.id),
+        ].slice(0, 12),
+      }));
+      toast.success(`Saved split preset “${preset.name}”`);
+    },
+    [activeTrip, mutateActiveTrip]
+  );
+
+  const hydrateExpenseReceipt = React.useCallback(
+    async (expenseId: string): Promise<string | null> => {
+      if (!activeTrip) return null;
+      const existing = activeTrip.expenses.find((e) => e.id === expenseId)?.receipt;
+      if (existing?.dataUrl) return existing.dataUrl;
+      const fetched = await cloudFetchExpenseReceipt(activeTrip.id, expenseId);
+      if (!fetched?.dataUrl) return null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((t) =>
+          t.id === activeTrip.id
+            ? {
+                ...t,
+                expenses: t.expenses.map((e) =>
+                  e.id === expenseId ? { ...e, receipt: fetched } : e
+                ),
+              }
+            : t
+        ),
+      }));
+      return fetched.dataUrl;
+    },
+    [activeTrip]
+  );
+
+  const hydrateSettlementProof = React.useCallback(
+    async (settlementId: string): Promise<string | null> => {
+      if (!activeTrip) return null;
+      const existing = (activeTrip.settlements ?? []).find((s) => s.id === settlementId);
+      if (existing?.proofDataUrl) return existing.proofDataUrl;
+      const proof = await cloudFetchSettlementProof(activeTrip.id, settlementId);
+      if (!proof) return null;
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((t) =>
+          t.id === activeTrip.id
+            ? {
+                ...t,
+                settlements: (t.settlements ?? []).map((s) =>
+                  s.id === settlementId ? { ...s, proofDataUrl: proof } : s
+                ),
+              }
+            : t
+        ),
+      }));
+      return proof;
+    },
+    [activeTrip]
+  );
 
   const markSettlementPaid = React.useCallback(
     (transferKey: string, settled = true) => {
@@ -2075,7 +2832,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         username: res.user.username,
         displayName: res.user.displayName,
         mode: "account",
+        token: res.user.token,
       };
+      setSessionNeedsReauth(false);
       try {
         window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextSession));
       } catch {
@@ -2097,6 +2856,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       );
       void pullCloudWorkspace({
         explicitUsername: res.user.username,
+        explicitToken: res.user.token,
         explicitDisplayName: res.user.displayName,
         silent: true,
         announceNewMembers: false,
@@ -2125,11 +2885,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   }, [state.userName]);
 
   const logoutToLanding = React.useCallback(() => {
+    void cloudLogout();
     try {
       window.localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch {
       // Ignore storage error
     }
+    setSessionNeedsReauth(false);
     tripsRef.current = [];
     setState((prev) => ({
       trips: [],
@@ -2189,13 +2951,31 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     isOnline,
     pendingSyncCount,
     isSyncingQueue,
+    failedSyncOps,
+    retrySyncOp,
+    discardSyncOp,
+    sessionNeedsReauth,
     addExpense,
     saveExpense,
+    duplicateExpense,
+    recordRefundExpense,
     deleteExpense,
     addExpenseComment,
+    editExpenseComment,
+    deleteExpenseComment,
+    openExpenseDispute,
+    resolveExpenseDispute,
     recordSettlement,
     confirmSettlement,
+    rejectSettlement,
+    cancelSettlement,
+    reverseSettlement,
     sendPaymentReminder,
+    setSimplifyDebtsPref,
+    setCategoryBudget,
+    saveSplitPreset,
+    hydrateExpenseReceipt,
+    hydrateSettlementProof,
     createCustomCategory,
     markMemberLeft,
     reactivateMember,

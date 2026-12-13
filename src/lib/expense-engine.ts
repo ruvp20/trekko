@@ -964,6 +964,7 @@ export interface FinancialLedgerResult {
   totalPersonalSpentBaseMinor: number;
   totalCombinedSpentBaseMinor: number;
   totalSettledBaseMinor: number;
+  totalPendingSettlementsBaseMinor: number;
   tripBudgetBaseMinor: number;
   remainingBudgetBaseMinor: number;
   averagePerPersonBaseMinor: number;
@@ -1051,6 +1052,7 @@ export function computeRawPairwiseDebts(
     if (exp.isPersonal) continue;
     const paidMap = getExpensePaidMapMinor(exp, baseCurrency);
     const shareMap = getExpenseShareMapMinor(exp, baseCurrency);
+    const sign = exp.isRefund ? -1 : 1;
 
     const participantSet = new Set([
       ...Object.keys(paidMap),
@@ -1060,7 +1062,7 @@ export function computeRawPairwiseDebts(
     const expUnderpayers: { id: string; amt: number }[] = [];
 
     for (const id of participantSet) {
-      const net = (paidMap[id] ?? 0) - (shareMap[id] ?? 0);
+      const net = sign * ((paidMap[id] ?? 0) - (shareMap[id] ?? 0));
       if (net > 0) expOverpayers.push({ id, weight: net });
       else if (net < 0) expUnderpayers.push({ id, amt: -net });
     }
@@ -1139,38 +1141,42 @@ export function computeFinancialLedger(
 
   for (const exp of normalizedExpenses) {
     const expBaseMinor = exp.baseAmountMinor ?? 0;
+    const sign = exp.isRefund ? -1 : 1;
     if (exp.isPersonal) {
-      totalPersonalSpentBaseMinor += expBaseMinor;
+      totalPersonalSpentBaseMinor += sign * expBaseMinor;
       const ownerId =
         exp.payers?.[0]?.memberId ?? exp.shares?.[0]?.memberId ?? exp.paidById;
       personalByMemberBaseMinor[ownerId] =
-        (personalByMemberBaseMinor[ownerId] ?? 0) + expBaseMinor;
+        (personalByMemberBaseMinor[ownerId] ?? 0) + sign * expBaseMinor;
       paidByMemberBaseMinor[ownerId] =
-        (paidByMemberBaseMinor[ownerId] ?? 0) + expBaseMinor;
+        (paidByMemberBaseMinor[ownerId] ?? 0) + sign * expBaseMinor;
       shareByMemberBaseMinor[ownerId] =
-        (shareByMemberBaseMinor[ownerId] ?? 0) + expBaseMinor;
+        (shareByMemberBaseMinor[ownerId] ?? 0) + sign * expBaseMinor;
       continue;
     }
 
-    totalSharedSpentBaseMinor += expBaseMinor;
+    totalSharedSpentBaseMinor += sign * expBaseMinor;
     for (const p of exp.payers ?? []) {
       paidByMemberBaseMinor[p.memberId] =
-        (paidByMemberBaseMinor[p.memberId] ?? 0) + p.paidMinor;
+        (paidByMemberBaseMinor[p.memberId] ?? 0) + sign * p.paidMinor;
       sharedPaidByMemberBaseMinor[p.memberId] =
-        (sharedPaidByMemberBaseMinor[p.memberId] ?? 0) + p.paidMinor;
+        (sharedPaidByMemberBaseMinor[p.memberId] ?? 0) + sign * p.paidMinor;
     }
     for (const s of exp.shares ?? []) {
       if (!s.included) continue;
       shareByMemberBaseMinor[s.memberId] =
-        (shareByMemberBaseMinor[s.memberId] ?? 0) + s.shareMinor;
+        (shareByMemberBaseMinor[s.memberId] ?? 0) + sign * s.shareMinor;
       sharedShareByMemberBaseMinor[s.memberId] =
-        (sharedShareByMemberBaseMinor[s.memberId] ?? 0) + s.shareMinor;
+        (sharedShareByMemberBaseMinor[s.memberId] ?? 0) + sign * s.shareMinor;
     }
   }
 
   const confirmedSettlements = (trip.settlements ?? []).filter(
     (s) => s.status === "confirmed"
   );
+  const totalPendingSettlementsBaseMinor = (trip.settlements ?? [])
+    .filter((s) => s.status === "pending_confirmation")
+    .reduce((acc, s) => acc + Math.max(0, Math.round(s.baseAmountMinor || 0)), 0);
   let totalSettledBaseMinor = 0;
   const settlementByReimbursementId: Record<string, number> = {};
 
@@ -1282,6 +1288,7 @@ export function computeFinancialLedger(
     totalPersonalSpentBaseMinor,
     totalCombinedSpentBaseMinor: totalSharedSpentBaseMinor + totalPersonalSpentBaseMinor,
     totalSettledBaseMinor,
+    totalPendingSettlementsBaseMinor,
     tripBudgetBaseMinor,
     remainingBudgetBaseMinor: tripBudgetBaseMinor - totalSharedSpentBaseMinor,
     averagePerPersonBaseMinor: Math.round(totalSharedSpentBaseMinor / activeMembersCount),
@@ -1317,8 +1324,10 @@ export function getSelfExpenseDeltaMinor(
   paidMinor: number;
   shareMinor: number;
   netMinor: number;
+  involved: boolean;
 } {
   const norm = normalizeExpenseRecord(expense, baseCurrency);
+  const sign = norm.isRefund ? -1 : 1;
   const paidMinor = (norm.payers ?? [])
     .filter((p) => p.memberId === selfMemberId)
     .reduce((acc, p) => acc + p.paidMinor, 0);
@@ -1328,7 +1337,99 @@ export function getSelfExpenseDeltaMinor(
   return {
     paidMinor,
     shareMinor,
-    netMinor: paidMinor - shareMinor,
+    netMinor: sign * (paidMinor - shareMinor),
+    involved: paidMinor > 0 || shareMinor > 0 || (norm.shares ?? []).some((s) => s.included && s.memberId === selfMemberId),
+  };
+}
+
+export interface BilateralExpenseItem {
+  expense: TripExpense;
+  deltaFromAToBMinor: number;
+}
+
+export interface BilateralBreakdown {
+  /** Positive means `otherId` owes `selfId`; negative means `selfId` owes `otherId`. */
+  expenseNetMinor: number;
+  confirmedSettlementNetMinor: number;
+  pendingSettlementMinor: number;
+  netBalanceMinor: number;
+  sharedExpenses: BilateralExpenseItem[];
+  settlements: SettlementRecord[];
+}
+
+/**
+ * Computes the exact bilateral financial relationship between two trip members
+ * from shared expenses and explicit settlement history (independent of debt simplification).
+ */
+export function computeBilateralBreakdown(
+  trip: Trip,
+  selfId: string,
+  otherId: string
+): BilateralBreakdown {
+  const baseCurrency = trip.baseCurrency ?? "INR";
+  const sharedExpenses: BilateralExpenseItem[] = [];
+  let expenseNetMinor = 0;
+
+  for (const rawExp of trip.expenses ?? []) {
+    const exp = normalizeExpenseRecord(rawExp, baseCurrency);
+    if (exp.isPersonal) continue;
+    const sign = exp.isRefund ? -1 : 1;
+    const paidMap = getExpensePaidMapMinor(exp, baseCurrency);
+    const shareMap = getExpenseShareMapMinor(exp, baseCurrency);
+
+    const participantSet = new Set([...Object.keys(paidMap), ...Object.keys(shareMap)]);
+    const overpayers: { id: string; weight: number }[] = [];
+    const underpayers: { id: string; amt: number }[] = [];
+    for (const id of participantSet) {
+      const net = sign * ((paidMap[id] ?? 0) - (shareMap[id] ?? 0));
+      if (net > 0) overpayers.push({ id, weight: net });
+      else if (net < 0) underpayers.push({ id, amt: -net });
+    }
+
+    let deltaAToB = 0;
+    for (const under of underpayers) {
+      const split = allocateProportionalMinor(under.amt, overpayers);
+      if (under.id === otherId && (split[selfId] ?? 0) > 0) {
+        deltaAToB += split[selfId] ?? 0;
+      }
+      if (under.id === selfId && (split[otherId] ?? 0) > 0) {
+        deltaAToB -= split[otherId] ?? 0;
+      }
+    }
+
+    const involvesBoth =
+      deltaAToB !== 0 ||
+      ((paidMap[selfId] ?? 0) > 0 && (shareMap[otherId] ?? 0) > 0) ||
+      ((paidMap[otherId] ?? 0) > 0 && (shareMap[selfId] ?? 0) > 0);
+    if (involvesBoth) {
+      sharedExpenses.push({ expense: exp, deltaFromAToBMinor: deltaAToB });
+      expenseNetMinor += deltaAToB;
+    }
+  }
+
+  const relatedSettlements = (trip.settlements ?? []).filter(
+    (s) =>
+      (s.fromMemberId === selfId && s.toMemberId === otherId) ||
+      (s.fromMemberId === otherId && s.toMemberId === selfId)
+  );
+  let confirmedSettlementNetMinor = 0;
+  let pendingSettlementMinor = 0;
+  for (const st of relatedSettlements) {
+    if (st.status === "confirmed") {
+      confirmedSettlementNetMinor +=
+        st.fromMemberId === selfId ? st.baseAmountMinor : -st.baseAmountMinor;
+    } else if (st.status === "pending_confirmation") {
+      pendingSettlementMinor += st.baseAmountMinor;
+    }
+  }
+
+  return {
+    expenseNetMinor,
+    confirmedSettlementNetMinor,
+    pendingSettlementMinor,
+    netBalanceMinor: expenseNetMinor + confirmedSettlementNetMinor,
+    sharedExpenses,
+    settlements: relatedSettlements,
   };
 }
 
@@ -1397,7 +1498,7 @@ export function filterTripForRequester(
         (m) =>
           m.id.toLowerCase() === reqLower ||
           (m.username && m.username.toLowerCase() === reqLower) ||
-          m.name.toLowerCase() === reqLower
+          (!m.username && m.name.toLowerCase() === reqLower)
       )
       .map((m) => m.id)
   );
@@ -1431,6 +1532,7 @@ export function mergeTripCategories(
 
 /**
  * Resolves a user's RBAC role within a trip (`owner` vs `member` vs `null` non-member).
+ * Matches strictly by `username` or member `id` (never display-name alone on cloud accounts).
  */
 export function resolveTripRole(
   trip: Trip,
@@ -1449,10 +1551,9 @@ export function resolveTripRole(
       m.status !== "left" &&
       (m.username?.toLowerCase() === q ||
         m.id.toLowerCase() === q ||
-        m.name.toLowerCase() === q)
+        (!m.username && m.name.toLowerCase() === q))
   );
   if (!matched) {
-    // Allow legacy trips created before username binding only if owner matches first self member
     if (!trip.ownerUsername && q !== "local") {
       const legacySelf = trip.members.find((m) => m.isSelf && !m.username);
       if (legacySelf && legacySelf.name.toLowerCase() === q) return "owner";

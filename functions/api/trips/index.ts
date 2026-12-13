@@ -5,12 +5,13 @@ import {
 import {
   ensureSchema,
   errorResponse,
-  extractRequesterIdentity,
+  extractAuthenticatedRequester,
   findAvailableJoinCode,
   jsonResponse,
   normalizeJoinCode,
   parseStoredTrip,
   persistTripTransaction,
+  stripHeavyMediaForPoll,
   validateTripExpensesOnServer,
   type PagesContext,
   type StoredTrip,
@@ -22,21 +23,16 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
   }
   try {
     await ensureSchema(context.env.DB);
-    const requester = extractRequesterIdentity(context.request);
+    const requester = await extractAuthenticatedRequester(
+      context.request,
+      context.env.DB,
+      context.env
+    );
     if (!requester) {
       return errorResponse("Authentication required to load workspace trips.", 401);
     }
 
     const qLower = requester.toLowerCase();
-    const url = new URL(context.request.url);
-    const rawIds = url.searchParams.get("ids") ?? "";
-    const filterIds = rawIds
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 50);
-
-    // Fetch all candidate trips owned by or containing this user cleanly in SQL + relational members table
     const res = await context.env.DB.prepare(
       `SELECT DISTINCT t.data, t.updated_at
        FROM trips t
@@ -44,26 +40,17 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
        WHERE LOWER(COALESCE(t.owner_username, '')) = ?
           OR LOWER(COALESCE(m.username, '')) = ?
           OR LOWER(COALESCE(m.member_id, '')) = ?
-          OR t.owner_username IS NULL
        ORDER BY t.updated_at DESC
        LIMIT 100`
     )
       .bind(qLower, qLower, qLower)
       .all<{ data: string; updated_at: string }>();
 
-    const filterIdSet = filterIds.length > 0 ? new Set(filterIds) : null;
-
     const trips = (res.results ?? [])
       .map((r) => parseStoredTrip(r.data))
       .filter((t): t is StoredTrip => Boolean(t))
-      .filter((t) => {
-        if (filterIdSet && !filterIdSet.has(t.id)) {
-          // If explicit ?ids= filter requested, allow either matched id OR any membership trip belonging to user!
-          // Actually ALWAYS return user's cloud workspace trips even across fresh devices!
-        }
-        return resolveTripRole(t, requester) !== null;
-      })
-      .map((t) => filterTripForRequester(t, requester));
+      .filter((t) => resolveTripRole(t, requester) !== null)
+      .map((t) => stripHeavyMediaForPoll(filterTripForRequester(t, requester)));
 
     return jsonResponse({ trips });
   } catch (err) {
@@ -77,7 +64,11 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
   }
   try {
     await ensureSchema(context.env.DB);
-    const requester = extractRequesterIdentity(context.request);
+    const requester = await extractAuthenticatedRequester(
+      context.request,
+      context.env.DB,
+      context.env
+    );
     if (!requester) {
       return errorResponse("Authentication required to create a trip.", 401);
     }
@@ -135,6 +126,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       ownerUsername,
       ownerMemberId: existingTrip?.ownerMemberId ?? selfMember?.id,
       members: normalizedMembers,
+      simplifyDebts: incoming.simplifyDebts ?? true,
     };
     await persistTripTransaction(context.env.DB, tripToSave);
 

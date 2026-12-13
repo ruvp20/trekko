@@ -17,8 +17,15 @@ import type {
   TripExpense,
 } from "@/types/trip";
 
+export function formatLocalDateISO(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export function getTodayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  return formatLocalDateISO(new Date());
 }
 
 export function initialsOf(name: string): string {
@@ -157,7 +164,7 @@ export function formatExpenseDateTime(iso?: string, fallback?: string): {
       timeShort: fallback || "",
     };
   }
-  const key = parsed.toISOString().slice(0, 10);
+  const key = formatLocalDateISO(parsed);
   const monthShort = parsed.toLocaleDateString("en-US", { month: "short" }).toUpperCase();
   const dayNum = String(parsed.getDate());
   const dateGroupLabel = parsed.toLocaleDateString("en-GB", {

@@ -6,7 +6,19 @@ export interface GeocodedPlace {
   precision: "exact" | "city" | "country";
 }
 
+export interface CitySuggestion {
+  id: string;
+  name: string;
+  displayName: string;
+  subtitle: string;
+  country: string;
+  lat: number;
+  lon: number;
+  source: "gazetteer" | "online" | "cache";
+}
+
 const GEOCODE_CACHE_KEY = "trekko-geocode-cache-v1";
+const SUGGEST_CACHE_KEY = "trekko-city-suggest-v1";
 
 interface GazetteerEntry {
   lat: number;
@@ -433,4 +445,241 @@ export async function resolvePlaceAsync(
   }
 
   return sync;
+}
+
+const POPULAR_CITIES = [
+  "goa",
+  "mumbai",
+  "new delhi",
+  "bengaluru",
+  "udaipur",
+  "manali",
+  "jaipur",
+  "tokyo",
+  "paris",
+  "dubai",
+  "london",
+  "bali",
+  "zermatt",
+  "singapore",
+];
+
+function toCityTitle(raw: string): string {
+  return raw
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function readSuggestCache(): Record<string, CitySuggestion[]> {
+  try {
+    const raw = window.localStorage.getItem(SUGGEST_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, CitySuggestion[]>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSuggestCache(key: string, items: CitySuggestion[]): void {
+  try {
+    const cache = readSuggestCache();
+    cache[key] = items.slice(0, 10);
+    const keys = Object.keys(cache);
+    if (keys.length > 80) {
+      delete cache[keys[0]];
+    }
+    window.localStorage.setItem(SUGGEST_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function cacheResolvedPlace(label: string, place: GeocodedPlace): void {
+  const clean = normalizeKey(label);
+  if (!clean) return;
+  writeCache(clean, place);
+}
+
+/**
+ * Returns instant city suggestions from cached global lookups + the built-in gazetteer.
+ */
+export function searchOfflineCities(query: string, limit = 8): CitySuggestion[] {
+  const clean = normalizeKey(query);
+
+  if (!clean) {
+    return POPULAR_CITIES.slice(0, limit)
+      .map((key): CitySuggestion | null => {
+        const entry = GAZETTEER[key];
+        if (!entry) return null;
+        const name = toCityTitle(key);
+        return {
+          id: `gz-${key}`,
+          name,
+          displayName: `${name}, ${entry.country}`,
+          subtitle: entry.country,
+          country: entry.country,
+          lat: entry.lat,
+          lon: entry.lon,
+          source: "gazetteer",
+        };
+      })
+      .filter((x): x is CitySuggestion => Boolean(x));
+  }
+
+  const results: CitySuggestion[] = [];
+  const seen = new Set<string>();
+  const addItem = (item: CitySuggestion) => {
+    const sig = `${item.name.toLowerCase()}|${item.country.toLowerCase()}`;
+    if (seen.has(sig)) return;
+    seen.add(sig);
+    results.push(item);
+  };
+
+  // Cached exact query or prefix queries first
+  const cachedMap = readSuggestCache();
+  if (cachedMap[clean]) {
+    for (const item of cachedMap[clean]) {
+      addItem({ ...item, source: "cache" });
+    }
+  }
+  for (const [key, place] of Object.entries(readCache())) {
+    if (key.includes(clean)) {
+      const name = place.displayName.split(",")[0]?.trim() || toCityTitle(key);
+      addItem({
+        id: `gc-${key}`,
+        name,
+        displayName: place.displayName,
+        subtitle: place.country || "Saved destination",
+        country: place.country,
+        lat: place.lat,
+        lon: place.lon,
+        source: "cache",
+      });
+    }
+  }
+
+  const scored: { score: number; item: CitySuggestion }[] = [];
+  for (const [key, entry] of Object.entries(GAZETTEER)) {
+    if (entry.precision === "country" && clean.length < 3) continue;
+    const countryLower = entry.country.toLowerCase();
+    let score = 0;
+    if (key === clean) score = 100;
+    else if (key.startsWith(clean)) score = entry.precision === "country" ? 65 : 85;
+    else if (key.includes(clean)) score = entry.precision === "country" ? 45 : 65;
+    else if (countryLower.startsWith(clean)) score = 40;
+    else if (countryLower.includes(clean)) score = 25;
+    if (score === 0) continue;
+
+    const name = toCityTitle(key);
+    scored.push({
+      score,
+      item: {
+        id: `gz-${key}`,
+        name,
+        displayName: entry.precision === "country" ? name : `${name}, ${entry.country}`,
+        subtitle: entry.precision === "country" ? "Country / Region" : entry.country,
+        country: entry.country,
+        lat: entry.lat,
+        lon: entry.lon,
+        source: "gazetteer",
+      },
+    });
+  }
+
+  scored
+    .sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name))
+    .forEach((s) => addItem(s.item));
+
+  return results.slice(0, limit);
+}
+
+/**
+ * Fetches worldwide city suggestions via Open-Meteo Geocoding API (all cities, towns,
+ * and regions worldwide) and merges cleanly with offline gazetteer results.
+ */
+export async function searchCitySuggestions(
+  query: string,
+  signal?: AbortSignal,
+  limit = 10
+): Promise<CitySuggestion[]> {
+  const clean = normalizeKey(query);
+  const offline = searchOfflineCities(query, limit);
+  if (clean.length < 2) return offline;
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return offline;
+  }
+
+  const cachedMap = readSuggestCache();
+  if (cachedMap[clean] && cachedMap[clean].length > 0) {
+    const merged = [...cachedMap[clean], ...offline];
+    const dedup = new Map<string, CitySuggestion>();
+    for (const item of merged) {
+      const sig = `${item.name.toLowerCase()}|${item.country.toLowerCase()}|${item.lat.toFixed(1)}`;
+      if (!dedup.has(sig)) dedup.set(sig, item);
+    }
+    return Array.from(dedup.values()).slice(0, limit);
+  }
+
+  const cityQuery = query.split(",")[0]?.trim() || query.trim();
+  const countryFilter = query.includes(",")
+    ? query.split(",").slice(1).join(",").trim().toLowerCase()
+    : "";
+
+  const remoteResults: CitySuggestion[] = [];
+  try {
+    const omUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityQuery)}&count=12&language=en&format=json`;
+    const res = await fetch(omUrl, { signal });
+    if (res.ok) {
+      const data = (await res.json()) as { results?: OpenMeteoGeoResult[] };
+      for (const hit of data.results ?? []) {
+        if (
+          !hit.name ||
+          typeof hit.latitude !== "number" ||
+          typeof hit.longitude !== "number"
+        ) {
+          continue;
+        }
+        const subParts = [hit.admin1, hit.country].filter(
+          (p): p is string => Boolean(p && p.trim() && p.trim() !== hit.name)
+        );
+        const subtitle = subParts.join(", ") || hit.country || "Location";
+        const displayName = hit.country
+          ? `${hit.name}, ${hit.country}`
+          : hit.name;
+        if (
+          countryFilter &&
+          !displayName.toLowerCase().includes(countryFilter) &&
+          !subtitle.toLowerCase().includes(countryFilter)
+        ) {
+          continue;
+        }
+        remoteResults.push({
+          id: `om-${hit.name}-${hit.latitude.toFixed(3)}-${hit.longitude.toFixed(3)}`,
+          name: hit.name,
+          displayName,
+          subtitle,
+          country: hit.country ?? "",
+          lat: hit.latitude,
+          lon: hit.longitude,
+          source: "online",
+        });
+      }
+    }
+  } catch {
+    // Fallback gracefully to offline results
+  }
+
+  if (remoteResults.length > 0) {
+    writeSuggestCache(clean, remoteResults);
+  }
+
+  const combined = new Map<string, CitySuggestion>();
+  for (const item of [...remoteResults, ...offline]) {
+    const sig = `${item.name.toLowerCase()}|${item.country.toLowerCase()}|${item.lat.toFixed(1)}`;
+    if (!combined.has(sig)) combined.set(sig, item);
+  }
+  return Array.from(combined.values()).slice(0, limit);
 }

@@ -1,8 +1,21 @@
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { resetSchemaCacheForTests, type D1Database, type D1PreparedStatement, type PagesContext } from "../functions/api/_db.ts";
-import { onRequestPost as expensesPost } from "../functions/api/expenses/index.ts";
-import { onRequestPost as settlementsPost } from "../functions/api/settlements/index.ts";
+import {
+  issueSessionToken,
+  resetSchemaCacheForTests,
+  type D1Database,
+  type D1PreparedStatement,
+  type PagesContext,
+} from "../functions/api/_db.ts";
+import {
+  onRequestGet as expensesGet,
+  onRequestPost as expensesPost,
+} from "../functions/api/expenses/index.ts";
+import { onRequestPost as notificationsPost } from "../functions/api/notifications.ts";
+import {
+  onRequestGet as settlementsGet,
+  onRequestPost as settlementsPost,
+} from "../functions/api/settlements/index.ts";
 import { onRequestPost as joinPost } from "../functions/api/trips/join.ts";
 import {
   onRequestGet as tripsListGet,
@@ -20,10 +33,14 @@ class InMemoryD1Mock implements D1Database {
     string,
     { id: string; join_code: string; owner_username?: string | null; data: string; updated_at?: string }
   >();
+  public appConfig = new Map<string, string>([
+    ["session_hmac_secret", "unit-test-hmac-secret-key"],
+  ]);
   public batchCallCount = 0;
 
   prepare(query: string): D1PreparedStatement {
     const trips = this.trips;
+    const appConfig = this.appConfig;
     let params: unknown[] = [];
 
     const stmt: D1PreparedStatement = {
@@ -32,14 +49,21 @@ class InMemoryD1Mock implements D1Database {
         return stmt;
       },
       async first<T>() {
+        if (query.includes("FROM app_config WHERE key = ?")) {
+          const val = appConfig.get(String(params[0]));
+          return (val !== undefined ? ({ value: val } as T) : null);
+        }
         if (query.includes("FROM trips WHERE id = ?")) {
           const row = trips.get(String(params[0]));
           return (row as T) ?? null;
         }
         if (query.includes("join_code = ?") || query.includes("UPPER(join_code) = ?")) {
           const code = String(params[0]).toUpperCase();
+          const excludeId = query.includes("id != ?") ? String(params[1]) : null;
           const hit = Array.from(trips.values()).find(
-            (t) => t.join_code.toUpperCase() === code
+            (t) =>
+              t.join_code.toUpperCase() === code &&
+              (excludeId === null || t.id !== excludeId)
           );
           return (hit as T) ?? null;
         }
@@ -66,13 +90,19 @@ class InMemoryD1Mock implements D1Database {
         return { results: [] as T[], success: true };
       },
       async run() {
-        if (query.startsWith("INSERT INTO trips")) {
-          const [id, join_code, , , owner_username, data, updated_at] = params as [
+        if (query.startsWith("INSERT OR IGNORE INTO app_config") || query.startsWith("INSERT INTO app_config")) {
+          const [k, v] = params as [string, string];
+          if (!appConfig.has(k) || !query.includes("IGNORE")) {
+            appConfig.set(k, v);
+          }
+        } else if (query.startsWith("INSERT INTO trips")) {
+          const [id, join_code, , , owner_username, , data, updated_at] = params as [
             string,
             string,
             string,
             string,
             string | null,
+            number,
             string,
             string,
           ];
@@ -101,6 +131,18 @@ class InMemoryD1Mock implements D1Database {
     }
     return res;
   }
+}
+
+async function authHeaders(
+  db: D1Database,
+  username: string,
+  displayName = username
+): Promise<Record<string, string>> {
+  const token = await issueSessionToken(db, username, displayName);
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+  };
 }
 
 function makeCtx<P extends Record<string, string>>(
@@ -193,9 +235,21 @@ describe("Backend Expense & Membership API Integration", () => {
   });
 
   it("adds joined member cleanly without retroactively splitting historical expenses", async () => {
+    const unauthReq = new Request("https://trekko1.pages.dev/api/trips/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-trekko-user": "maulik" },
+      body: JSON.stringify({
+        code: "739204",
+        memberName: "Maulik",
+        username: "maulik",
+      }),
+    });
+    const unauthRes = await joinPost(makeCtx(db, unauthReq));
+    assert.equal(unauthRes.status, 401);
+
     const req = new Request("https://trekko1.pages.dev/api/trips/join", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: await authHeaders(db, "maulik", "Maulik"),
       body: JSON.stringify({
         code: "739204",
         memberName: "Maulik",
@@ -218,13 +272,25 @@ describe("Backend Expense & Membership API Integration", () => {
   });
 
   it("enforces member authorization, server split validation, idempotency & version conflict", async () => {
-    // 1. Unauthorized non-member rejected (403)
-    const unauthReq = new Request("https://trekko1.pages.dev/api/expenses", {
+    // 0. Raw spoofed x-trekko-user without signed Bearer token rejected (401)
+    const spoofedReq = new Request("https://trekko1.pages.dev/api/expenses", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-trekko-user": "intruder",
+        "x-trekko-user": "dhruv",
       },
+      body: JSON.stringify({
+        tripId: "trip-101",
+        action: "create",
+        expense: { id: "exp-spoof", title: "Spoof", amountINR: 100 },
+      }),
+    });
+    assert.equal((await expensesPost(makeCtx(db, spoofedReq))).status, 401);
+
+    // 1. Authenticated non-member rejected (403)
+    const unauthReq = new Request("https://trekko1.pages.dev/api/expenses", {
+      method: "POST",
+      headers: await authHeaders(db, "intruder", "Intruder"),
       body: JSON.stringify({
         tripId: "trip-101",
         action: "create",
@@ -267,6 +333,12 @@ describe("Backend Expense & Membership API Integration", () => {
         splitMethod: "personal",
         isPersonal: true,
         isPrivate: true,
+        receipt: {
+          fileName: "tea.jpg",
+          mimeType: "image/jpeg",
+          dataUrl: "data:image/jpeg;base64,AAAA",
+          uploadedAt: "2026-12-12T10:00:00Z",
+        },
         baseAmountMinor: 20000,
         originalAmountMinor: 20000,
         originalCurrency: "INR",
@@ -278,12 +350,15 @@ describe("Backend Expense & Membership API Integration", () => {
       },
     };
 
+    const dhruvHeaders = await authHeaders(db, "dhruv", "Dhruv");
+    const dakshHeaders = await authHeaders(db, "daksh", "Daksh");
+
     const res1 = await expensesPost(
       makeCtx(
         db,
         new Request("https://trekko1.pages.dev/api/expenses", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-trekko-user": "dhruv" },
+          headers: dhruvHeaders,
           body: JSON.stringify(validPayload),
         })
       )
@@ -295,7 +370,7 @@ describe("Backend Expense & Membership API Integration", () => {
         db,
         new Request("https://trekko1.pages.dev/api/expenses", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-trekko-user": "dhruv" },
+          headers: dhruvHeaders,
           body: JSON.stringify({
             ...validPayload,
             expense: { ...validPayload.expense, id: "exp-new-2" },
@@ -314,7 +389,7 @@ describe("Backend Expense & Membership API Integration", () => {
         db,
         new Request("https://trekko1.pages.dev/api/expenses", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-trekko-user": "dhruv" },
+          headers: dhruvHeaders,
           body: JSON.stringify({
             tripId: "trip-101",
             action: "update",
@@ -326,21 +401,46 @@ describe("Backend Expense & Membership API Integration", () => {
     );
     assert.equal(staleUpdate.status, 409);
 
-    // 4. Private personal expense hidden when Daksh fetches the trip
+    // 4. Private personal expense & its receipt hidden from Daksh
     const getDaksh = await tripGet(
       makeCtx(
         db,
         new Request("https://trekko1.pages.dev/api/trips/trip-101", {
-          headers: { "x-trekko-user": "daksh" },
+          headers: dakshHeaders,
         }),
         { id: "trip-101" }
       )
     );
     const dakshTrip = ((await getDaksh.json()) as { trip: Trip }).trip;
     assert.equal(dakshTrip.expenses.some((e) => e.id === "exp-new-1"), false);
+
+    const dakshReceiptRes = await expensesGet(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses?tripId=trip-101&receiptExpenseId=exp-new-1", {
+          headers: dakshHeaders,
+        })
+      )
+    );
+    assert.equal(dakshReceiptRes.status === 403 || dakshReceiptRes.status === 404, true);
+
+    const dhruvReceiptRes = await expensesGet(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses?tripId=trip-101&receiptExpenseId=exp-new-1", {
+          headers: dhruvHeaders,
+        })
+      )
+    );
+    assert.equal(dhruvReceiptRes.status, 200);
+    const receiptBody = (await dhruvReceiptRes.json()) as { receipt?: { dataUrl?: string } };
+    assert.equal(receiptBody.receipt?.dataUrl, "data:image/jpeg;base64,AAAA");
   });
 
-  it("handles settlement idempotency & explicit two-step confirmation", async () => {
+  it("handles settlement idempotency, strict recipient confirmation, rejection, cancellation & reversal", async () => {
+    const dhruvHeaders = await authHeaders(db, "dhruv", "Dhruv");
+    const dakshHeaders = await authHeaders(db, "daksh", "Daksh");
+
     const settlePayload = {
       tripId: "trip-101",
       action: "record",
@@ -355,6 +455,7 @@ describe("Backend Expense & Membership API Integration", () => {
         method: "upi",
         settledAt: "2026-12-12T12:00:00Z",
         status: "pending_confirmation",
+        proofDataUrl: "data:image/png;base64,BBBB",
         idempotencyKey: "stl-key-1",
         createdById: "usr-daksh",
       },
@@ -365,7 +466,7 @@ describe("Backend Expense & Membership API Integration", () => {
         db,
         new Request("https://trekko1.pages.dev/api/settlements", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-trekko-user": "daksh" },
+          headers: dakshHeaders,
           body: JSON.stringify(settlePayload),
         })
       )
@@ -378,7 +479,7 @@ describe("Backend Expense & Membership API Integration", () => {
         db,
         new Request("https://trekko1.pages.dev/api/settlements", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-trekko-user": "daksh" },
+          headers: dakshHeaders,
           body: JSON.stringify({
             ...settlePayload,
             settlement: { ...settlePayload.settlement, id: "stl-test-2" },
@@ -389,13 +490,13 @@ describe("Backend Expense & Membership API Integration", () => {
     assert.equal(rDup.status, 200);
     assert.equal(((await rDup.json()) as { trip: Trip }).trip.settlements?.length, 1);
 
-    // Explicit confirm
-    const rConfirm = await settlementsPost(
+    // Sender (Daksh) CANNOT confirm his own payment -> 403
+    const rSelfConfirm = await settlementsPost(
       makeCtx(
         db,
         new Request("https://trekko1.pages.dev/api/settlements", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-trekko-user": "dhruv" },
+          headers: dakshHeaders,
           body: JSON.stringify({
             tripId: "trip-101",
             action: "confirm",
@@ -404,16 +505,110 @@ describe("Backend Expense & Membership API Integration", () => {
         })
       )
     );
+    assert.equal(rSelfConfirm.status, 403);
+
+    // Lazy payment proof hydration works
+    const proofRes = await settlementsGet(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/settlements?tripId=trip-101&proofSettlementId=stl-test-1", {
+          headers: dhruvHeaders,
+        })
+      )
+    );
+    assert.equal(proofRes.status, 200);
+    assert.equal(((await proofRes.json()) as { proofDataUrl?: string }).proofDataUrl, "data:image/png;base64,BBBB");
+
+    // Recipient (Dhruv) rejects stl-test-1
+    const rReject = await settlementsPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/settlements", {
+          method: "POST",
+          headers: dhruvHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "reject",
+            settlementId: "stl-test-1",
+            reason: "Not received yet",
+          }),
+        })
+      )
+    );
+    assert.equal(rReject.status, 200);
+    assert.equal(((await rReject.json()) as { trip: Trip }).trip.settlements?.[0]?.status, "rejected");
+
+    // Record second settlement -> recipient confirms -> then reverses
+    await settlementsPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/settlements", {
+          method: "POST",
+          headers: dakshHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "record",
+            settlement: {
+              ...settlePayload.settlement,
+              id: "stl-test-confirm",
+              idempotencyKey: "stl-key-2",
+            },
+          }),
+        })
+      )
+    );
+
+    const rConfirm = await settlementsPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/settlements", {
+          method: "POST",
+          headers: dhruvHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "confirm",
+            settlementId: "stl-test-confirm",
+          }),
+        })
+      )
+    );
     assert.equal(rConfirm.status, 200);
     const confirmedTrip = ((await rConfirm.json()) as { trip: Trip }).trip;
-    assert.equal(confirmedTrip.settlements?.[0]?.status, "confirmed");
+    assert.equal(
+      confirmedTrip.settlements?.find((s) => s.id === "stl-test-confirm")?.status,
+      "confirmed"
+    );
+
+    const rReverse = await settlementsPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/settlements", {
+          method: "POST",
+          headers: dhruvHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "reverse",
+            settlementId: "stl-test-confirm",
+            reason: "Bank bounce",
+          }),
+        })
+      )
+    );
+    assert.equal(rReverse.status, 200);
+    assert.equal(
+      ((await rReverse.json()) as { trip: Trip }).trip.settlements?.find((s) => s.id === "stl-test-confirm")?.status,
+      "reversed"
+    );
   });
 
   it("enforces RBAC, workspace isolation, alphanumeric invite codes & live member visibility", async () => {
+    const aliceHeaders = await authHeaders(db, "alice", "Alice");
+    const bobHeaders = await authHeaders(db, "bob", "Bob");
+
     // 1. Alice creates a trip with an alphanumeric 6-character code
     const createAliceReq = new Request("https://trekko1.pages.dev/api/trips", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-trekko-user": "alice" },
+      headers: aliceHeaders,
       body: JSON.stringify({
         trip: {
           ...seedBaseTrip(),
@@ -443,9 +638,14 @@ describe("Backend Expense & Membership API Integration", () => {
     assert.equal(createdBody.trip.joinCode, "K7M4P9");
     assert.equal(createdBody.trip.ownerUsername, "alice");
 
-    // 2. Unauthenticated GET /api/trips is rejected (401)
+    // 2. Unauthenticated or raw-header GET /api/trips is rejected (401)
     const unauthList = await tripsListGet(
-      makeCtx(db, new Request("https://trekko1.pages.dev/api/trips"))
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/trips", {
+          headers: { "x-trekko-user": "alice" },
+        })
+      )
     );
     assert.equal(unauthList.status, 401);
 
@@ -454,7 +654,7 @@ describe("Backend Expense & Membership API Integration", () => {
       makeCtx(
         db,
         new Request("https://trekko1.pages.dev/api/trips", {
-          headers: { "x-trekko-user": "bob" },
+          headers: bobHeaders,
         })
       )
     );
@@ -465,7 +665,7 @@ describe("Backend Expense & Membership API Integration", () => {
       makeCtx(
         db,
         new Request("https://trekko1.pages.dev/api/trips/trip-alice-1", {
-          headers: { "x-trekko-user": "bob" },
+          headers: bobHeaders,
         }),
         { id: "trip-alice-1" }
       )
@@ -478,7 +678,7 @@ describe("Backend Expense & Membership API Integration", () => {
         db,
         new Request("https://trekko1.pages.dev/api/trips/join", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-trekko-user": "bob" },
+          headers: bobHeaders,
           body: JSON.stringify({ code: "k7m4p9", memberName: "Bob", username: "bob" }),
         })
       )
@@ -495,7 +695,7 @@ describe("Backend Expense & Membership API Integration", () => {
       makeCtx(
         db,
         new Request("https://trekko1.pages.dev/api/trips", {
-          headers: { "x-trekko-user": "alice" },
+          headers: aliceHeaders,
         })
       )
     );
@@ -509,7 +709,7 @@ describe("Backend Expense & Membership API Integration", () => {
         db,
         new Request("https://trekko1.pages.dev/api/trips/trip-alice-1", {
           method: "DELETE",
-          headers: { "x-trekko-user": "bob" },
+          headers: bobHeaders,
         }),
         { id: "trip-alice-1" }
       )
@@ -521,7 +721,7 @@ describe("Backend Expense & Membership API Integration", () => {
         db,
         new Request("https://trekko1.pages.dev/api/trips/trip-alice-1", {
           method: "PUT",
-          headers: { "Content-Type": "application/json", "x-trekko-user": "bob" },
+          headers: bobHeaders,
           body: JSON.stringify({
             trip: { ...bobJoinedBody.trip, joinCode: "HACK99" },
           }),
@@ -531,18 +731,241 @@ describe("Backend Expense & Membership API Integration", () => {
     );
     assert.equal(bobEditCodeRes.status, 403);
 
-    // 7. Owner Alice CAN delete her trip cleanly (200)
+    // 7. PUT /api/trips/[id] cannot overwrite protected financial collections
+    const aliceTamperFinancials = await tripPut(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/trips/trip-alice-1", {
+          method: "PUT",
+          headers: aliceHeaders,
+          body: JSON.stringify({
+            trip: {
+              ...bobJoinedBody.trip,
+              expenses: [
+                {
+                  ...seedBaseTrip().expenses[0],
+                  id: "exp-injected",
+                  amountINR: 999999,
+                  baseAmountMinor: 99999900,
+                },
+              ],
+            },
+          }),
+        }),
+        { id: "trip-alice-1" }
+      )
+    );
+    assert.equal(aliceTamperFinancials.status, 200);
+    const afterPutTrip = ((await aliceTamperFinancials.json()) as { trip: Trip }).trip;
+    assert.equal(afterPutTrip.expenses.length, 0);
+
+    // 8. Owner Alice CAN delete her trip cleanly (200)
     const aliceDeleteRes = await tripDelete(
       makeCtx(
         db,
         new Request("https://trekko1.pages.dev/api/trips/trip-alice-1", {
           method: "DELETE",
-          headers: { "x-trekko-user": "alice" },
+          headers: aliceHeaders,
         }),
         { id: "trip-alice-1" }
       )
     );
     assert.equal(aliceDeleteRes.status, 200);
     assert.equal(db.trips.has("trip-alice-1"), false);
+  });
+
+  it("supports comments, split disputes, refunds & per-user rate-limited notifications", async () => {
+    const dhruvHeaders = await authHeaders(db, "dhruv", "Dhruv");
+    const dakshHeaders = await authHeaders(db, "daksh", "Daksh");
+
+    // 1. Daksh adds a comment, edits it, then opens a dispute on exp-hist
+    const addCommentRes = await expensesPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses", {
+          method: "POST",
+          headers: dakshHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "comment",
+            expenseId: "exp-hist",
+            commentText: "Wait, check sleeper fare?",
+          }),
+        })
+      )
+    );
+    assert.equal(addCommentRes.status, 200);
+    const commentId =
+      ((await addCommentRes.json()) as { trip: Trip }).trip.expenses[0]?.comments?.[0]?.id;
+    assert.ok(commentId);
+
+    const editCommentRes = await expensesPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses", {
+          method: "POST",
+          headers: dakshHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "edit_comment",
+            expenseId: "exp-hist",
+            commentId,
+            commentText: "Checked — AC 3-tier fare.",
+          }),
+        })
+      )
+    );
+    assert.equal(editCommentRes.status, 200);
+    assert.equal(
+      ((await editCommentRes.json()) as { trip: Trip }).trip.expenses[0]?.comments?.[0]?.text,
+      "Checked — AC 3-tier fare."
+    );
+
+    const disputeRes = await expensesPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses", {
+          method: "POST",
+          headers: dakshHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "open_dispute",
+            expenseId: "exp-hist",
+            disputeReason: "My ticket was cancelled earlier",
+          }),
+        })
+      )
+    );
+    assert.equal(disputeRes.status, 200);
+    const disputeTrip = ((await disputeRes.json()) as { trip: Trip }).trip;
+    const disputeId = disputeTrip.expenses[0]?.disputes?.[0]?.id;
+    assert.ok(disputeId);
+    assert.equal(disputeTrip.expenses[0]?.disputes?.[0]?.status, "open");
+
+    const resolveRes = await expensesPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses", {
+          method: "POST",
+          headers: dhruvHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "resolve_dispute",
+            expenseId: "exp-hist",
+            disputeId,
+            resolutionNote: "Confirmed AC 3-tier receipt",
+          }),
+        })
+      )
+    );
+    assert.equal(resolveRes.status, 200);
+    assert.equal(
+      ((await resolveRes.json()) as { trip: Trip }).trip.expenses[0]?.disputes?.[0]?.status,
+      "resolved"
+    );
+
+    // 2. Notification per-user readByIds does not mark read for Dhruv when Daksh marks read
+    const remindRes = await notificationsPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/notifications", {
+          method: "POST",
+          headers: dhruvHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "send_reminder",
+            fromMemberId: "usr-daksh",
+            toMemberId: "usr-dhruv",
+            amountMinor: 50000,
+          }),
+        })
+      )
+    );
+    assert.equal(remindRes.status, 200);
+
+    // Immediate duplicate reminder within 12h rate-limited (429)
+    const remindAgainRes = await notificationsPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/notifications", {
+          method: "POST",
+          headers: dhruvHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "send_reminder",
+            fromMemberId: "usr-daksh",
+            toMemberId: "usr-dhruv",
+            amountMinor: 50000,
+          }),
+        })
+      )
+    );
+    assert.equal(remindAgainRes.status, 429);
+
+    // 3. Refund expense validated and persisted cleanly
+    const refundRes = await expensesPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses", {
+          method: "POST",
+          headers: dhruvHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "create",
+            expense: {
+              id: "exp-refund-1",
+              title: "Train ticket refund",
+              amountINR: 200,
+              category: "train",
+              subCategory: "Train",
+              paidById: "usr-dhruv",
+              splitType: "equal",
+              splitWithIds: ["usr-dhruv", "usr-daksh"],
+              payers: [{ memberId: "usr-dhruv", paidMinor: 20000 }],
+              shares: [
+                { memberId: "usr-dhruv", shareMinor: 10000, included: true },
+                { memberId: "usr-daksh", shareMinor: 10000, included: true },
+              ],
+              splitMethod: "equal",
+              isRefund: true,
+              refundOfExpenseId: "exp-hist",
+              baseCurrency: "INR",
+              baseAmountMinor: 20000,
+              originalCurrency: "INR",
+              originalAmountMinor: 20000,
+              exchangeRate: 1,
+              dayNumber: 1,
+              dateLabel: "11 Dec",
+              idempotencyKey: "ref-key-1",
+            },
+          }),
+        })
+      )
+    );
+    assert.equal(refundRes.status, 201);
+    const refundTrip = ((await refundRes.json()) as { trip: Trip }).trip;
+    assert.equal(refundTrip.expenses.some((e) => e.id === "exp-refund-1" && e.isRefund), true);
+
+    const markReadRes = await notificationsPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/notifications", {
+          method: "POST",
+          headers: dakshHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "mark_read",
+          }),
+        })
+      )
+    );
+    assert.equal(markReadRes.status, 200);
+    const notifTrip = ((await markReadRes.json()) as { trip: Trip }).trip;
+    assert.equal(
+      notifTrip.notifications?.some(
+        (n) => (n.readByIds ?? []).includes("usr-daksh") && !(n.readByIds ?? []).includes("usr-dhruv")
+      ),
+      true
+    );
   });
 });

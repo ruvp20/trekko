@@ -1,6 +1,9 @@
+import * as React from "react";
 import { Button } from "@/components/button";
-import { Globe3D, type GlobeMarker } from "@/components/ui/3d-globe";
+import type { GlobeMarker } from "@/components/ui/3d-globe";
 import { ArrowUpRightIcon } from "@/components/icons/arrow-up-right";
+
+const Globe3D = React.lazy(() => import("@/components/ui/3d-globe"));
 import { SparklesIcon } from "@/components/icons/sparkles";
 import { UsersIcon } from "@/components/icons/users";
 import { toast } from "@/components/toast-stack";
@@ -136,25 +139,33 @@ export function LandingPage() {
         </div>
 
         <div className="flex flex-col items-center justify-center lg:col-span-6">
-          <Globe3D
-            className="h-[380px] sm:h-[460px] lg:h-[520px] w-full"
-            markers={LANDING_TRIP_MARKERS}
-            config={{
-              atmosphereColor: "#6CD1A5",
-              atmosphereIntensity: 0.35,
-              atmosphereBlur: 2.6,
-              bumpScale: 4,
-              autoRotateSpeed: 0.55,
-              pauseOnHover: true,
-              showParticles: true,
-              particleGlow: 0.75,
-            }}
-            onMarkerClick={(marker) => {
-              if (marker.label) {
-                toast(`${marker.label} — Log in or use offline to start planning`);
-              }
-            }}
-          />
+          <React.Suspense
+            fallback={
+              <div className="grid h-[380px] sm:h-[460px] lg:h-[520px] w-full place-items-center text-[13px] text-[#F6F7F4]/70">
+                Loading globe…
+              </div>
+            }
+          >
+            <Globe3D
+              className="h-[380px] sm:h-[460px] lg:h-[520px] w-full"
+              markers={LANDING_TRIP_MARKERS}
+              config={{
+                atmosphereColor: "#6CD1A5",
+                atmosphereIntensity: 0.35,
+                atmosphereBlur: 2.6,
+                bumpScale: 4,
+                autoRotateSpeed: 0.55,
+                pauseOnHover: true,
+                showParticles: true,
+                particleGlow: 0.75,
+              }}
+              onMarkerClick={(marker) => {
+                if (marker.label) {
+                  toast(`${marker.label} — Log in or use offline to start planning`);
+                }
+              }}
+            />
+          </React.Suspense>
         </div>
       </main>
     </div>

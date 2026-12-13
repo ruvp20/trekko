@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { CityAutocomplete } from "@/components/city-autocomplete";
 import { CodeInput } from "@/components/code-input";
 import { CopyButton } from "@/components/copy-button";
 import { CurrencyInput } from "@/components/currency-input";
@@ -19,7 +20,7 @@ import { CURRENCIES } from "@/data/constants";
 import { resolvePlaceAsync, resolvePlaceSync, type GeocodedPlace } from "@/lib/geocoder";
 import { compressCoverPhoto } from "@/lib/image-utils";
 import { encodeInviteLink, normalizeJoinCode } from "@/lib/join-code";
-import { getTodayISO, toINR } from "@/lib/trip-math";
+import { formatLocalDateISO, getTodayISO, toINR } from "@/lib/trip-math";
 import { useTrips } from "@/context/trip-context";
 import type { StopKind, Trip } from "@/types/trip";
 
@@ -171,8 +172,8 @@ export function CreateTripDialog() {
       if (fastOrigin) finalOrigin = fastOrigin;
     }
 
-    const startISO = range.start.toISOString().slice(0, 10);
-    const endISO = range.end.toISOString().slice(0, 10);
+    const startISO = formatLocalDateISO(range.start);
+    const endISO = formatLocalDateISO(range.end);
     const extraNames = coTravelers
       .split(",")
       .map((s) => s.trim())
@@ -230,22 +231,30 @@ export function CreateTripDialog() {
 
           <div className="flex flex-col gap-1.5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Input
+              <CityAutocomplete
                 label="Destination"
-                placeholder="e.g. Paris, France or Udaipur"
+                placeholder="Search any city worldwide…"
                 value={destination}
                 onValueChange={(v) => {
                   setDestination(v);
                   if (error) setError(null);
                 }}
+                onSelectPlace={(p) => {
+                  if (p) setDestPreview(p);
+                }}
+                iconType="pin"
                 clearable
                 required
               />
-              <Input
+              <CityAutocomplete
                 label="Starting from (optional)"
-                placeholder="e.g. Mumbai"
+                placeholder="Search departure city…"
                 value={originCity}
                 onValueChange={setOriginCity}
+                onSelectPlace={(p) => {
+                  if (p) setOriginPreview(p);
+                }}
+                iconType="origin"
                 clearable
               />
             </div>

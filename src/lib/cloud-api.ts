@@ -1,4 +1,9 @@
-import type { SettlementRecord, Trip, TripExpense } from "@/types/trip";
+import type {
+  ExpenseReceiptAttachment,
+  SettlementRecord,
+  Trip,
+  TripExpense,
+} from "@/types/trip";
 
 export interface CloudHealth {
   ok: boolean;
@@ -11,6 +16,7 @@ export interface CloudHealth {
 export interface AuthUser {
   username: string;
   displayName: string;
+  token?: string;
 }
 
 export interface CloudAuthResult {
@@ -26,6 +32,7 @@ export interface CloudWriteResult {
   retriable: boolean;
   conflict?: boolean;
   forbidden?: boolean;
+  unauthorized?: boolean;
   trip?: Trip;
   error?: string;
 }
@@ -50,31 +57,31 @@ export function getStableLocalDeviceId(): string {
   }
 }
 
-function resolveHeaderUsername(raw?: string | null): string | null {
-  const clean = raw?.trim().toLowerCase();
-  if (!clean) return null;
-  if (clean === "local") return getStableLocalDeviceId();
-  return clean;
-}
-
-export function getAuthHeaders(explicitUsername?: string): Record<string, string> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  const explicit = resolveHeaderUsername(explicitUsername);
-  if (explicit) {
-    headers["x-trekko-user"] = explicit;
-    return headers;
-  }
+export function readStoredAuthSession(): {
+  username?: string;
+  displayName?: string;
+  mode?: "account" | "local";
+  token?: string;
+} | null {
   try {
     const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as { username?: string };
-      const resolved = resolveHeaderUsername(parsed?.username);
-      if (resolved) {
-        headers["x-trekko-user"] = resolved;
-      }
-    }
+    if (!raw) return null;
+    return JSON.parse(raw) as {
+      username?: string;
+      displayName?: string;
+      mode?: "account" | "local";
+      token?: string;
+    };
   } catch {
-    // Ignore storage lookup error
+    return null;
+  }
+}
+
+export function getAuthHeaders(explicitToken?: string): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const token = explicitToken ?? readStoredAuthSession()?.token;
+  if (token && token.trim()) {
+    headers.Authorization = `Bearer ${token.trim()}`;
   }
   return headers;
 }
@@ -154,6 +161,7 @@ export async function cloudLogin(username: string, password: string): Promise<Cl
   try {
     const res = await fetch("/api/auth", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: cleanUser, password }),
     });
@@ -163,6 +171,7 @@ export async function cloudLogin(username: string, password: string): Promise<Cl
     }
     const data = (await res.json()) as {
       ok?: boolean;
+      token?: string;
       user?: AuthUser;
       isNew?: boolean;
       error?: string;
@@ -171,9 +180,21 @@ export async function cloudLogin(username: string, password: string): Promise<Cl
       return { ok: false, error: data.error ?? "Login failed." };
     }
     void localOfflineAuth(cleanUser, password);
-    return { ok: true, user: data.user, isNew: data.isNew };
+    return {
+      ok: true,
+      user: { ...data.user, token: data.token },
+      isNew: data.isNew,
+    };
   } catch {
     return localOfflineAuth(cleanUser, password);
+  }
+}
+
+export async function cloudLogout(): Promise<void> {
+  try {
+    await fetch("/api/auth", { method: "DELETE", credentials: "same-origin" });
+  } catch {
+    // Ignore network error on logout
   }
 }
 
@@ -190,33 +211,37 @@ export async function cloudCheckHealth(): Promise<CloudHealth | null> {
   }
 }
 
-/** Fetches every trip owned by or joined by the authenticated user from Cloudflare D1. */
 export async function cloudFetchMyTrips(
   hintIds: string[] = [],
-  explicitUsername?: string
-): Promise<Trip[] | null> {
-  if (typeof navigator !== "undefined" && !navigator.onLine) return null;
-  const headers = getAuthHeaders(explicitUsername);
-  if (!headers["x-trekko-user"]) return null;
+  explicitToken?: string
+): Promise<{ trips: Trip[] | null; unauthorized?: boolean }> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return { trips: null };
+  const session = readStoredAuthSession();
+  if (!explicitToken && session?.mode === "local") return { trips: null };
+
+  const headers = getAuthHeaders(explicitToken);
+  if (!headers.Authorization) {
+    // Fallback to HttpOnly cookie session if present
+    delete headers.Authorization;
+  }
   try {
     const query =
       hintIds.length > 0 ? `?ids=${encodeURIComponent(hintIds.join(","))}` : "";
     const res = await fetch(`/api/trips${query}`, {
       cache: "no-store",
+      credentials: "same-origin",
       headers,
     });
+    if (res.status === 401) {
+      return { trips: null, unauthorized: true };
+    }
     const ct = res.headers.get("content-type") ?? "";
-    if (!res.ok || !ct.includes("application/json")) return null;
+    if (!res.ok || !ct.includes("application/json")) return { trips: null };
     const data = (await res.json()) as { trips?: Trip[] };
-    return Array.isArray(data.trips) ? data.trips : null;
+    return { trips: Array.isArray(data.trips) ? data.trips : null };
   } catch {
-    return null;
+    return { trips: null };
   }
-}
-
-export async function cloudFetchTripsByIds(ids: string[]): Promise<Trip[] | null> {
-  if (ids.length === 0) return [];
-  return cloudFetchMyTrips(ids);
 }
 
 export async function cloudCreateTrip(trip: Trip): Promise<CloudWriteResult> {
@@ -226,6 +251,7 @@ export async function cloudCreateTrip(trip: Trip): Promise<CloudWriteResult> {
   try {
     const res = await fetch("/api/trips", {
       method: "POST",
+      credentials: "same-origin",
       headers: getAuthHeaders(),
       body: JSON.stringify({ trip }),
     });
@@ -238,6 +264,7 @@ export async function cloudCreateTrip(trip: Trip): Promise<CloudWriteResult> {
       return {
         ok: false,
         retriable: res.status >= 500 || res.status === 429,
+        unauthorized: res.status === 401,
         forbidden: res.status === 403,
         error: data.error,
       };
@@ -255,6 +282,7 @@ export async function cloudUpdateTrip(trip: Trip): Promise<CloudWriteResult> {
   try {
     const res = await fetch(`/api/trips/${encodeURIComponent(trip.id)}`, {
       method: "PUT",
+      credentials: "same-origin",
       headers: getAuthHeaders(),
       body: JSON.stringify({ trip }),
     });
@@ -268,6 +296,7 @@ export async function cloudUpdateTrip(trip: Trip): Promise<CloudWriteResult> {
         ok: false,
         retriable: res.status >= 500 || res.status === 429,
         conflict: res.status === 409,
+        unauthorized: res.status === 401,
         forbidden: res.status === 403,
         error: data.error,
       };
@@ -285,6 +314,7 @@ export async function cloudDeleteTrip(tripId: string): Promise<CloudWriteResult>
   try {
     const res = await fetch(`/api/trips/${encodeURIComponent(tripId)}`, {
       method: "DELETE",
+      credentials: "same-origin",
       headers: getAuthHeaders(),
     });
     const ct = res.headers.get("content-type") ?? "";
@@ -296,6 +326,7 @@ export async function cloudDeleteTrip(tripId: string): Promise<CloudWriteResult>
       return {
         ok: false,
         retriable: res.status >= 500 || res.status === 429,
+        unauthorized: res.status === 401,
         forbidden: res.status === 403,
         error: data.error,
       };
@@ -308,11 +339,23 @@ export async function cloudDeleteTrip(tripId: string): Promise<CloudWriteResult>
 
 export async function cloudSubmitExpenseAction(payload: {
   tripId: string;
-  action: "create" | "update" | "delete" | "comment";
+  action:
+    | "create"
+    | "update"
+    | "delete"
+    | "comment"
+    | "edit_comment"
+    | "delete_comment"
+    | "open_dispute"
+    | "resolve_dispute";
   expense?: TripExpense;
   expenseId?: string;
   expectedVersion?: number;
+  commentId?: string;
   commentText?: string;
+  disputeId?: string;
+  disputeReason?: string;
+  resolutionNote?: string;
 }): Promise<CloudWriteResult> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return { ok: false, retriable: true };
@@ -320,6 +363,7 @@ export async function cloudSubmitExpenseAction(payload: {
   try {
     const res = await fetch("/api/expenses", {
       method: "POST",
+      credentials: "same-origin",
       headers: getAuthHeaders(),
       body: JSON.stringify(payload),
     });
@@ -333,6 +377,7 @@ export async function cloudSubmitExpenseAction(payload: {
         ok: false,
         retriable: res.status >= 500 || res.status === 429,
         conflict: res.status === 409,
+        unauthorized: res.status === 401,
         forbidden: res.status === 403,
         error: data.error,
       };
@@ -345,9 +390,10 @@ export async function cloudSubmitExpenseAction(payload: {
 
 export async function cloudSubmitSettlementAction(payload: {
   tripId: string;
-  action: "record" | "confirm";
+  action: "record" | "confirm" | "reject" | "cancel" | "reverse";
   settlement?: SettlementRecord;
   settlementId?: string;
+  reason?: string;
 }): Promise<CloudWriteResult> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return { ok: false, retriable: true };
@@ -355,6 +401,7 @@ export async function cloudSubmitSettlementAction(payload: {
   try {
     const res = await fetch("/api/settlements", {
       method: "POST",
+      credentials: "same-origin",
       headers: getAuthHeaders(),
       body: JSON.stringify(payload),
     });
@@ -367,6 +414,7 @@ export async function cloudSubmitSettlementAction(payload: {
       return {
         ok: false,
         retriable: res.status >= 500 || res.status === 429,
+        unauthorized: res.status === 401,
         forbidden: res.status === 403,
         error: data.error,
       };
@@ -377,8 +425,81 @@ export async function cloudSubmitSettlementAction(payload: {
   }
 }
 
+export async function cloudSubmitNotificationAction(payload: {
+  tripId: string;
+  action: "mark_read" | "send_reminder";
+  fromMemberId?: string;
+  toMemberId?: string;
+  amountMinor?: number;
+}): Promise<CloudWriteResult> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { ok: false, retriable: true };
+  }
+  try {
+    const res = await fetch("/api/notifications", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const ct = res.headers.get("content-type") ?? "";
+    if (!ct.includes("application/json")) {
+      return { ok: false, retriable: false };
+    }
+    const data = (await res.json()) as { trip?: Trip; error?: string };
+    if (!res.ok) {
+      return {
+        ok: false,
+        retriable: res.status >= 500,
+        unauthorized: res.status === 401,
+        forbidden: res.status === 403,
+        error: data.error,
+      };
+    }
+    return { ok: true, retriable: false, trip: data.trip };
+  } catch {
+    return { ok: false, retriable: true };
+  }
+}
+
+export async function cloudFetchExpenseReceipt(
+  tripId: string,
+  expenseId: string
+): Promise<ExpenseReceiptAttachment | null> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return null;
+  try {
+    const res = await fetch(
+      `/api/expenses?tripId=${encodeURIComponent(tripId)}&receiptExpenseId=${encodeURIComponent(expenseId)}`,
+      { credentials: "same-origin", headers: getAuthHeaders() }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { receipt?: ExpenseReceiptAttachment };
+    return data.receipt ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function cloudFetchSettlementProof(
+  tripId: string,
+  settlementId: string
+): Promise<string | null> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return null;
+  try {
+    const res = await fetch(
+      `/api/settlements?tripId=${encodeURIComponent(tripId)}&proofSettlementId=${encodeURIComponent(settlementId)}`,
+      { credentials: "same-origin", headers: getAuthHeaders() }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { proofDataUrl?: string };
+    return data.proofDataUrl ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export interface CloudJoinResult {
-  status: "joined" | "not_found" | "error" | "unavailable";
+  status: "joined" | "not_found" | "error" | "unavailable" | "unauthorized";
   trip?: Trip;
   alreadyMember?: boolean;
   error?: string;
@@ -386,8 +507,7 @@ export interface CloudJoinResult {
 
 export async function cloudJoinByCode(
   code: string,
-  memberName: string,
-  username?: string
+  memberName: string
 ): Promise<CloudJoinResult> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return { status: "unavailable" };
@@ -395,10 +515,14 @@ export async function cloudJoinByCode(
   try {
     const res = await fetch("/api/trips/join", {
       method: "POST",
-      headers: getAuthHeaders(username),
-      body: JSON.stringify({ code, memberName, username }),
+      credentials: "same-origin",
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ code, memberName }),
     });
     const contentType = res.headers.get("content-type") ?? "";
+    if (res.status === 401) {
+      return { status: "unauthorized", error: "Please log in first to join cloud trips." };
+    }
     if (res.status === 404) {
       return { status: contentType.includes("application/json") ? "not_found" : "unavailable" };
     }

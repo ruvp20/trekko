@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ExternalLink, Upload } from "lucide-react";
+import { AlertTriangle, Copy, ExternalLink, Upload } from "lucide-react";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { Checkbox } from "@/components/checkbox";
@@ -9,8 +9,10 @@ import { Dialog } from "@/components/dialog";
 import { Input } from "@/components/input";
 import { Select } from "@/components/select";
 import { TimePicker } from "@/components/time-picker";
+import { toast } from "@/components/toast-stack";
 import { CURRENCIES } from "@/data/constants";
 import {
+  computeFinancialLedger,
   convertMinorUnits,
   formatMinorMoney,
   fromMinorUnits,
@@ -24,6 +26,7 @@ import type { CurrencyCode, SettlementPaymentMethod, Trip } from "@/types/trip";
 export function SettleUpDialog() {
   const {
     activeTrip,
+    authSession,
     settleModalOpen,
     setSettleModalOpen,
     settlePreset,
@@ -40,8 +43,8 @@ export function SettleUpDialog() {
     <Dialog
       open={settleModalOpen}
       onOpenChange={setSettleModalOpen}
-      title="Record a settlement"
-      description="Track repayments without increasing trip expenditure totals."
+      title="Settle up"
+      description="Record repayments cleanly without increasing trip spending totals."
       size="md"
     >
       {({ close }) => (
@@ -49,6 +52,7 @@ export function SettleUpDialog() {
           key={instanceKey}
           trip={activeTrip}
           preset={settlePreset}
+          isCloudAccount={authSession?.mode === "account"}
           onSave={(input) => {
             recordSettlement(input);
             close();
@@ -63,11 +67,13 @@ export function SettleUpDialog() {
 function SettleUpFormBody({
   trip,
   preset,
+  isCloudAccount,
   onSave,
   onCancel,
 }: {
   trip: Trip;
   preset: SettlePreset | null;
+  isCloudAccount: boolean;
   onSave: (input: RecordSettlementInput) => void;
   onCancel: () => void;
 }) {
@@ -101,12 +107,30 @@ function SettleUpFormBody({
     return `${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}`;
   });
   const [proofDataUrl, setProofDataUrl] = React.useState<string | undefined>(undefined);
-  const [confirmImmediately, setConfirmImmediately] = React.useState(true);
+  const isRecipientLogging = toMemberId === selfId;
+  const canConfirmDirectly = !isCloudAccount || isRecipientLogging;
+  const [confirmImmediately, setConfirmImmediately] = React.useState(canConfirmDirectly);
+  const [allowAdvance, setAllowAdvance] = React.useState(false);
   const [idempotencyKey] = React.useState(
     () => `stl-${Date.now()}-${Math.floor(Math.random() * 100000)}`
   );
   const [error, setError] = React.useState<string | null>(null);
   const proofInputRef = React.useRef<HTMLInputElement>(null);
+
+  const ledger = React.useMemo(() => computeFinancialLedger(trip, selfId), [selfId, trip]);
+  const outstandingBaseMinor = React.useMemo(() => {
+    if (preset?.amountMinor && preset.fromMemberId === fromMemberId && preset.toMemberId === toMemberId) {
+      return preset.amountMinor;
+    }
+    const pairMatch = ledger.pairwiseTransfers.find(
+      (t) => t.from.id === fromMemberId && t.to.id === toMemberId
+    );
+    if (pairMatch) return pairMatch.amountMinor;
+    const simpMatch = ledger.simplifiedTransfers.find(
+      (t) => t.from.id === fromMemberId && t.to.id === toMemberId
+    );
+    return simpMatch?.amountMinor ?? 0;
+  }, [fromMemberId, ledger.pairwiseTransfers, ledger.simplifiedTransfers, preset, toMemberId]);
 
   const cfg = CURRENCIES[payCurrency];
   const amountMinor = amountMajor ? toMinorUnits(amountMajor, payCurrency) : 0;
@@ -116,6 +140,10 @@ function SettleUpFormBody({
     tripBaseCurrency,
     exchangeRate
   );
+  const isOverpayment =
+    convertedBaseMinor > 0 &&
+    (outstandingBaseMinor === 0 || convertedBaseMinor > outstandingBaseMinor);
+  const remainingAfterConfirm = Math.max(0, outstandingBaseMinor - convertedBaseMinor);
 
   const handleCurrencyChange = (nextCur: CurrencyCode) => {
     setPayCurrency(nextCur);
@@ -135,6 +163,7 @@ function SettleUpFormBody({
     }
   };
 
+  const fromMember = trip.members.find((m) => m.id === fromMemberId);
   const toMember = trip.members.find((m) => m.id === toMemberId);
   const canLaunchUpi =
     method === "upi" &&
@@ -146,6 +175,15 @@ function SettleUpFormBody({
   const upiIntentHref = canLaunchUpi
     ? `upi://pay?pa=${encodeURIComponent(upiId.trim())}&pn=${encodeURIComponent(toMember?.name ?? "Traveler")}&am=${amountMajor.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Trekko ${trip.name}`)}`
     : null;
+
+  const handleCopyText = async (txt: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(txt);
+      toast.success(`Copied ${label}`);
+    } catch {
+      toast.error("Clipboard unavailable");
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,6 +197,10 @@ function SettleUpFormBody({
     }
     if (exchangeRate <= 0 || !Number.isFinite(exchangeRate)) {
       setError("Enter a valid exchange rate greater than 0.");
+      return;
+    }
+    if (isOverpayment && !allowAdvance) {
+      setError("Amount exceeds outstanding balance — confirm advance payment checkbox below or lower amount.");
       return;
     }
 
@@ -181,7 +223,8 @@ function SettleUpFormBody({
       proofDataUrl,
       upiId: upiId.trim() || undefined,
       notes: notes.trim() || undefined,
-      confirmImmediately,
+      confirmImmediately: canConfirmDirectly ? confirmImmediately : false,
+      isAdvancePayment: isOverpayment && allowAdvance,
       reimbursementExpenseId: preset?.reimbursementExpenseId,
       idempotencyKey,
     });
@@ -195,6 +238,32 @@ function SettleUpFormBody({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      {/* Live Splitwise-style Summary Card */}
+      {fromMemberId && toMemberId && fromMemberId !== toMemberId && (
+        <div className="rounded-2xl border border-border bg-secondary/35 px-3.5 py-2.5 text-[12.5px] tabular-nums">
+          <div className="font-semibold text-foreground">
+            {fromMember?.isSelf ? "You pay" : `${fromMember?.name ?? "Member"} pays`}{" "}
+            {toMember?.isSelf ? "you" : toMember?.name ?? "Member"}{" "}
+            {convertedBaseMinor > 0
+              ? formatMinorMoney(convertedBaseMinor, tripBaseCurrency)
+              : ""}
+          </div>
+          <div className="mt-0.5 text-[11.5px] text-muted-foreground">
+            {outstandingBaseMinor > 0 ? (
+              <>
+                Outstanding owed: {formatMinorMoney(outstandingBaseMinor, tripBaseCurrency)} ·{" "}
+                Remaining after confirmation:{" "}
+                <strong className="text-foreground">
+                  {formatMinorMoney(remainingAfterConfirm, tripBaseCurrency)}
+                </strong>
+              </>
+            ) : (
+              "No open direct balance between selected pair"
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Select
           label="From (payer)"
@@ -205,7 +274,12 @@ function SettleUpFormBody({
         <Select
           label="To (recipient)"
           value={toMemberId}
-          onValueChange={setToMemberId}
+          onValueChange={(nextId) => {
+            setToMemberId(nextId);
+            if (isCloudAccount && nextId !== selfId) {
+              setConfirmImmediately(false);
+            }
+          }}
           options={memberOptions}
         />
       </div>
@@ -237,6 +311,23 @@ function SettleUpFormBody({
           }))}
         />
       </div>
+
+      {isOverpayment && (
+        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-50/70 p-3 text-[12px]">
+          <div className="flex items-start gap-2 text-amber-900">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+            <span>
+              This amount exceeds the current obligation (
+              {formatMinorMoney(outstandingBaseMinor, tripBaseCurrency)}). Recording it creates an advance credit.
+            </span>
+          </div>
+          <Checkbox
+            checked={allowAdvance}
+            onCheckedChange={setAllowAdvance}
+            label="Record intentionally as advance / credit payment"
+          />
+        </div>
+      )}
 
       {payCurrency !== tripBaseCurrency && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-[12px]">
@@ -299,7 +390,7 @@ function SettleUpFormBody({
       {method === "upi" && (
         <div className="flex flex-col gap-2 rounded-xl border border-border bg-secondary/25 p-3">
           <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-[200px] flex-1">
+            <div className="min-w-[190px] flex-1">
               <Input
                 size="sm"
                 label="Recipient UPI ID (optional)"
@@ -308,6 +399,28 @@ function SettleUpFormBody({
                 onValueChange={setUpiId}
               />
             </div>
+            {upiId.trim() && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                icon={<Copy size={11} />}
+                onClick={() => void handleCopyText(upiId.trim(), "UPI ID")}
+              >
+                Copy UPI
+              </Button>
+            )}
+            {amountMajor !== null && amountMajor > 0 && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                icon={<Copy size={11} />}
+                onClick={() => void handleCopyText(String(amountMajor), "amount")}
+              >
+                Copy amt
+              </Button>
+            )}
             {upiIntentHref && (
               <a
                 href={upiIntentHref}
@@ -320,7 +433,7 @@ function SettleUpFormBody({
             )}
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Opening an external UPI app sets status to pending confirmation until the payment is explicitly confirmed.
+            Launching a UPI app sets status to pending confirmation until the payment is explicitly confirmed.
           </p>
         </div>
       )}
@@ -361,16 +474,24 @@ function SettleUpFormBody({
       />
 
       <div className="rounded-xl border border-border bg-muted/35 p-3">
-        <Checkbox
-          checked={confirmImmediately}
-          onCheckedChange={setConfirmImmediately}
-          label="Confirm payment completed now"
-        />
-        <p className="mt-1 pl-6 text-[11px] text-muted-foreground">
-          {confirmImmediately
-            ? "Balances will update immediately without increasing total trip expenses."
-            : "Will be saved as Pending confirmation until confirmed by recipient or payer."}
-        </p>
+        {canConfirmDirectly ? (
+          <>
+            <Checkbox
+              checked={confirmImmediately}
+              onCheckedChange={setConfirmImmediately}
+              label="Confirm payment completed now"
+            />
+            <p className="mt-1 pl-6 text-[11px] text-muted-foreground">
+              {confirmImmediately
+                ? "Balances will update immediately without increasing total trip expenses."
+                : "Saved as Pending confirmation until explicitly confirmed."}
+            </p>
+          </>
+        ) : (
+          <p className="text-[11.5px] text-muted-foreground">
+            Saved as <strong className="text-foreground">Pending confirmation</strong> — {toMember?.name ?? "the recipient"} confirms receipt before balances change.
+          </p>
+        )}
       </div>
 
       {error && <p className="text-[12px] font-medium text-destructive">{error}</p>}
@@ -380,7 +501,9 @@ function SettleUpFormBody({
           Cancel
         </Button>
         <Button type="submit" variant="primary" disabled={amountMinor <= 0}>
-          {confirmImmediately ? "Save confirmed settlement" : "Save pending settlement"}
+          {canConfirmDirectly && confirmImmediately
+            ? "Save confirmed settlement"
+            : "Record pending settlement"}
         </Button>
       </div>
     </form>

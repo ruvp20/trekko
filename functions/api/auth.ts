@@ -1,24 +1,19 @@
-import { ensureSchema, errorResponse, jsonResponse, type PagesContext } from "./_db";
+import {
+  ensureSchema,
+  errorResponse,
+  extractAuthenticatedRequester,
+  issueSessionToken,
+  jsonResponse,
+  timingSafeEqualHex,
+  toHex,
+  type PagesContext,
+} from "./_db";
 
 interface UserRow {
   username: string;
   display_name: string;
   salt: string;
   password_hash: string;
-}
-
-function toHex(bytes: ArrayBuffer | Uint8Array): string {
-  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function timingSafeEqualHex(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
 }
 
 async function hashPassword(password: string, saltHex: string): Promise<string> {
@@ -40,6 +35,50 @@ async function hashPassword(password: string, saltHex: string): Promise<string> 
     256
   );
   return toHex(bits);
+}
+
+function sessionCookieHeader(token: string, request: Request): string {
+  const isHttps = request.url.startsWith("https://");
+  return `trekko_session=${encodeURIComponent(token)}; HttpOnly; Path=/; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax${isHttps ? "; Secure" : ""}`;
+}
+
+export async function onRequestGet(context: PagesContext): Promise<Response> {
+  if (!context.env.DB) {
+    return errorResponse("D1 database binding (DB) is not configured.", 500);
+  }
+  try {
+    await ensureSchema(context.env.DB);
+    const username = await extractAuthenticatedRequester(
+      context.request,
+      context.env.DB,
+      context.env
+    );
+    if (!username) {
+      return errorResponse("Not authenticated.", 401);
+    }
+    const existing = await context.env.DB.prepare(
+      "SELECT username, display_name FROM users WHERE username = ?"
+    )
+      .bind(username)
+      .first<{ username: string; display_name: string }>();
+    return jsonResponse({
+      ok: true,
+      user: {
+        username,
+        displayName: existing?.display_name ?? username,
+      },
+    });
+  } catch (err) {
+    return errorResponse(err instanceof Error ? err.message : "Session check failed.", 500);
+  }
+}
+
+export async function onRequestDelete(): Promise<Response> {
+  return jsonResponse(
+    { ok: true },
+    200,
+    { "Set-Cookie": "trekko_session=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax" }
+  );
 }
 
 export async function onRequestPost(context: PagesContext): Promise<Response> {
@@ -76,14 +115,25 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       if (!timingSafeEqualHex(candidateHash, existing.password_hash)) {
         return errorResponse("Incorrect password for this username.", 401);
       }
-      return jsonResponse({
-        ok: true,
-        isNew: false,
-        user: {
-          username: existing.username,
-          displayName: existing.display_name,
+      const token = await issueSessionToken(
+        context.env.DB,
+        existing.username,
+        existing.display_name,
+        context.env
+      );
+      return jsonResponse(
+        {
+          ok: true,
+          isNew: false,
+          token,
+          user: {
+            username: existing.username,
+            displayName: existing.display_name,
+          },
         },
-      });
+        200,
+        { "Set-Cookie": sessionCookieHeader(token, context.request) }
+      );
     }
 
     const saltBytes = new Uint8Array(16);
@@ -97,16 +147,25 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       .bind(usernameKey, rawUser, saltHex, passwordHash, new Date().toISOString())
       .run();
 
+    const token = await issueSessionToken(
+      context.env.DB,
+      usernameKey,
+      rawUser,
+      context.env
+    );
+
     return jsonResponse(
       {
         ok: true,
         isNew: true,
+        token,
         user: {
           username: usernameKey,
           displayName: rawUser,
         },
       },
-      201
+      201,
+      { "Set-Cookie": sessionCookieHeader(token, context.request) }
     );
   } catch (err) {
     return errorResponse(err instanceof Error ? err.message : "Login failed.", 500);

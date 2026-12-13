@@ -5,12 +5,12 @@ import {
 import {
   ensureSchema,
   errorResponse,
-  extractRequesterIdentity,
+  extractAuthenticatedRequester,
+  findMemberForAuth,
   jsonResponse,
   normalizeJoinCode,
   parseStoredTrip,
   persistTripTransaction,
-  validateTripExpensesOnServer,
   type PagesContext,
   type StoredTrip,
 } from "../_db";
@@ -23,7 +23,11 @@ export async function onRequestGet(
   }
   try {
     await ensureSchema(context.env.DB);
-    const requester = extractRequesterIdentity(context.request);
+    const requester = await extractAuthenticatedRequester(
+      context.request,
+      context.env.DB,
+      context.env
+    );
     if (!requester) {
       return errorResponse("Authentication required to view trip details.", 401);
     }
@@ -58,7 +62,11 @@ export async function onRequestPut(
   }
   try {
     await ensureSchema(context.env.DB);
-    const requester = extractRequesterIdentity(context.request);
+    const requester = await extractAuthenticatedRequester(
+      context.request,
+      context.env.DB,
+      context.env
+    );
     if (!requester) {
       return errorResponse("Authentication required to update a trip.", 401);
     }
@@ -73,11 +81,6 @@ export async function onRequestPut(
     const code = normalizeJoinCode(incoming.joinCode || "");
     if (code.length !== 6) {
       return errorResponse("Trip join code must be 6 characters.", 400);
-    }
-
-    const validationErr = validateTripExpensesOnServer(incoming);
-    if (validationErr) {
-      return errorResponse(validationErr, 400);
     }
 
     const existingRow = await context.env.DB.prepare("SELECT data FROM trips WHERE id = ?")
@@ -100,7 +103,8 @@ export async function onRequestPut(
         existingTrip.name !== incoming.name ||
         existingTrip.destination !== incoming.destination ||
         existingTrip.budgetINR !== incoming.budgetINR ||
-        Boolean(existingTrip.archived) !== Boolean(incoming.archived);
+        Boolean(existingTrip.archived) !== Boolean(incoming.archived) ||
+        Boolean(existingTrip.simplifyDebts ?? true) !== Boolean(incoming.simplifyDebts ?? true);
 
       if (codeChanged || metaChanged) {
         return errorResponse(
@@ -128,39 +132,55 @@ export async function onRequestPut(
       mergedMembers = [...incoming.members, ...newRemoteMembers];
     }
 
-    // Never allow a non-owner member to alter owner roles or mark other members as left
     if (callerRole !== "owner") {
-      const qLower = requester.toLowerCase();
+      const actor = findMemberForAuth(existingTrip, requester);
       mergedMembers = existingTrip.members.map((orig) => {
         const inc = incoming.members.find((m) => m.id === orig.id);
         if (!inc) return orig;
-        const isRequesterSelf =
-          orig.username?.toLowerCase() === qLower ||
-          orig.id.toLowerCase() === qLower ||
-          orig.name.toLowerCase() === qLower;
-        if (isRequesterSelf) {
+        if (actor && orig.id === actor.id) {
           return { ...orig, status: inc.status ?? orig.status, leftAt: inc.leftAt };
         }
         return orig;
       });
     }
 
-    let mergedExpenses = incoming.expenses;
-    const incomingExpIds = new Set(incoming.expenses.map((e) => e.id));
-    const hiddenPrivateOthers = existingTrip.expenses.filter(
-      (e) => e.isPrivate && !incomingExpIds.has(e.id)
-    );
-    if (hiddenPrivateOthers.length > 0) {
-      mergedExpenses = [...incoming.expenses, ...hiddenPrivateOthers];
-    }
-
+    // Financial records (expenses, settlements, activityLogs, notifications) MUST go
+    // through /api/expenses, /api/settlements, and /api/notifications so optimistic
+    // locking, RBAC, and server calculations cannot be bypassed via full-trip PUT.
     const tripToSave: StoredTrip = {
-      ...incoming,
+      ...existingTrip,
+      name: callerRole === "owner" ? incoming.name : existingTrip.name,
+      destination: callerRole === "owner" ? incoming.destination : existingTrip.destination,
+      country: callerRole === "owner" ? incoming.country : existingTrip.country,
+      originCity: callerRole === "owner" ? incoming.originCity : existingTrip.originCity,
+      originCoords: incoming.originCoords ?? existingTrip.originCoords,
+      destCoords: incoming.destCoords ?? existingTrip.destCoords,
+      startDate: callerRole === "owner" ? incoming.startDate : existingTrip.startDate,
+      endDate: callerRole === "owner" ? incoming.endDate : existingTrip.endDate,
+      status: callerRole === "owner" ? incoming.status : existingTrip.status,
+      archived: callerRole === "owner" ? incoming.archived : existingTrip.archived,
+      budgetINR: callerRole === "owner" ? incoming.budgetINR : existingTrip.budgetINR,
+      simplifyDebts:
+        callerRole === "owner"
+          ? incoming.simplifyDebts ?? existingTrip.simplifyDebts ?? true
+          : existingTrip.simplifyDebts ?? true,
+      categoryBudgetsINR:
+        callerRole === "owner"
+          ? incoming.categoryBudgetsINR ?? existingTrip.categoryBudgetsINR
+          : existingTrip.categoryBudgetsINR,
       joinCode: code,
-      ownerUsername: existingTrip.ownerUsername,
-      ownerMemberId: existingTrip.ownerMemberId,
+      heroImage: incoming.heroImage !== undefined ? incoming.heroImage : existingTrip.heroImage,
+      notes: incoming.notes,
+      days: incoming.days,
+      packingTasks: incoming.packingTasks,
+      customCategories: incoming.customCategories ?? existingTrip.customCategories,
+      savedSplitPresets: incoming.savedSplitPresets ?? existingTrip.savedSplitPresets,
       members: mergedMembers,
-      expenses: mergedExpenses,
+      expenses: existingTrip.expenses,
+      settlements: existingTrip.settlements,
+      activityLogs: existingTrip.activityLogs,
+      notifications: existingTrip.notifications,
+      reminderLastSent: existingTrip.reminderLastSent,
     };
 
     await persistTripTransaction(context.env.DB, tripToSave);
@@ -178,7 +198,11 @@ export async function onRequestDelete(
   }
   try {
     await ensureSchema(context.env.DB);
-    const requester = extractRequesterIdentity(context.request);
+    const requester = await extractAuthenticatedRequester(
+      context.request,
+      context.env.DB,
+      context.env
+    );
     if (!requester) {
       return errorResponse("Authentication required to delete a trip.", 401);
     }
@@ -221,11 +245,17 @@ export async function onRequestDelete(
           "DELETE FROM expense_shares WHERE expense_id IN (SELECT id FROM expenses WHERE trip_id = ?)"
         )
         .bind(id),
+      context.env.DB.prepare("DELETE FROM expense_comments WHERE trip_id = ?").bind(id),
+      context.env.DB.prepare("DELETE FROM expense_disputes WHERE trip_id = ?").bind(id),
+      context.env.DB.prepare("DELETE FROM expense_versions WHERE trip_id = ?").bind(id),
       context.env.DB.prepare("DELETE FROM expenses WHERE trip_id = ?").bind(id),
       context.env.DB.prepare("DELETE FROM settlements WHERE trip_id = ?").bind(id),
       context.env.DB.prepare("DELETE FROM expense_categories WHERE trip_id = ?").bind(id),
+      context.env.DB.prepare("DELETE FROM category_budgets WHERE trip_id = ?").bind(id),
+      context.env.DB.prepare("DELETE FROM saved_split_presets WHERE trip_id = ?").bind(id),
       context.env.DB.prepare("DELETE FROM trip_members WHERE trip_id = ?").bind(id),
       context.env.DB.prepare("DELETE FROM expense_audit_logs WHERE trip_id = ?").bind(id),
+      context.env.DB.prepare("DELETE FROM notification_reads WHERE trip_id = ?").bind(id),
       context.env.DB.prepare("DELETE FROM trip_notifications WHERE trip_id = ?").bind(id),
       context.env.DB.prepare("DELETE FROM trips WHERE id = ?").bind(id),
     ];

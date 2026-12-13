@@ -95,7 +95,11 @@ export function buildTripExpensesCsv(trip: Trip): string {
       .join(",")
   );
 
-  for (const raw of trip.expenses) {
+  const visibleExpenses = trip.expenses.filter(
+    (e) => !e.isPrivate || e.createdById === ledger.selfId || e.paidById === ledger.selfId
+  );
+
+  for (const raw of visibleExpenses) {
     const exp = normalizeExpenseRecord(raw, base);
     const paidMap = getExpensePaidMapMinor(exp, base);
     const shareMap = getExpenseShareMapMinor(exp, base);
@@ -133,11 +137,12 @@ export function buildTripExpensesCsv(trip: Trip): string {
 
   // 4. Category Breakdown
   const catTotals = new Map<string, number>();
-  for (const raw of trip.expenses) {
+  for (const raw of visibleExpenses) {
     const exp = normalizeExpenseRecord(raw, base);
     if (exp.isPersonal) continue;
     const key = catLabel(exp.category);
-    catTotals.set(key, (catTotals.get(key) ?? 0) + (exp.baseAmountMinor ?? 0));
+    const sign = exp.isRefund ? -1 : 1;
+    catTotals.set(key, (catTotals.get(key) ?? 0) + sign * (exp.baseAmountMinor ?? 0));
   }
   lines.push(["Category", `Shared Total (${base})`].map(csvCell).join(","));
   for (const [label, amt] of catTotals.entries()) {
@@ -159,7 +164,15 @@ export function buildTripExpensesCsv(trip: Trip): string {
         memberName(st.toMemberId),
         formatMinorMoney(st.baseAmountMinor, base),
         st.method.toUpperCase(),
-        st.status === "confirmed" ? "Confirmed" : "Pending confirmation",
+        st.status === "confirmed"
+          ? "Confirmed"
+          : st.status === "rejected"
+            ? "Rejected"
+            : st.status === "cancelled"
+              ? "Cancelled"
+              : st.status === "reversed"
+                ? "Reversed"
+                : "Pending confirmation",
         st.referenceId ?? "",
         st.notes ?? "",
       ]
@@ -193,18 +206,13 @@ function esc(value: unknown): string {
     .replace(/"/g, "&quot;");
 }
 
-export function openPrintableExpenseSummary(trip: Trip): void {
+export function buildPrintableExpenseHtml(trip: Trip): string {
   const ledger = computeFinancialLedger(trip);
   const base = ledger.baseCurrency;
   const allCats = mergeTripCategories(EXPENSE_CATEGORIES, trip.customCategories);
   const catLabel = (id: string) => allCats.find((c) => c.id === id)?.label ?? id;
   const memberName = (id: string) =>
     trip.members.find((m) => m.id === id)?.name ?? id;
-
-  const win = window.open("", "_blank", "width=960,height=800");
-  if (!win) {
-    throw new Error("Pop-up blocked — allow pop-ups to open the printable PDF summary.");
-  }
 
   const memberRows = trip.members
     .map(
@@ -230,14 +238,55 @@ export function openPrintableExpenseSummary(trip: Trip): void {
           )
           .join("");
 
-  const expenseRows = trip.expenses
+  const visibleExpenses = trip.expenses.filter(
+    (e) => !e.isPrivate || e.createdById === ledger.selfId || e.paidById === ledger.selfId
+  );
+
+  const catTotals = new Map<string, number>();
+  for (const raw of visibleExpenses) {
+    const exp = normalizeExpenseRecord(raw, base);
+    if (exp.isPersonal) continue;
+    const key = catLabel(exp.category);
+    const sign = exp.isRefund ? -1 : 1;
+    catTotals.set(key, (catTotals.get(key) ?? 0) + sign * (exp.baseAmountMinor ?? 0));
+  }
+  const categoryRows =
+    catTotals.size === 0
+      ? `<tr><td colspan="2">No shared category expenses yet.</td></tr>`
+      : Array.from(catTotals.entries())
+          .sort((a, b) => b[1] - a[1])
+          .map(
+            ([label, amt]) => `<tr>
+              <td>${esc(label)}</td>
+              <td>${esc(formatMinorMoney(amt, base))}</td>
+            </tr>`
+          )
+          .join("");
+
+  const settlementRows =
+    (trip.settlements ?? []).length === 0
+      ? `<tr><td colspan="6">No settlements recorded.</td></tr>`
+      : (trip.settlements ?? [])
+          .map(
+            (st) => `<tr>
+              <td>${esc(new Date(st.settledAt).toLocaleDateString())}</td>
+              <td>${esc(memberName(st.fromMemberId))}</td>
+              <td>${esc(memberName(st.toMemberId))}</td>
+              <td>${esc(st.method.toUpperCase())}</td>
+              <td>${esc(st.status.replace(/_/g, " "))}</td>
+              <td><strong>${esc(formatMinorMoney(st.baseAmountMinor, base))}</strong></td>
+            </tr>`
+          )
+          .join("");
+
+  const expenseRows = visibleExpenses
     .map((raw) => {
       const exp = normalizeExpenseRecord(raw, base);
       const paid = getExpensePaidMapMinor(exp, base);
       const shares = getExpenseShareMapMinor(exp, base);
       return `<tr>
         <td>Day ${esc(exp.dayNumber)}<br><small>${esc((exp.expenseAt ?? exp.dateLabel).slice(0, 10))}</small></td>
-        <td><strong>${esc(exp.title)}</strong>${exp.isPersonal ? " <small>(Personal)</small>" : ""}${exp.location ? `<br><small>${esc(exp.location)}</small>` : ""}</td>
+        <td><strong>${esc(exp.title)}</strong>${exp.isRefund ? " <small>(Refund)</small>" : ""}${exp.isPersonal ? " <small>(Personal)</small>" : ""}${exp.location ? `<br><small>${esc(exp.location)}</small>` : ""}</td>
         <td>${esc(catLabel(exp.category))}</td>
         <td>${esc(exp.splitMethod ?? "equal")}</td>
         <td>${esc(Object.entries(paid).map(([id, a]) => `${memberName(id)}: ${formatMinorMoney(a, base)}`).join(", "))}</td>
@@ -247,7 +296,7 @@ export function openPrintableExpenseSummary(trip: Trip): void {
     })
     .join("");
 
-  const html = `<!doctype html>
+  return `<!doctype html>
   <html>
     <head>
       <meta charset="utf-8" />
@@ -280,11 +329,23 @@ export function openPrintableExpenseSummary(trip: Trip): void {
       <table><thead><tr><th>Member</th><th>Paid</th><th>Share</th><th>Net Balance</th></tr></thead><tbody>${memberRows}</tbody></table>
       <h2>Suggested Settlements</h2>
       <table><thead><tr><th>From</th><th>To</th><th>Amount</th></tr></thead><tbody>${transferRows}</tbody></table>
-      <h2>Expense History (${trip.expenses.length})</h2>
+      <h2>Category Breakdown</h2>
+      <table><thead><tr><th>Category</th><th>Shared Total</th></tr></thead><tbody>${categoryRows}</tbody></table>
+      <h2>Settlement History (${(trip.settlements ?? []).length})</h2>
+      <table><thead><tr><th>Date</th><th>From</th><th>To</th><th>Method</th><th>Status</th><th>Amount</th></tr></thead><tbody>${settlementRows}</tbody></table>
+      <h2>Expense History (${visibleExpenses.length})</h2>
       <table><thead><tr><th>When</th><th>Expense</th><th>Category</th><th>Split</th><th>Paid By</th><th>Shares</th><th>Total</th></tr></thead><tbody>${expenseRows}</tbody></table>
     </body>
   </html>`;
+}
 
+export function openPrintableExpenseSummary(trip: Trip): void {
+  const win = window.open("", "_blank", "width=960,height=800");
+  if (!win) {
+    throw new Error("Pop-up blocked — allow pop-ups to open the printable PDF summary.");
+  }
+
+  const html = buildPrintableExpenseHtml(trip);
   win.document.open();
   win.document.write(html);
   win.document.close();

@@ -2,12 +2,18 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   calculateSplitAllocations,
+  computeBilateralBreakdown,
   computeFinancialLedger,
+  computeRawPairwiseDebts,
   filterTripForRequester,
   isTripOwner,
   resolveTripRole,
   toMinorUnits,
 } from "../src/lib/expense-engine.ts";
+import {
+  buildPrintableExpenseHtml,
+  buildTripExpensesCsv,
+} from "../src/lib/expense-export.ts";
 import { generateJoinCode, normalizeJoinCode } from "../src/lib/join-code.ts";
 import { parseReceiptText } from "../src/lib/receipt-ocr.ts";
 import type { SettlementRecord, Traveler, Trip, TripExpense } from "../src/types/trip.ts";
@@ -545,5 +551,229 @@ describe("Expense Split Calculation & Validation Engine", () => {
     assert.equal(isTripOwner(trip, "bob"), false);
     assert.equal(resolveTripRole(trip, "stranger"), null);
     assert.equal(isTripOwner(trip, "stranger"), false);
+
+    // Display-name collision prevented on cloud accounts with usernames
+    const aliceMemberTrip: Trip = {
+      ...makeTrip([
+        { id: "u1", name: "Alice", username: "alice_real", initials: "AL", role: "member", status: "active" },
+        { id: "u2", name: "Owner", username: "owner1", initials: "OW", role: "owner", status: "active" },
+      ]),
+      ownerUsername: "owner1",
+      ownerMemberId: "u2",
+    };
+    assert.equal(resolveTripRole(aliceMemberTrip, "Alice"), null);
+    assert.equal(resolveTripRole(aliceMemberTrip, "alice_real"), "member");
+  });
+
+  it("handles refunds with zero-sum invariant and computes bilateral member breakdowns accurately", () => {
+    const members = makeMembers(2);
+    const expenses: TripExpense[] = [
+      {
+        id: "e1",
+        title: "Hotel",
+        amountINR: 2000,
+        category: "stay",
+        subCategory: "Accommodation",
+        paidById: "usr-1",
+        splitType: "equal",
+        splitWithIds: ["usr-1", "usr-2"],
+        payers: [{ memberId: "usr-1", paidMinor: 200000 }],
+        shares: [
+          { memberId: "usr-1", shareMinor: 100000, included: true },
+          { memberId: "usr-2", shareMinor: 100000, included: true },
+        ],
+        splitMethod: "equal",
+        baseCurrency: "INR",
+        baseAmountMinor: 200000,
+        originalCurrency: "INR",
+        originalAmountMinor: 200000,
+        exchangeRate: 1,
+        dayNumber: 1,
+        dateLabel: "10 Dec",
+      },
+      {
+        id: "e2",
+        title: "Hotel cashback refund",
+        amountINR: 400,
+        category: "stay",
+        subCategory: "Accommodation",
+        paidById: "usr-1",
+        splitType: "equal",
+        splitWithIds: ["usr-1", "usr-2"],
+        payers: [{ memberId: "usr-1", paidMinor: 40000 }],
+        shares: [
+          { memberId: "usr-1", shareMinor: 20000, included: true },
+          { memberId: "usr-2", shareMinor: 20000, included: true },
+        ],
+        splitMethod: "equal",
+        isRefund: true,
+        refundOfExpenseId: "e1",
+        baseCurrency: "INR",
+        baseAmountMinor: 40000,
+        originalCurrency: "INR",
+        originalAmountMinor: 40000,
+        exchangeRate: 1,
+        dayNumber: 1,
+        dateLabel: "11 Dec",
+      },
+    ];
+    const settlements: SettlementRecord[] = [
+      {
+        id: "s1",
+        fromMemberId: "usr-2",
+        toMemberId: "usr-1",
+        amountMinor: 30000,
+        currency: "INR",
+        exchangeRate: 1,
+        baseAmountMinor: 30000,
+        method: "upi",
+        settledAt: "2026-12-11T10:00:00Z",
+        status: "confirmed",
+      },
+      {
+        id: "s2",
+        fromMemberId: "usr-2",
+        toMemberId: "usr-1",
+        amountMinor: 20000,
+        currency: "INR",
+        exchangeRate: 1,
+        baseAmountMinor: 20000,
+        method: "cash",
+        settledAt: "2026-12-11T12:00:00Z",
+        status: "rejected",
+      },
+    ];
+    const trip = makeTrip(members, expenses, settlements);
+    const ledger = computeFinancialLedger(trip);
+    // Shared spend = 2000 - 400 = 1600 INR (160000 minor)
+    assert.equal(ledger.totalSharedSpentBaseMinor, 160000);
+    // Net obligations: usr-2 originally owed 1000, refund reduced 200 -> 800 owed; confirmed 300 -> 500 owed
+    assert.equal(ledger.netByMemberBaseMinor["usr-1"], 50000);
+    assert.equal(ledger.netByMemberBaseMinor["usr-2"], -50000);
+    assert.equal(
+      ledger.netByMemberBaseMinor["usr-1"] + ledger.netByMemberBaseMinor["usr-2"],
+      0
+    );
+
+    const bilateral = computeBilateralBreakdown(trip, "usr-1", "usr-2");
+    assert.equal(bilateral.netBalanceMinor, 50000);
+    assert.equal(bilateral.confirmedSettlementNetMinor, -30000);
+    assert.equal(bilateral.sharedExpenses.length, 2);
+    assert.equal(bilateral.settlements.length, 2);
+
+    const rawDebts = computeRawPairwiseDebts(
+      expenses,
+      settlements.filter((s) => s.status === "confirmed"),
+      members,
+      "INR"
+    );
+    assert.equal(rawDebts.length, 1);
+    assert.equal(rawDebts[0].from.id, "usr-2");
+    assert.equal(rawDebts[0].to.id, "usr-1");
+    assert.equal(rawDebts[0].amountMinor, 50000);
+  });
+
+  it("exports CSV & printable PDF HTML with category breakdown & settlement history while hiding other members' private expenses", () => {
+    const members = makeMembers(2);
+    const sharedExp: TripExpense = {
+      id: "exp-pub",
+      title: "Group Taxi",
+      amountINR: 600,
+      category: "taxi",
+      subCategory: "Cab",
+      paidById: "usr-1",
+      splitType: "equal",
+      splitWithIds: ["usr-1", "usr-2"],
+      payers: [{ memberId: "usr-1", paidMinor: 60000 }],
+      shares: [
+        { memberId: "usr-1", shareMinor: 30000, included: true },
+        { memberId: "usr-2", shareMinor: 30000, included: true },
+      ],
+      splitMethod: "equal",
+      baseCurrency: "INR",
+      baseAmountMinor: 60000,
+      originalCurrency: "INR",
+      originalAmountMinor: 60000,
+      exchangeRate: 1,
+      dayNumber: 1,
+      dateLabel: "10 Dec",
+    };
+    const privateOtherExp: TripExpense = {
+      id: "exp-priv-other",
+      title: "SECRET_OTHER_PURCHASE",
+      amountINR: 900,
+      category: "shopping",
+      subCategory: "Gift",
+      paidById: "usr-2",
+      createdById: "usr-2",
+      splitType: "selected",
+      splitWithIds: ["usr-2"],
+      payers: [{ memberId: "usr-2", paidMinor: 90000 }],
+      shares: [{ memberId: "usr-2", shareMinor: 90000, included: true }],
+      splitMethod: "personal",
+      isPersonal: true,
+      isPrivate: true,
+      baseCurrency: "INR",
+      baseAmountMinor: 90000,
+      originalCurrency: "INR",
+      originalAmountMinor: 90000,
+      exchangeRate: 1,
+      dayNumber: 1,
+      dateLabel: "10 Dec",
+    };
+    const settlements: SettlementRecord[] = [
+      {
+        id: "stl-exp-1",
+        fromMemberId: "usr-2",
+        toMemberId: "usr-1",
+        amountMinor: 15000,
+        currency: "INR",
+        exchangeRate: 1,
+        baseAmountMinor: 15000,
+        method: "upi",
+        settledAt: "2026-12-11T09:00:00Z",
+        status: "confirmed",
+      },
+    ];
+    const trip = makeTrip(members, [sharedExp, privateOtherExp], settlements);
+
+    const csv = buildTripExpensesCsv(trip);
+    assert.match(csv, /Group Taxi/);
+    assert.doesNotMatch(csv, /SECRET_OTHER_PURCHASE/);
+    assert.match(csv, /Taxi/);
+    assert.match(csv, /Confirmed/);
+
+    const html = buildPrintableExpenseHtml(trip);
+    assert.match(html, /Group Taxi/);
+    assert.doesNotMatch(html, /SECRET_OTHER_PURCHASE/);
+    assert.match(html, /Category Breakdown/);
+    assert.match(html, /Settlement History \(1\)/);
+  });
+
+  it("handles fractional weighted shares and preserves FX conversion zero-sum across currencies", () => {
+    const res = calculateSplitAllocations({
+      totalOriginalMinor: 10000, // €100.00
+      originalCurrency: "EUR",
+      baseCurrency: "INR",
+      exchangeRate: 92.5,
+      splitMethod: "shares",
+      payers: [{ memberId: "usr-1", paidOriginalMinor: 10000 }],
+      participantIds: ["usr-1", "usr-2", "usr-3"],
+      sharesByMember: {
+        "usr-1": 1.5,
+        "usr-2": 0.5,
+        "usr-3": 2,
+      },
+    });
+    assert.equal(res.valid, true);
+    // Original 1.5/4=37.50, 0.5/4=12.50, 2/4=50.00 EUR
+    assert.equal(res.allocatedOriginalByMember["usr-1"], 3750);
+    assert.equal(res.allocatedOriginalByMember["usr-2"], 1250);
+    assert.equal(res.allocatedOriginalByMember["usr-3"], 5000);
+    // Converted INR minor units sum strictly to totalBaseMinor
+    const sumBaseShares = res.shares.reduce((s, sh) => s + sh.shareMinor, 0);
+    const sumBasePayers = res.payers.reduce((s, p) => s + p.paidMinor, 0);
+    assert.equal(sumBaseShares, res.totalBaseMinor);
+    assert.equal(sumBasePayers, res.totalBaseMinor);
   });
 });
