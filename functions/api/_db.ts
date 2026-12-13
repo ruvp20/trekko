@@ -44,7 +44,6 @@ const NUM_CHARS = "23456789";
 
 let schemaReady = false;
 let cachedHmacSecret: string | null = null;
-const ephemeralFallbackSecret = toHex(crypto.getRandomValues(new Uint8Array(32)));
 
 export function toHex(bytes: ArrayBuffer | Uint8Array): string {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -193,7 +192,7 @@ async function getHmacSecret(db: D1Database, env?: Env): Promise<string> {
     cachedHmacSecret = confirm?.value || generated;
     return cachedHmacSecret;
   } catch {
-    cachedHmacSecret = ephemeralFallbackSecret;
+    cachedHmacSecret = toHex(crypto.getRandomValues(new Uint8Array(32)));
     return cachedHmacSecret;
   }
 }
