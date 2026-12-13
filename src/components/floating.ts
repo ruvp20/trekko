@@ -156,6 +156,7 @@ export function useDismiss(open: boolean, onDismiss: (reason: "escape" | "outsid
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      e.preventDefault();
       e.stopPropagation();
       latest.current.onDismiss("escape");
     };
@@ -164,10 +165,10 @@ export function useDismiss(open: boolean, onDismiss: (reason: "escape" | "outsid
       if (latest.current.refs.some((r) => r.current?.contains(target))) return;
       latest.current.onDismiss("outside");
     };
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onDown, true);
     return () => {
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onDown, true);
     };
   }, [open]);

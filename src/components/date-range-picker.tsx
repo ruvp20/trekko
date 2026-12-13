@@ -1,8 +1,11 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { themeVars } from "./floating";
 import { NumberRoll } from "./number-roll";
+import { usePortalTarget } from "./portal-root";
 import { TextMorph } from "./text-morph";
 
 /* ─────────────────────────────────────────────────────────
@@ -155,9 +158,19 @@ export function DateRangePicker({
   const [draft, setDraft] = React.useState<DateRange | null>(() => committed && order(committed.start, committed.end));
   const [anchor, setAnchor] = React.useState<Date | null>(null);
   const [hover, setHover] = React.useState<Date | null>(null);
-  const [month, setMonth] = React.useState(() => monthOf(committed?.end ?? today));
-  const [focusDay, setFocusDay] = React.useState<Date>(() => day(committed?.end ?? today));
-  const [frame, setFrame] = React.useState({ shift: 0, left: 0, right: 0, max: 0 });
+  const [month, setMonth] = React.useState(() => monthOf(committed?.start ?? committed?.end ?? today));
+  const [focusDay, setFocusDay] = React.useState<Date>(() => day(committed?.start ?? committed?.end ?? today));
+  const [frame, setFrame] = React.useState({
+    left: -9999,
+    top: -9999,
+    side: "bottom" as "top" | "bottom",
+    pillLeft: 0,
+    pillRight: 0,
+    pillHeight: 36,
+    max: 0,
+    ready: false,
+  });
+  const [vars, setVars] = React.useState<React.CSSProperties>({});
   const [mark, setMark] = React.useState({ x: 0, y: 0, w: 0, h: 0, on: false, slide: false });
   const [announce, setAnnounce] = React.useState("");
   const rootRef = React.useRef<HTMLDivElement>(null);
@@ -169,6 +182,7 @@ export function DateRangePicker({
   const focusGrid = React.useRef(false);
   const isOpen = phase === "open" || phase === "opening";
   const mounted = phase !== "closed";
+  const portalTarget = usePortalTarget(rootRef, mounted);
   const nights = unit === "nights";
   const lo = min ? day(min) : null;
   const hi = max ? day(max) : null;
@@ -185,18 +199,19 @@ export function DateRangePicker({
   const weeks = React.useMemo(() => weeksOf(month, weekStartsOn), [month, weekStartsOn]);
 
   const begin = () => {
+    const focusStart = committed?.start ?? committed?.end ?? today;
     setDraft(committed && order(committed.start, committed.end));
     setAnchor(null);
     setHover(null);
-    setMonth(monthOf(committed?.end ?? today));
-    setFocusDay(day(committed?.end ?? today));
+    setMonth(monthOf(focusStart));
+    setFocusDay(day(focusStart));
     setPhase("opening");
   };
   const end = () => setPhase((p) => (p === "closed" ? p : "closing"));
   const request = (next: boolean, returnFocus = true) => {
     if (openProp === undefined) (next ? begin : end)();
     onOpenChange?.(next);
-    if (!next && returnFocus) triggerRef.current?.focus();
+    if (!next && returnFocus) triggerRef.current?.focus({ preventScroll: true });
   };
 
   // Controlled: follow the open prop as soon as it changes.
@@ -207,41 +222,62 @@ export function DateRangePicker({
     if (openProp === false && isOpen) end();
   }
 
-  // Before the panel shows: keep it inside the screen and any box that clips it (narrowing it if it
-  // has to), and find the pill's footprint inside it to unfold from.
+  // Keep panel inside the screen and top-layer modal, flipping above the pill when tight below.
   const place = React.useCallback(() => {
     const panel = panelRef.current;
     const trigger = triggerRef.current;
     if (!panel || !trigger) return;
-    let lo = 0;
-    let hi = window.innerWidth;
-    for (let el = rootRef.current?.parentElement; el && el !== document.body; el = el.parentElement) {
-      if (getComputedStyle(el).overflowX === "visible") continue;
-      const r = el.getBoundingClientRect();
-      lo = Math.max(lo, r.left);
-      hi = Math.min(hi, r.right);
-    }
     const edge = 8;
-    const max = Math.max(240, hi - lo - edge * 2);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const max = Math.max(240, vw - edge * 2);
     panel.style.maxWidth = `${max}px`;
-    setFrame((f) => {
-      const p = panel.getBoundingClientRect();
-      const left = p.left - f.shift;
-      let shift = 0;
-      if (left + p.width > hi - edge) shift = hi - edge - p.width - left;
-      if (left + shift < lo + edge) shift = lo + edge - left;
-      const t = trigger.getBoundingClientRect();
-      return { shift, max, left: Math.max(0, t.left - (left + shift)), right: Math.max(0, left + shift + p.width - t.right) };
-    });
-  }, []);
+
+    const t = trigger.getBoundingClientRect();
+    const p = panel.getBoundingClientRect();
+    const pw = p.width || Math.min(presets.length ? 400 : 292, max);
+    const ph = p.height || 340;
+    const desiredLeft = align === "end" ? t.right - pw : t.left;
+    const left = Math.round(Math.max(edge, Math.min(vw - edge - pw, desiredLeft)));
+    const spaceBelow = vh - t.bottom - edge;
+    const spaceAbove = t.top - edge;
+    const side: "top" | "bottom" =
+      spaceBelow < ph + 8 && spaceAbove > spaceBelow ? "top" : "bottom";
+    const rawTop = side === "bottom" ? t.bottom + 8 : t.top - 8 - ph;
+    const top = Math.round(Math.max(edge, Math.min(vh - edge - ph, rawTop)));
+    const pillLeft = Math.max(0, Math.round(t.left - left));
+    const pillRight = Math.max(0, Math.round(left + pw - t.right));
+    const pillHeight = Math.round(t.height || 36);
+
+    setFrame((f) =>
+      f.left === left &&
+      f.top === top &&
+      f.side === side &&
+      f.max === max &&
+      f.pillLeft === pillLeft &&
+      f.pillRight === pillRight &&
+      f.pillHeight === pillHeight &&
+      f.ready
+        ? f
+        : { left, top, side, max, pillLeft, pillRight, pillHeight, ready: true }
+    );
+  }, [align, presets.length]);
+
   React.useLayoutEffect(() => {
-    if (phase === "opening" || (phase === "open" && frame.left === 0 && frame.right === 0)) place();
-  }, [phase, place, frame.left, frame.right]);
-  React.useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !portalTarget) return;
+    setVars(themeVars(rootRef.current));
+    place();
+    const panel = panelRef.current;
+    const ro = panel ? new ResizeObserver(place) : null;
+    if (panel && ro) ro.observe(panel);
+    window.addEventListener("scroll", place, { capture: true, passive: true });
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [mounted, place]);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("scroll", place, { capture: true });
+      window.removeEventListener("resize", place);
+    };
+  }, [mounted, portalTarget, place]);
 
   // Opening grows the panel on the next frame; closing folds it back, then unmounts it.
   React.useEffect(() => {
@@ -259,14 +295,31 @@ export function DateRangePicker({
     }
   }, [phase, reduced]);
 
+  const requestRef = React.useRef(request);
+  React.useLayoutEffect(() => {
+    requestRef.current = request;
+  });
+
   React.useEffect(() => {
     if (!mounted) return;
     const onDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) request(false, false);
+      const target = e.target as Node;
+      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      requestRef.current(false, false);
     };
-    window.addEventListener("pointerdown", onDown);
-    return () => window.removeEventListener("pointerdown", onDown);
-  });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      requestRef.current(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [mounted]);
 
   // Keyboard moves (and opening from the pill) put focus on the day; clicks elsewhere leave it alone.
   React.useEffect(() => {
@@ -382,19 +435,16 @@ export function DateRangePicker({
   const monthKey = `${month.getFullYear()}-${month.getMonth()}`;
   const prevOff = Boolean(lo && month <= monthOf(lo));
   const nextOff = Boolean(hi && month >= monthOf(hi));
-  const closedClip = `inset(0 ${frame.right}px calc(100% - 36px) ${frame.left}px round 18px)`;
+  const closedClip =
+    frame.side === "top"
+      ? `inset(calc(100% - ${frame.pillHeight}px) ${frame.pillRight}px 0 ${frame.pillLeft}px round 18px)`
+      : `inset(0 ${frame.pillRight}px calc(100% - ${frame.pillHeight}px) ${frame.pillLeft}px round 18px)`;
 
   return (
     <div
       ref={rootRef}
       className={`relative inline-block ${className}`}
       {...props}
-      onKeyDown={(e) => {
-        props.onKeyDown?.(e);
-        if (e.key !== "Escape" || !isOpen) return;
-        e.stopPropagation();
-        request(false);
-      }}
     >
       <button
         ref={triggerRef}
@@ -417,27 +467,32 @@ export function DateRangePicker({
         />
       </button>
 
-      {mounted && (
-        <div
-          ref={panelRef}
-          id={`${id}-panel`}
-          role="dialog"
-          aria-label="Choose dates"
-          className={`@container absolute top-full z-50 mt-2 rounded-[20px] border border-border bg-popover text-popover-foreground ${align === "end" ? "right-0" : "left-0"} ${
-            presets.length ? "w-[min(400px,calc(100vw-24px))]" : "w-[min(292px,calc(100vw-24px))]"
-          }`}
-          style={{
-            translate: `${frame.shift}px 0`,
-            maxWidth: frame.max || undefined,
-            clipPath: phase === "open" ? "inset(0 0 0 0 round 20px)" : closedClip,
-            opacity: phase === "open" ? 1 : 0,
-            transition: reduced
-              ? "none"
-              : phase === "closing"
-                ? `clip-path 240ms ${EASE}, opacity 180ms ${EASE} 40ms`
-                : `clip-path 440ms ${EASE}, opacity 200ms ${EASE}`,
-          }}
-        >
+      {mounted &&
+        portalTarget &&
+        createPortal(
+          <div
+            ref={panelRef}
+            id={`${id}-panel`}
+            role="dialog"
+            aria-label="Choose dates"
+            className={`@container fixed left-0 top-0 z-[80] rounded-[20px] border border-border bg-popover text-popover-foreground shadow-[0_14px_40px_rgba(6,64,43,0.16)] ${
+              presets.length ? "w-[min(400px,calc(100vw-24px))]" : "w-[min(292px,calc(100vw-24px))]"
+            }`}
+            style={{
+              ...vars,
+              left: frame.left,
+              top: frame.top,
+              maxWidth: frame.max || undefined,
+              clipPath: phase === "open" ? "inset(0 0 0 0 round 20px)" : closedClip,
+              opacity: phase === "open" ? 1 : 0,
+              pointerEvents: isOpen ? "auto" : "none",
+              transition: reduced
+                ? "none"
+                : phase === "closing"
+                  ? `clip-path 240ms ${EASE}, opacity 180ms ${EASE} 40ms`
+                  : `clip-path 440ms ${EASE}, opacity 200ms ${EASE}`,
+            }}
+          >
           <div
             className={`grid p-2 [--cell:min(40px,calc((100cqw_-_26px)/7))] [--dot:calc(var(--cell)_-_6px)] ${
               presets.length ? "@min-[390px]:grid-cols-[112px_1fr] @min-[390px]:[--cell:36px]" : ""
@@ -640,8 +695,9 @@ export function DateRangePicker({
           <p className="sr-only" role="status">
             {announce}
           </p>
-        </div>
-      )}
+        </div>,
+          portalTarget
+        )}
     </div>
   );
 }

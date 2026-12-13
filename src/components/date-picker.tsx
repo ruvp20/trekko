@@ -156,6 +156,7 @@ export function DatePicker({
   const anchor = React.useRef<HTMLDivElement>(null);
   const surface = React.useRef<HTMLDivElement>(null);
   const grid = React.useRef<HTMLDivElement>(null);
+  const focusGridRef = React.useRef(false);
   const { mounted, shown } = usePresence(open, 180);
   const portalTarget = usePortalTarget(anchor, mounted);
   const place = useFloating({ open: mounted && Boolean(portalTarget), anchor, floating: surface, side: "bottom", align: "start", offset: 6 });
@@ -191,11 +192,12 @@ export function DatePicker({
     commit(parsed);
   };
 
-  const openCalendar = () => {
+  const openCalendar = (focusGrid = true) => {
     const start = current ?? today ?? localToday();
     setView(monthOf(start));
     setFocusDay(start);
     setDir(0);
+    focusGridRef.current = focusGrid;
     setOpen(true);
   };
   const close = (refocus: boolean) => {
@@ -252,9 +254,10 @@ export function DatePicker({
     );
   }, [view, dir, reduced]);
 
-  // Keep keyboard focus on the focused day once the calendar is up.
+  // Keep keyboard focus on the focused day once opened via button/keyboard.
   React.useEffect(() => {
-    if (!open || !shown || !focusDay) return;
+    if (!open || !shown || !focusDay || !focusGridRef.current) return;
+    focusGridRef.current = false;
     grid.current?.querySelector<HTMLElement>(`[data-day="${focusDay}"]`)?.focus({ preventScroll: true });
   }, [open, shown, focusDay, view]);
 
@@ -305,6 +308,9 @@ export function DatePicker({
               setDraft(e.target.value);
               setBadInput(false);
             }}
+            onClick={() => {
+              if (!open) openCalendar(false);
+            }}
             onBlur={(e) => {
               if (!surface.current?.contains(e.relatedTarget as Node)) settle();
             }}
@@ -314,7 +320,7 @@ export function DatePicker({
                 settle();
               } else if (e.key === "ArrowDown" && e.altKey) {
                 e.preventDefault();
-                openCalendar();
+                openCalendar(true);
               }
             }}
             className="h-full min-w-0 flex-1 bg-transparent pl-4 pr-1 outline-none placeholder:text-muted-foreground/70"
@@ -325,7 +331,7 @@ export function DatePicker({
             aria-haspopup="dialog"
             aria-expanded={open}
             disabled={disabled}
-            onClick={() => (open ? close(false) : openCalendar())}
+            onClick={() => (open ? close(false) : openCalendar(true))}
             className={`mr-1 flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground cursor-pointer hover:bg-accent hover:text-foreground ${INTERACTION_PRESS} ${INTERACTION_FOCUS}`}
           >
             <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className="size-3.5">
@@ -342,7 +348,7 @@ export function DatePicker({
             ref={surface}
             role="dialog"
             aria-label="Choose date"
-            className="fixed left-0 top-0 z-[55] w-[284px] rounded-[18px] bg-popover p-3 text-popover-foreground shadow-[0_0_0_1px_var(--border)]"
+            className="fixed left-0 top-0 z-[80] w-[284px] max-w-[calc(100vw-16px)] rounded-[18px] bg-popover p-3 text-popover-foreground shadow-[0_12px_36px_rgba(6,64,43,0.16),0_0_0_1px_var(--border)]"
             style={{ ...vars, left: place.x, top: place.y, transformOrigin: place.origin, ...enterStyle(shown, place.side, reduced) }}
           >
             <div className="mb-2 flex items-center justify-between pl-2">

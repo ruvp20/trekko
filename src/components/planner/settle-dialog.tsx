@@ -4,9 +4,11 @@ import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { Checkbox } from "@/components/checkbox";
 import { CurrencyInput } from "@/components/currency-input";
+import { DatePicker } from "@/components/date-picker";
 import { Dialog } from "@/components/dialog";
 import { Input } from "@/components/input";
 import { Select } from "@/components/select";
+import { TimePicker } from "@/components/time-picker";
 import { CURRENCIES } from "@/data/constants";
 import {
   convertMinorUnits,
@@ -90,9 +92,14 @@ function SettleUpFormBody({
   const [notes, setNotes] = React.useState(
     () => (preset?.reimbursementExpenseId ? "Reimbursement payment" : "")
   );
-  const [settledAt, setSettledAt] = React.useState(() =>
-    new Date().toISOString().slice(0, 16)
-  );
+  const [settledDate, setSettledDate] = React.useState(() => {
+    const n = new Date();
+    return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+  });
+  const [settledTime, setSettledTime] = React.useState(() => {
+    const n = new Date();
+    return `${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}`;
+  });
   const [proofDataUrl, setProofDataUrl] = React.useState<string | undefined>(undefined);
   const [confirmImmediately, setConfirmImmediately] = React.useState(true);
   const [idempotencyKey] = React.useState(
@@ -155,6 +162,10 @@ function SettleUpFormBody({
       return;
     }
 
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(settledDate) ? settledDate : new Date().toISOString().slice(0, 10);
+    const safeTime = /^\d{2}:\d{2}$/.test(settledTime) ? settledTime : "12:00";
+    const parsedSettled = new Date(`${safeDate}T${safeTime}:00`);
+
     onSave({
       fromMemberId,
       toMemberId,
@@ -163,7 +174,9 @@ function SettleUpFormBody({
       exchangeRate,
       baseAmountMinor: convertedBaseMinor,
       method,
-      settledAt: new Date(settledAt).toISOString(),
+      settledAt: Number.isNaN(parsedSettled.getTime())
+        ? new Date().toISOString()
+        : parsedSettled.toISOString(),
       referenceId: referenceId.trim() || undefined,
       proofDataUrl,
       upiId: upiId.trim() || undefined,
@@ -246,28 +259,41 @@ function SettleUpFormBody({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Select
-          label="Payment method"
-          value={method}
-          onValueChange={(v) => setMethod(v as SettlementPaymentMethod)}
-          options={[
-            { value: "upi", label: "UPI" },
-            { value: "cash", label: "Cash" },
-            { value: "bank", label: "Bank transfer" },
-            { value: "card", label: "Card" },
-            { value: "other", label: "Other" },
-          ]}
-        />
-        <label className="flex flex-col gap-1.5 text-[12px] font-medium text-foreground">
-          <span>Date & time</span>
-          <input
-            type="datetime-local"
-            value={settledAt}
-            onChange={(e) => setSettledAt(e.target.value)}
-            className="h-9 rounded-full border border-border bg-background px-3.5 text-[12.5px] text-foreground outline-none focus:border-primary"
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
+        <div className="sm:col-span-4">
+          <Select
+            label="Payment method"
+            value={method}
+            onValueChange={(v) => setMethod(v as SettlementPaymentMethod)}
+            options={[
+              { value: "upi", label: "UPI" },
+              { value: "cash", label: "Cash" },
+              { value: "bank", label: "Bank transfer" },
+              { value: "card", label: "Card" },
+              { value: "other", label: "Other" },
+            ]}
           />
-        </label>
+        </div>
+        <div className="sm:col-span-4">
+          <DatePicker
+            label="Date"
+            value={settledDate}
+            onValueChange={(next) => {
+              if (next) setSettledDate(next);
+            }}
+          />
+        </div>
+        <div className="sm:col-span-4">
+          <TimePicker
+            label="Time"
+            value={settledTime}
+            onValueChange={(next) => {
+              if (next) setSettledTime(next);
+            }}
+            hour12
+            minuteStep={1}
+          />
+        </div>
       </div>
 
       {method === "upi" && (

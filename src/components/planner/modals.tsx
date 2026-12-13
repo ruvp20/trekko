@@ -12,6 +12,7 @@ import { SparklesIcon } from "@/components/icons/sparkles";
 import { TrashIcon } from "@/components/icons/trash";
 import { Input } from "@/components/input";
 import { Select } from "@/components/select";
+import { TimePicker } from "@/components/time-picker";
 import { ExpenseEditorDialog } from "@/components/planner/expense-editor-dialog";
 import { SettleUpDialog } from "@/components/planner/settle-dialog";
 import { CURRENCIES } from "@/data/constants";
@@ -660,12 +661,13 @@ export function AddStopDialog({
             value={location}
             onValueChange={setLocation}
           />
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Time (24h)"
-              placeholder="14:30"
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <TimePicker
+              label="Time"
               value={time}
-              onValueChange={setTime}
+              onValueChange={(v) => setTime(v || "12:00")}
+              hour12
+              minuteStep={5}
             />
             <Select
               label="Type"

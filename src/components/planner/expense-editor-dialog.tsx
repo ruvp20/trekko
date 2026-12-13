@@ -16,11 +16,13 @@ import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { Checkbox } from "@/components/checkbox";
 import { CurrencyInput } from "@/components/currency-input";
+import { DatePicker } from "@/components/date-picker";
 import { Dialog } from "@/components/dialog";
 import { Input } from "@/components/input";
 import { SegmentedControl } from "@/components/segmented-control";
 import { Select } from "@/components/select";
 import { Switch } from "@/components/switch";
+import { TimePicker } from "@/components/time-picker";
 import { toast } from "@/components/toast-stack";
 import { CURRENCIES, EXPENSE_CATEGORIES } from "@/data/constants";
 import {
@@ -87,6 +89,23 @@ const CUSTOM_ICON_KEYS: { id: CategoryIconKey; label: string }[] = [
   { id: "sparkles", label: "Custom" },
 ];
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+function toLocalDateStr(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function toLocalTimeStr(d: Date): string {
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function combineLocalIso(dateStr: string, timeStr: string): string {
+  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : toLocalDateStr(new Date());
+  const safeTime = /^\d{2}:\d{2}$/.test(timeStr) ? timeStr : "12:00";
+  const parsed = new Date(`${safeDate}T${safeTime}:00`);
+  return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+}
+
 function computeInitialState(
   trip: Trip,
   editingExpense: TripExpense | null,
@@ -148,6 +167,9 @@ function computeInitialState(
       if (s.adjustmentMinor !== undefined) adjs[s.memberId] = s.adjustmentMinor;
     }
 
+    const editDt = norm.expenseAt ? new Date(norm.expenseAt) : new Date();
+    const safeEditDt = Number.isNaN(editDt.getTime()) ? new Date() : editDt;
+
     return {
       title: norm.title,
       originalCurrency: origCur,
@@ -156,9 +178,8 @@ function computeInitialState(
       category: normalizeCategoryId(norm.category),
       subCategory: norm.subCategory || "",
       dayNumber: String(norm.dayNumber || 1),
-      expenseAt: norm.expenseAt
-        ? new Date(norm.expenseAt).toISOString().slice(0, 16)
-        : new Date().toISOString().slice(0, 16),
+      expenseDate: toLocalDateStr(safeEditDt),
+      expenseTime: toLocalTimeStr(safeEditDt),
       linkedStopId: norm.linkedStopId ?? "",
       location: norm.location ?? "",
       notes: norm.notes ?? "",
@@ -191,6 +212,7 @@ function computeInitialState(
   const resolvedParticipants =
     defaultSelected.length > 0 ? defaultSelected : activeIds;
 
+  const now = new Date();
   return {
     title: preset?.title ?? "",
     originalCurrency: base,
@@ -199,7 +221,8 @@ function computeInitialState(
     category: "food",
     subCategory: "",
     dayNumber: String(preset?.dayNumber ?? 1),
-    expenseAt: new Date().toISOString().slice(0, 16),
+    expenseDate: toLocalDateStr(now),
+    expenseTime: toLocalTimeStr(now),
     linkedStopId: preset?.linkedStopId ?? "",
     location: "",
     notes: "",
@@ -308,7 +331,8 @@ function ExpenseEditorBody({
   const [category, setCategory] = React.useState(init.category);
   const [subCategory, setSubCategory] = React.useState(init.subCategory);
   const [dayNumber, setDayNumber] = React.useState(init.dayNumber);
-  const [expenseAt, setExpenseAt] = React.useState(init.expenseAt);
+  const [expenseDate, setExpenseDate] = React.useState(init.expenseDate);
+  const [expenseTime, setExpenseTime] = React.useState(init.expenseTime);
   const [linkedStopId, setLinkedStopId] = React.useState(init.linkedStopId);
   const [location, setLocation] = React.useState(init.location);
   const [notes, setNotes] = React.useState(init.notes);
@@ -549,7 +573,7 @@ function ExpenseEditorBody({
       setTitle(ocrDraft.merchant);
     }
     if (ocrDraft.dateISO) {
-      setExpenseAt(`${ocrDraft.dateISO}T12:00`);
+      setExpenseDate(ocrDraft.dateISO);
     }
     if (ocrDraft.totalMinor && ocrDraft.totalMinor > 0) {
       setAmountMajor(fromMinorUnits(ocrDraft.totalMinor, originalCurrency));
@@ -629,7 +653,7 @@ function ExpenseEditorBody({
       notes: notes.trim() || undefined,
       location: location.trim() || undefined,
       linkedStopId: linkedStopId || undefined,
-      expenseAt: new Date(expenseAt).toISOString(),
+      expenseAt: combineLocalIso(expenseDate, expenseTime),
       dayNumber: Number(dayNumber) || 1,
       category,
       subCategory: subCategory.trim() || catMeta?.defaultSub || "Expense",
@@ -735,7 +759,7 @@ function ExpenseEditorBody({
       )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
-        <div className="sm:col-span-5 flex items-end gap-1.5">
+        <div className="sm:col-span-7 flex items-end gap-1.5">
           <div className="min-w-0 flex-1">
             <Select
               label="Category"
@@ -760,7 +784,7 @@ function ExpenseEditorBody({
           </Button>
         </div>
 
-        <div className="sm:col-span-4">
+        <div className="sm:col-span-5">
           <Select
             label="Trip day"
             value={dayNumber}
@@ -774,16 +798,29 @@ function ExpenseEditorBody({
             }))}
           />
         </div>
+      </div>
 
-        <label className="sm:col-span-3 flex flex-col gap-1.5 text-[12px] font-medium text-foreground">
-          <span>Date & time</span>
-          <input
-            type="datetime-local"
-            value={expenseAt}
-            onChange={(e) => setExpenseAt(e.target.value)}
-            className="h-9 rounded-full border border-border bg-background px-3 text-[12px] text-foreground outline-none focus:border-primary"
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
+        <div className="sm:col-span-7">
+          <DatePicker
+            label="Date"
+            value={expenseDate}
+            onValueChange={(next) => {
+              if (next) setExpenseDate(next);
+            }}
           />
-        </label>
+        </div>
+        <div className="sm:col-span-5">
+          <TimePicker
+            label="Time"
+            value={expenseTime}
+            onValueChange={(next) => {
+              if (next) setExpenseTime(next);
+            }}
+            hour12
+            minuteStep={1}
+          />
+        </div>
       </div>
 
       {showCustomCat && (
