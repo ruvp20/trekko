@@ -461,7 +461,7 @@ export function DateRangePicker({
           if (!isOpen) focusGrid.current = true;
           request(!isOpen);
         }}
-        className={`cursor-pointer inline-flex h-9 max-w-full items-center gap-2 rounded-full border border-border pl-3 pr-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-accent ${isOpen ? "bg-accent" : "bg-background"} ${FOCUS}`}
+        className={`cursor-pointer inline-flex h-9 max-w-full items-center gap-2 rounded-full border border-[var(--border-field)] pl-3 pr-2.5 text-[13px] font-medium text-foreground transition-[background-color,border-color,box-shadow] duration-150 hover:border-[var(--border-field-hover)] hover:bg-accent ${isOpen ? "bg-accent" : "bg-[var(--surface-field)]"} ${FOCUS}`}
       >
         <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <TextMorph className="truncate tabular-nums">{label(committed)}</TextMorph>

@@ -100,5 +100,5 @@ export const MODAL_ROOT =
   // the off-screen panel scrolled the dialog mid-slide (the sheet's jerk on opening).
   "fixed inset-0 z-[90] m-0 h-dvh max-h-none w-screen max-w-none overflow-clip bg-transparent p-0 text-foreground outline-none backdrop:bg-transparent";
 
-/** The dim behind the surface: the page fades back under a veil of the background colour, no blur. */
-export const SCRIM = "absolute inset-0 bg-[color-mix(in_oklab,var(--background)_62%,transparent)]";
+/** The dim behind the surface: deepens gently so dialogs and sheets stand out cleanly. */
+export const SCRIM = "absolute inset-0 bg-[color-mix(in_oklab,var(--foreground)_34%,transparent)]";

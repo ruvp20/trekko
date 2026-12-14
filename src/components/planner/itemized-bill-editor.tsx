@@ -205,7 +205,7 @@ export function ItemizedBillEditor({
                           quantity: Math.max(0, Number(e.target.value) || 0),
                         })
                       }
-                      className="h-8 w-full rounded-lg border border-border bg-background px-2 text-[12.5px] tabular-nums outline-none focus:border-primary"
+                      className="h-8 w-full rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2 text-[12.5px] tabular-nums outline-none focus:border-primary"
                     />
                   </label>
                 </div>
@@ -235,7 +235,7 @@ export function ItemizedBillEditor({
                               : 0,
                         });
                       }}
-                      className="h-8 w-full rounded-lg border border-border bg-background px-2 text-[12.5px] tabular-nums outline-none focus:border-primary"
+                      className="h-8 w-full rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2 text-[12.5px] tabular-nums outline-none focus:border-primary"
                     />
                   </label>
                 </div>
@@ -347,7 +347,7 @@ export function ItemizedBillEditor({
                           Number.isFinite(val) && val >= 0 ? toMinorUnits(val, currency) : 0,
                       });
                     }}
-                    className="h-6 w-16 rounded border border-border bg-background px-1.5 text-[11px] text-foreground tabular-nums outline-none focus:border-primary"
+                    className="h-6 w-16 rounded border border-[var(--border-field)] bg-[var(--surface-field)] px-1.5 text-[11px] text-foreground tabular-nums outline-none focus:border-primary"
                   />
                 </label>
               </div>
@@ -371,7 +371,7 @@ export function ItemizedBillEditor({
                           onChange={(e) =>
                             updateItemWeight(item, memberId, Number(e.target.value) || 0)
                           }
-                          className="h-6 w-12 rounded border border-border bg-card px-1 text-right tabular-nums outline-none focus:border-primary"
+                          className="h-6 w-12 rounded border border-[var(--border-field)] bg-card px-1 text-right tabular-nums outline-none focus:border-primary"
                         />
                       </label>
                     );
@@ -476,7 +476,7 @@ export function ItemizedBillEditor({
                         },
                       });
                     }}
-                    className="h-7 rounded border border-border bg-background px-2 text-[12px] tabular-nums outline-none focus:border-primary"
+                    className="h-7 rounded border border-[var(--border-field)] bg-[var(--surface-field)] px-2 text-[12px] tabular-nums outline-none focus:border-primary"
                   />
                 </label>
               );

@@ -526,12 +526,15 @@ describe("Expense Split Calculation & Validation Engine", () => {
   });
 
   it("generates mixed alphanumeric 6-char codes and enforces RBAC role resolution", () => {
-    for (let i = 0; i < 20; i += 1) {
-      const code = generateJoinCode();
+    const seen = new Set<string>();
+    for (let i = 0; i < 60; i += 1) {
+      const code = generateJoinCode(seen);
       assert.equal(code.length, 6);
       assert.match(code, /^[A-Z0-9]{6}$/);
       assert.match(code, /[A-Z]/);
       assert.match(code, /[0-9]/);
+      assert.equal(seen.has(code), false);
+      seen.add(code);
     }
     assert.equal(normalizeJoinCode("a7-b4 c9"), "A7B4C9");
     assert.equal(normalizeJoinCode("485389"), "485389");

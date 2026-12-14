@@ -139,7 +139,7 @@ export function Sheet({
                 ref={panel}
                 data-modal-panel=""
                 tabIndex={-1}
-                className={`flex w-full flex-col bg-background shadow-[0_0_0_1px_var(--border)] outline-none ${bottom ? "max-h-[85dvh] max-w-[640px] rounded-[22px]" : "h-full rounded-[20px]"} ${className}`}
+                className={`flex w-full flex-col bg-[var(--surface-dialog)] shadow-[0_24px_60px_rgba(6,33,22,0.22),0_0_0_1px_color-mix(in_oklab,var(--foreground)_18%,var(--border))] outline-none ${bottom ? "max-h-[85dvh] max-w-[640px] rounded-[22px]" : "h-full rounded-[20px]"} ${className}`}
               >
                 {bottom && (
                   <div {...grip} className="flex cursor-grab touch-none justify-center pb-1 pt-2.5 active:cursor-grabbing">

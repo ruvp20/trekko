@@ -341,7 +341,7 @@ function SettleUpFormBody({
               step="0.0001"
               value={exchangeRate}
               onChange={(e) => setExchangeRate(Number(e.target.value) || 0)}
-              className="h-7 w-24 rounded-lg border border-border bg-background px-2 font-mono text-[12px] tabular-nums"
+              className="h-7 w-24 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2 font-mono text-[12px] tabular-nums outline-none focus:border-primary"
             />
           </div>
           <Badge tone="neutral" size="sm">

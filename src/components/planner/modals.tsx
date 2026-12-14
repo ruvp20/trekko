@@ -322,7 +322,7 @@ export function CreateTripDialog() {
               <button
                 type="button"
                 onClick={() => coverInputRef.current?.click()}
-                className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/35 px-4 py-3 text-[12.5px] font-medium text-muted-foreground transition-colors hover:border-primary/45 hover:bg-secondary/45 hover:text-foreground cursor-pointer"
+                className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-field)] bg-[var(--surface-field)] px-4 py-3 text-[12.5px] font-medium text-muted-foreground transition-colors hover:border-primary/55 hover:bg-secondary/45 hover:text-foreground cursor-pointer"
               >
                 <CameraIcon size={15} className="text-primary" />
                 Upload cover photo (JPG, PNG, WebP)
@@ -435,7 +435,7 @@ export function JoinTripDialog() {
             clearable
           />
 
-          <div className="rounded-2xl border border-border bg-muted/35 p-4">
+          <div className="rounded-2xl border border-[var(--border-field)] bg-card/70 p-4">
             <CodeInput
               label="6-character trip code"
               length={6}
@@ -501,7 +501,7 @@ export function ShareInviteDialog({
     >
       {({ close }) => (
         <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between rounded-2xl border border-border bg-secondary/45 px-4 py-3.5">
+          <div className="flex items-center justify-between rounded-2xl border border-[var(--border-field)] bg-card px-4 py-3.5">
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                 6-character join code
@@ -520,7 +520,7 @@ export function ShareInviteDialog({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-field)] bg-[var(--surface-field)] px-3 py-2.5">
             <span className="truncate text-[12px] text-muted-foreground">
               {inviteUrl}
             </span>

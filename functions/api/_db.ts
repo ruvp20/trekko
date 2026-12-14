@@ -39,8 +39,9 @@ export interface PagesContext<P = Record<string, string>> {
 export type StoredMember = Traveler;
 export type StoredTrip = Trip;
 
-const ALPHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-const NUM_CHARS = "23456789";
+const ALPHA_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const NUM_CHARS = "0123456789";
+const NUMCHAR_ALPHABET = `${ALPHA_CHARS}${NUM_CHARS}`;
 
 let schemaReady = false;
 let cachedHmacSecret: string | null = null;
@@ -840,17 +841,28 @@ export async function persistTripTransaction(
 
 function generateMixedAlphanumericCode(): string {
   const rand = (max: number) => {
+    const range = 0x1_0000_0000;
+    const limit = range - (range % max);
     const buf = new Uint32Array(1);
-    crypto.getRandomValues(buf);
-    return buf[0] % max;
+    while (true) {
+      crypto.getRandomValues(buf);
+      if (buf[0] < limit) return buf[0] % max;
+    }
   };
+  for (let attempt = 0; attempt < 16; attempt += 1) {
+    let out = "";
+    for (let j = 0; j < 6; j += 1) {
+      out += NUMCHAR_ALPHABET[rand(NUMCHAR_ALPHABET.length)];
+    }
+    if (/[A-Z]/.test(out) && /[0-9]/.test(out)) return out;
+  }
   const chars = [
     ALPHA_CHARS[rand(ALPHA_CHARS.length)],
-    ALPHA_CHARS[rand(ALPHA_CHARS.length)],
-    ALPHA_CHARS[rand(ALPHA_CHARS.length)],
     NUM_CHARS[rand(NUM_CHARS.length)],
-    NUM_CHARS[rand(NUM_CHARS.length)],
-    NUM_CHARS[rand(NUM_CHARS.length)],
+    NUMCHAR_ALPHABET[rand(NUMCHAR_ALPHABET.length)],
+    NUMCHAR_ALPHABET[rand(NUMCHAR_ALPHABET.length)],
+    NUMCHAR_ALPHABET[rand(NUMCHAR_ALPHABET.length)],
+    NUMCHAR_ALPHABET[rand(NUMCHAR_ALPHABET.length)],
   ];
   for (let i = chars.length - 1; i > 0; i -= 1) {
     const j = rand(i + 1);
@@ -876,7 +888,7 @@ export async function findAvailableJoinCode(
     if (!existing) return cleanPreferred;
   }
 
-  for (let i = 0; i < 30; i += 1) {
+  for (let i = 0; i < 40; i += 1) {
     const candidate = generateMixedAlphanumericCode();
     const existing = await db
       .prepare("SELECT id FROM trips WHERE UPPER(join_code) = ?")
@@ -884,7 +896,7 @@ export async function findAvailableJoinCode(
       .first<{ id: string }>();
     if (!existing) return candidate;
   }
-  return `T${String(Date.now()).slice(-4)}K`;
+  return generateMixedAlphanumericCode();
 }
 
 export function parseStoredTrip(raw: string): StoredTrip | null {

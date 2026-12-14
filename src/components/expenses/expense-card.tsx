@@ -400,7 +400,7 @@ export function ExpenseCard({
             value={disputeReason}
             onChange={(e) => setDisputeReason(e.target.value)}
             placeholder="Describe what looks off (e.g. Drinks weren't shared equally)…"
-            className="h-8 min-w-[200px] flex-1 rounded-lg border border-border bg-background px-2.5 text-[12px] outline-none focus:border-primary"
+            className="h-8 min-w-[200px] flex-1 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2.5 text-[12px] outline-none focus:border-primary"
           />
           <Button type="button" size="xs" variant="ghost" onClick={() => setDisputePromptOpen(false)}>
             Cancel
@@ -631,7 +631,7 @@ export function ExpenseCard({
                             type="text"
                             value={editingCommentText}
                             onChange={(e) => setEditingCommentText(e.target.value)}
-                            className="h-7 flex-1 rounded border border-border bg-card px-2 text-[11.5px] outline-none"
+                            className="h-7 flex-1 rounded border border-[var(--border-field)] bg-card px-2 text-[11.5px] outline-none focus:border-primary"
                             autoFocus
                           />
                           <Button type="submit" size="xs" variant="primary">
@@ -703,7 +703,7 @@ export function ExpenseCard({
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
                 placeholder="Add a comment…"
-                className="h-8 flex-1 rounded-lg border border-border bg-background px-2.5 text-[12px] outline-none focus:border-primary"
+                className="h-8 flex-1 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2.5 text-[12px] outline-none focus:border-primary"
               />
               <Button
                 type="submit"
@@ -1002,7 +1002,7 @@ export function ExpenseCard({
                   max={fromMinorUnits(exp.originalAmountMinor ?? totalBaseMinor, origCurrency)}
                   value={refundAmountMajor}
                   onChange={(e) => setRefundAmountMajor(e.target.value)}
-                  className="h-9 rounded-xl border border-border bg-background px-3 text-[13.5px] font-semibold tabular-nums outline-none focus:border-primary"
+                  className="h-9 rounded-xl border border-[var(--border-field)] bg-[var(--surface-field)] px-3 text-[13.5px] font-semibold tabular-nums outline-none focus:border-primary"
                   required
                 />
               </label>
@@ -1013,7 +1013,7 @@ export function ExpenseCard({
                   value={refundNotes}
                   onChange={(e) => setRefundNotes(e.target.value)}
                   placeholder="e.g. Partial cancellation credit"
-                  className="h-9 rounded-xl border border-border bg-background px-3 text-[13px] outline-none focus:border-primary"
+                  className="h-9 rounded-xl border border-[var(--border-field)] bg-[var(--surface-field)] px-3 text-[13px] outline-none focus:border-primary"
                 />
               </label>
               <div className="flex justify-end gap-2 pt-1">

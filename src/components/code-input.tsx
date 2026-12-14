@@ -299,9 +299,9 @@ export function CodeInput({
                       : wrong
                         ? "inset 0 0 0 1px color-mix(in oklab, #ef4444 60%, transparent)"
                         : isActive
-                          ? "inset 0 0 0 1.5px color-mix(in oklab, var(--ring) 70%, transparent)"
-                          : "inset 0 0 0 1px var(--border)",
-                    background: right ? "transparent" : "var(--background)",
+                          ? "inset 0 0 0 1.5px color-mix(in oklab, var(--ring) 78%, transparent)"
+                          : "inset 0 0 0 1px var(--border-field)",
+                    background: right ? "transparent" : "var(--surface-field)",
                   }}
                 >
                   <Glyph char={char} delay={char !== undefined ? cascade : exitDelay} reduced={reduced} />

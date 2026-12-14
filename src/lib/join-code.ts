@@ -3,43 +3,61 @@ import type { Trip } from "@/types/trip";
 export const SHARED_DIRECTORY_KEY = "trekko-shared-trips-v1";
 export const SYNC_CHANNEL_NAME = "trekko-sync-v1";
 
-const ALPHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-const NUM_CHARS = "23456789";
+const ALPHA_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const NUM_CHARS = "0123456789";
+const NUMCHAR_ALPHABET = `${ALPHA_CHARS}${NUM_CHARS}`;
 
 function secureRandInt(max: number): number {
+  if (max <= 1) return 0;
   if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    const range = 0x1_0000_0000;
+    const limit = range - (range % max);
     const buf = new Uint32Array(1);
-    crypto.getRandomValues(buf);
-    return buf[0] % max;
+    while (true) {
+      crypto.getRandomValues(buf);
+      if (buf[0] < limit) return buf[0] % max;
+    }
   }
   return Math.floor(Math.random() * max);
 }
 
+function randomMixedNumChar(): string {
+  // Draw uniformly across all 36 numchar symbols (A-Z, 0-9), rejecting pure-alpha or pure-numeric outputs.
+  for (let i = 0; i < 16; i += 1) {
+    let out = "";
+    for (let j = 0; j < 6; j += 1) {
+      out += NUMCHAR_ALPHABET[secureRandInt(NUMCHAR_ALPHABET.length)];
+    }
+    if (/[A-Z]/.test(out) && /[0-9]/.test(out)) return out;
+  }
+  const chars = [
+    ALPHA_CHARS[secureRandInt(ALPHA_CHARS.length)],
+    NUM_CHARS[secureRandInt(NUM_CHARS.length)],
+    NUMCHAR_ALPHABET[secureRandInt(NUMCHAR_ALPHABET.length)],
+    NUMCHAR_ALPHABET[secureRandInt(NUMCHAR_ALPHABET.length)],
+    NUMCHAR_ALPHABET[secureRandInt(NUMCHAR_ALPHABET.length)],
+    NUMCHAR_ALPHABET[secureRandInt(NUMCHAR_ALPHABET.length)],
+  ];
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = secureRandInt(i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join("");
+}
+
 /**
- * Generates a unique randomized 6-character alphanumeric invite code mixing
- * 3 unambiguous uppercase letters and 3 numbers (e.g. K7M4P9).
+ * Generates a randomized 6-character alphanumeric (`0-9`, `A-Z`) invite code
+ * guaranteed to contain both digits and uppercase letters (e.g. `K704P9`).
  */
 export function generateJoinCode(existingCodes: Iterable<string> = []): string {
   const taken = new Set(Array.from(existingCodes, (c) => normalizeJoinCode(c)));
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const chars = [
-      ALPHA_CHARS[secureRandInt(ALPHA_CHARS.length)],
-      ALPHA_CHARS[secureRandInt(ALPHA_CHARS.length)],
-      ALPHA_CHARS[secureRandInt(ALPHA_CHARS.length)],
-      NUM_CHARS[secureRandInt(NUM_CHARS.length)],
-      NUM_CHARS[secureRandInt(NUM_CHARS.length)],
-      NUM_CHARS[secureRandInt(NUM_CHARS.length)],
-    ];
-    for (let i = chars.length - 1; i > 0; i -= 1) {
-      const j = secureRandInt(i + 1);
-      const tmp = chars[i];
-      chars[i] = chars[j];
-      chars[j] = tmp;
-    }
-    const code = chars.join("");
+  for (let attempt = 0; attempt < 64; attempt += 1) {
+    const code = randomMixedNumChar();
     if (!taken.has(code)) return code;
   }
-  return `TR${String(Date.now()).slice(-4)}`;
+  return randomMixedNumChar();
 }
 
 export function normalizeJoinCode(raw: string): string {

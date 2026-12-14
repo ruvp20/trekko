@@ -1112,7 +1112,7 @@ function ExpenseEditorBody({
                 setExchangeRate(Number(e.target.value) || 0);
                 setRateSource("manual");
               }}
-              className="h-7 w-24 rounded-lg border border-border bg-background px-2 font-mono text-[12px] tabular-nums"
+              className="h-7 w-24 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2 font-mono text-[12px] tabular-nums outline-none focus:border-primary"
             />
             <Badge tone="neutral" size="sm">
               {rateSource === "manual" ? "Custom FX" : "Static estimate"}
@@ -1551,7 +1551,7 @@ function ExpenseEditorBody({
                     placeholder={
                       "Paste receipt text or bill lines here, e.g.:\nCafe Zanzibar\n2 x Coffee 360\nTax 32\nTotal 392"
                     }
-                    className="w-full rounded-xl border border-border bg-background p-2 text-[11.5px] outline-none focus:border-primary"
+                    className="w-full rounded-xl border border-[var(--border-field)] bg-[var(--surface-field)] p-2 text-[11.5px] outline-none focus:border-primary"
                   />
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Button
@@ -1595,7 +1595,7 @@ function ExpenseEditorBody({
       </div>
 
       {/* 4. Sticky Bottom Summary & Primary Save Action */}
-      <div className="sticky bottom-0 z-20 -mx-6 -mb-2 mt-1 flex flex-col gap-3 border-t border-border bg-background/95 px-6 py-3.5 backdrop-blur-md">
+      <div className="sticky bottom-0 z-20 -mx-6 -mb-2 mt-1 flex flex-col gap-3 border-t border-border bg-[color-mix(in_oklab,var(--surface-dialog)_96%,transparent)] px-6 py-3.5 backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-[11.5px] tabular-nums">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>
@@ -1790,7 +1790,7 @@ function ExpenseEditorBody({
                                   : 0,
                             }));
                           }}
-                          className="h-8 w-24 rounded-lg border border-border bg-background px-2 text-right text-[13px] font-semibold tabular-nums outline-none focus:border-primary"
+                          className="h-8 w-24 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2 text-right text-[13px] font-semibold tabular-nums outline-none focus:border-primary"
                         />
                         {splitCalc.payersRemainingOriginalMinor > 0 && (
                           <button
@@ -1976,7 +1976,7 @@ function ExpenseEditorBody({
                 placeholder="Preset name (e.g. Couples 2:1)"
                 value={presetNameInput}
                 onChange={(e) => setPresetNameInput(e.target.value)}
-                className="h-8 flex-1 rounded-lg border border-border bg-card px-2.5 text-[12px] outline-none"
+                className="h-8 flex-1 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2.5 text-[12px] outline-none focus:border-primary"
               />
               <Button
                 type="button"
@@ -2123,7 +2123,7 @@ function ExpenseEditorBody({
                                   [m.id]: Math.max(0, Number(e.target.value) || 0),
                                 }))
                               }
-                              className="h-7 w-16 rounded-lg border border-border bg-background px-2 text-right font-semibold tabular-nums outline-none focus:border-primary"
+                              className="h-7 w-16 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2 text-right font-semibold tabular-nums outline-none focus:border-primary"
                             />
                             <span className="text-[12px] text-muted-foreground">%</span>
                             {Math.abs(remainingPctValue) > 0.001 && (
@@ -2174,7 +2174,7 @@ function ExpenseEditorBody({
                                       : 0,
                                 }));
                               }}
-                              className="h-7 w-22 rounded-lg border border-border bg-background px-2 text-right font-semibold tabular-nums outline-none focus:border-primary"
+                              className="h-7 w-22 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2 text-right font-semibold tabular-nums outline-none focus:border-primary"
                             />
                             {splitCalc.remainingOriginalMinor !== 0 && (
                               <button
@@ -2223,7 +2223,7 @@ function ExpenseEditorBody({
                                   [m.id]: Math.max(0, Number(e.target.value) || 0),
                                 }))
                               }
-                              className="h-7 w-14 rounded-lg border border-border bg-background px-1.5 text-center font-semibold tabular-nums outline-none focus:border-primary"
+                              className="h-7 w-14 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-1.5 text-center font-semibold tabular-nums outline-none focus:border-primary"
                             />
                             <button
                               type="button"
@@ -2269,7 +2269,7 @@ function ExpenseEditorBody({
                                     : 0,
                                 }));
                               }}
-                              className="h-7 w-20 rounded-lg border border-border bg-background px-2 text-right font-semibold tabular-nums outline-none focus:border-primary"
+                              className="h-7 w-20 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2 text-right font-semibold tabular-nums outline-none focus:border-primary"
                             />
                           </div>
                         )}

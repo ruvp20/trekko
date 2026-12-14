@@ -185,6 +185,10 @@
     --sidebar-accent-foreground: #06402b;
     --sidebar-border: #e2e8e1;
     --sidebar-ring: #06402b;
+    --surface-dialog: #e7ede5;
+    --surface-field: var(--background);
+    --border-field: color-mix(in oklab, var(--foreground) 16%, var(--border));
+    --border-field-hover: color-mix(in oklab, var(--foreground) 30%, var(--border));
 }
 
 @layer base {
@@ -235,6 +239,13 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+[data-modal-panel] {
+  --surface-field: var(--card);
+  --border-field: color-mix(in oklab, var(--foreground) 26%, #d2dbd0);
+  --border-field-hover: color-mix(in oklab, var(--foreground) 40%, #c8d3c5);
+  --border: color-mix(in oklab, var(--foreground) 20%, #dde4db);
 }
 
 @keyframes trekko-enter-rtl {

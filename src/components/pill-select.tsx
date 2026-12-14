@@ -338,7 +338,7 @@ export function PillSelect({
           }
         }}
         onPointerDown={() => setQuiet(true)}
-        className={`inline-flex ${PILL_SIZE[size]} min-w-0 cursor-pointer items-center gap-1.5 rounded-full font-medium whitespace-nowrap shadow-[inset_0_0_0_1px_var(--border)] transition-colors duration-150 hover:bg-accent disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent ${block ? "w-full" : ""} ${quiet ? "outline-none" : FOCUS}`}
+        className={`inline-flex ${PILL_SIZE[size]} min-w-0 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--surface-field)] font-medium whitespace-nowrap shadow-[inset_0_0_0_1px_var(--border-field)] transition-[background-color,box-shadow,color] duration-150 hover:bg-accent hover:shadow-[inset_0_0_0_1px_var(--border-field-hover)] disabled:cursor-default disabled:opacity-50 disabled:hover:bg-[var(--surface-field)] ${block ? "w-full" : ""} ${quiet ? "outline-none" : FOCUS}`}
       >
         {renderValue ? renderValue(selected, useSheetDrawer ? drawerOpen : expanded) : pillText}
       </button>
