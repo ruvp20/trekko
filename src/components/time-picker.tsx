@@ -6,9 +6,8 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Field, fieldSurface, useFieldIds, useShake } from "./field";
-import { enterStyle, themeVars, useDismiss, useFloating, usePresence } from "./floating";
+import { enterStyle, themeVars, useAnchoredPresence, useDismiss, useFloating } from "./floating";
 import { NumberRoll } from "./number-roll";
-import { usePortalTarget } from "./portal-root";
 import { TextMorph } from "./text-morph";
 import {
   EASE_OUT,
@@ -123,8 +122,7 @@ export function TimePicker({
   const trigger = React.useRef<HTMLButtonElement>(null);
   const input = React.useRef<HTMLInputElement>(null);
   const shakeRef = useShake<HTMLDivElement>(badInput);
-  const { mounted, shown } = usePresence(open, 180);
-  const portalTarget = usePortalTarget(anchor, mounted);
+  const { mounted, shown, portalTarget } = useAnchoredPresence(anchor, open, 200, surface);
   const place = useFloating({
     open: mounted && Boolean(portalTarget),
     anchor,

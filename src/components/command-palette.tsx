@@ -323,6 +323,7 @@ export function CommandPalette({
   const portal = React.useSyncExternalStore(subscribeNothing, () => document.body, () => null);
 
   const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const overlayRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
   const innerRef = React.useRef<HTMLDivElement>(null);
@@ -334,6 +335,24 @@ export function CommandPalette({
 
   const isOpen = phase === "open";
   const mounted = phase !== "closed";
+
+  React.useLayoutEffect(() => {
+    const el = overlayRef.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+    if (!el) return;
+    if (mounted) {
+      try {
+        if (!el.matches?.(":popover-open")) el.showPopover?.();
+      } catch {
+        // Ignore in browsers without Popover API support
+      }
+    } else {
+      try {
+        if (el.matches?.(":popover-open")) el.hidePopover?.();
+      } catch {
+        // Ignore in browsers without Popover API support
+      }
+    }
+  }, [mounted]);
   const page = stack[stack.length - 1];
   const pageItems = page ? page.items : items;
   const rows = React.useMemo(() => rank(pageItems, query), [pageItems, query]);
@@ -560,7 +579,12 @@ export function CommandPalette({
 
   const panel =
     mounted && final && shape ? (
-      <div className="fixed inset-0 z-[100]" onKeyDown={onKeyDown}>
+      <div
+        ref={overlayRef}
+        popover="manual"
+        className="trekko-popover-reset fixed inset-0 z-[100] h-dvh max-h-none w-screen max-w-none"
+        onKeyDown={onKeyDown}
+      >
         {/* A faint veil over the page; clicking it closes. */}
         <div
           aria-hidden="true"

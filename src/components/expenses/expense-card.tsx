@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
   Copy,
   Download,
   Edit3,
@@ -384,11 +383,12 @@ export function ExpenseCard({
         </div>
       )}
 
-      {disputePromptOpen && onOpenDispute && (
+      <div className="trekko-collapse" data-open={Boolean(disputePromptOpen && onOpenDispute)} inert={!disputePromptOpen || undefined}>
+        <div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!disputeReason.trim()) return;
+            if (!disputeReason.trim() || !onOpenDispute) return;
             onOpenDispute(exp.id, disputeReason);
             setDisputeReason("");
             setDisputePromptOpen(false);
@@ -401,7 +401,6 @@ export function ExpenseCard({
             onChange={(e) => setDisputeReason(e.target.value)}
             placeholder="Describe what looks off (e.g. Drinks weren't shared equally)…"
             className="h-8 min-w-[200px] flex-1 rounded-lg border border-border bg-background px-2.5 text-[12px] outline-none focus:border-primary"
-            autoFocus
           />
           <Button type="button" size="xs" variant="ghost" onClick={() => setDisputePromptOpen(false)}>
             Cancel
@@ -410,7 +409,8 @@ export function ExpenseCard({
             Submit flag
           </Button>
         </form>
-      )}
+        </div>
+      </div>
 
       {/* Payers & Participant Share Breakdown */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -545,7 +545,13 @@ export function ExpenseCard({
                 </div>
               </div>
 
-              {showReceiptPreview && exp.receipt.dataUrl && (
+              <div
+                className="trekko-collapse"
+                data-open={Boolean(showReceiptPreview && exp.receipt.dataUrl)}
+                inert={!showReceiptPreview || undefined}
+              >
+                <div>
+                {exp.receipt.dataUrl && (
                 <div className="relative group">
                   {isPdfReceipt ? (
                     <div className="flex flex-col gap-2 rounded-lg border border-border bg-background p-2">
@@ -590,7 +596,9 @@ export function ExpenseCard({
                     </>
                   )}
                 </div>
-              )}
+                )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -746,7 +754,7 @@ export function ExpenseCard({
 
   return (
     <>
-      <div className="rounded-2xl border border-border bg-card transition-shadow hover:shadow-xs overflow-hidden">
+      <div className="trekko-card-hover rounded-2xl border border-border bg-card hover:shadow-xs overflow-hidden">
         <div
           role="button"
           tabIndex={0}
@@ -881,16 +889,24 @@ export function ExpenseCard({
               </div>
             </div>
 
-            <span className="hidden sm:inline text-muted-foreground">
-              {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            <span
+              className={`hidden sm:inline-flex text-muted-foreground transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                expanded ? "rotate-180" : ""
+              }`}
+            >
+              <ChevronDown size={16} />
             </span>
           </div>
         </div>
 
         {/* Desktop Inline Detail Panel */}
-        {expanded && !isMobile && (
-          <div className="border-t border-border bg-muted/20 px-4 py-4">
-            {detailContent}
+        {!isMobile && (
+          <div className="trekko-collapse" data-open={expanded} inert={!expanded || undefined}>
+            <div>
+              <div className="border-t border-border bg-muted/20 px-4 py-4">
+                {detailContent}
+              </div>
+            </div>
           </div>
         )}
       </div>

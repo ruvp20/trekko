@@ -26,6 +26,7 @@ import {
   onRequestGet as tripGet,
   onRequestPut as tripPut,
 } from "../functions/api/trips/[id].ts";
+import { calculateSplitAllocations } from "../src/lib/expense-engine.ts";
 import type { Trip } from "../src/types/trip.ts";
 
 class InMemoryD1Mock implements D1Database {
@@ -966,6 +967,371 @@ describe("Backend Expense & Membership API Integration", () => {
         (n) => (n.readByIds ?? []).includes("usr-daksh") && !(n.readByIds ?? []).includes("usr-dhruv")
       ),
       true
+    );
+  });
+
+  it("persists non-owner multi-currency expenses, custom reimbursement exact shares, itemized bills & settlements", async () => {
+    const dhruvHeaders = await authHeaders(db, "dhruv", "Dhruv");
+    const nehaHeaders = await authHeaders(db, "neha", "Neha");
+    const seededRow = db.trips.get("trip-101");
+    assert.ok(seededRow);
+
+    // 1. Non-owner joins trip via join code
+    const joinRes = await joinPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/trips/join", {
+          method: "POST",
+          headers: nehaHeaders,
+          body: JSON.stringify({ code: seededRow.join_code }),
+        })
+      )
+    );
+    assert.equal(joinRes.status, 200);
+    const joinTrip = ((await joinRes.json()) as { trip: Trip }).trip;
+    const nehaId = joinTrip.members.find((m) => m.username === "neha")?.id;
+    assert.ok(nehaId);
+
+    // 2. Non-owner creates a USD expense on an INR trip (with explicit paidOriginalMinor)
+    const usdRes = await expensesPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses", {
+          method: "POST",
+          headers: nehaHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "create",
+            expense: {
+              id: "exp-usd-neha",
+              title: "Airport SIM cards",
+              amountINR: 2100,
+              category: "other",
+              subCategory: "SIM",
+              paidById: nehaId,
+              splitType: "equal",
+              splitWithIds: [nehaId, "usr-dhruv", "usr-daksh"],
+              payers: [{ memberId: nehaId, paidMinor: 210000, paidOriginalMinor: 2500 }],
+              shares: [
+                { memberId: nehaId, shareMinor: 70000, included: true },
+                { memberId: "usr-dhruv", shareMinor: 70000, included: true },
+                { memberId: "usr-daksh", shareMinor: 70000, included: true },
+              ],
+              splitMethod: "equal",
+              baseCurrency: "INR",
+              baseAmountMinor: 210000,
+              originalCurrency: "USD",
+              originalAmountMinor: 2500,
+              exchangeRate: 84,
+              dayNumber: 1,
+              dateLabel: "11 Dec",
+              idempotencyKey: "neha-usd-1",
+            },
+          }),
+        })
+      )
+    );
+    assert.equal(usdRes.status, 201);
+    const usdTrip = ((await usdRes.json()) as { trip: Trip }).trip;
+    const savedUsd = usdTrip.expenses.find((e) => e.id === "exp-usd-neha");
+    assert.ok(savedUsd);
+    assert.equal(savedUsd.originalCurrency, "USD");
+    assert.equal(savedUsd.baseAmountMinor, 210000);
+    assert.equal(savedUsd.payers[0]?.paidMinor, 210000);
+
+    // Also verify legacy client payloads omitting paidOriginalMinor still succeed
+    const usdFallbackRes = await expensesPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses", {
+          method: "POST",
+          headers: nehaHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "create",
+            expense: {
+              id: "exp-usd-fallback",
+              title: "Cafe coffee",
+              amountINR: 840,
+              category: "food",
+              subCategory: "Coffee",
+              paidById: nehaId,
+              splitType: "equal",
+              splitWithIds: [nehaId, "usr-dhruv"],
+              payers: [{ memberId: nehaId, paidMinor: 84000 }],
+              shares: [
+                { memberId: nehaId, shareMinor: 42000, included: true },
+                { memberId: "usr-dhruv", shareMinor: 42000, included: true },
+              ],
+              splitMethod: "equal",
+              baseCurrency: "INR",
+              baseAmountMinor: 84000,
+              originalCurrency: "USD",
+              originalAmountMinor: 1000,
+              exchangeRate: 84,
+              dayNumber: 1,
+              dateLabel: "11 Dec",
+              idempotencyKey: "neha-usd-2",
+            },
+          }),
+        })
+      )
+    );
+    assert.equal(usdFallbackRes.status, 201);
+
+    // 3. Custom reimbursement preserves exactMinor through server validation
+    const reimbCalc = calculateSplitAllocations({
+      totalOriginalMinor: 50000,
+      originalCurrency: "INR",
+      baseCurrency: "INR",
+      exchangeRate: 1,
+      payers: [{ memberId: nehaId, paidOriginalMinor: 50000 }],
+      participantIds: ["usr-dhruv", "usr-daksh"],
+      splitMethod: "reimbursement",
+      reimbursementExactOriginalByMember: {
+        "usr-dhruv": 15000,
+        "usr-daksh": 35000,
+      },
+    });
+    assert.equal(reimbCalc.valid, true);
+    const dhruvShare = reimbCalc.shares.find((s) => s.memberId === "usr-dhruv");
+    const dakshShare = reimbCalc.shares.find((s) => s.memberId === "usr-daksh");
+    assert.equal(dhruvShare?.exactMinor, 15000);
+    assert.equal(dakshShare?.exactMinor, 35000);
+
+    const reimbRes = await expensesPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses", {
+          method: "POST",
+          headers: nehaHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "create",
+            expense: {
+              id: "exp-reimb-custom",
+              title: "Shared cab advance",
+              amountINR: 500,
+              category: "transport",
+              subCategory: "Cab",
+              paidById: nehaId,
+              splitType: "exact",
+              splitWithIds: ["usr-dhruv", "usr-daksh"],
+              payers: reimbCalc.payers,
+              shares: reimbCalc.shares,
+              splitMethod: "reimbursement",
+              baseCurrency: "INR",
+              baseAmountMinor: 50000,
+              originalCurrency: "INR",
+              originalAmountMinor: 50000,
+              exchangeRate: 1,
+              dayNumber: 1,
+              dateLabel: "11 Dec",
+              idempotencyKey: "neha-reimb-1",
+            },
+          }),
+        })
+      )
+    );
+    assert.equal(reimbRes.status, 201);
+    const reimbSaved = ((await reimbRes.json()) as { trip: Trip }).trip.expenses.find(
+      (e) => e.id === "exp-reimb-custom"
+    );
+    assert.ok(reimbSaved);
+    assert.equal(reimbSaved.shares.find((s) => s.memberId === "usr-dhruv")?.shareMinor, 15000);
+    assert.equal(reimbSaved.shares.find((s) => s.memberId === "usr-daksh")?.shareMinor, 35000);
+
+    // 4. Itemized expense create + duplicate with fresh item IDs
+    const itemBill = {
+      items: [
+        {
+          id: "item-a1",
+          name: "Veg Thali",
+          quantity: 1,
+          unitPriceMinor: 30000,
+          discountMinor: 0,
+          assignedToIds: [nehaId, "usr-dhruv"],
+        },
+        {
+          id: "item-a2",
+          name: "Masala Chai",
+          quantity: 2,
+          unitPriceMinor: 5000,
+          discountMinor: 0,
+          assignedToIds: [nehaId, "usr-daksh"],
+        },
+      ],
+      taxMinor: 0,
+      tipMinor: 0,
+      serviceMinor: 0,
+      deliveryMinor: 0,
+      billDiscountMinor: 0,
+      extraDistribution: "equal" as const,
+    };
+    const itemCalc = calculateSplitAllocations({
+      totalOriginalMinor: 40000,
+      originalCurrency: "INR",
+      baseCurrency: "INR",
+      exchangeRate: 1,
+      payers: [{ memberId: nehaId, paidOriginalMinor: 40000 }],
+      participantIds: [nehaId, "usr-dhruv", "usr-daksh"],
+      splitMethod: "itemized",
+      itemizedBill: itemBill,
+    });
+    assert.equal(itemCalc.valid, true);
+
+    const itemRes = await expensesPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses", {
+          method: "POST",
+          headers: nehaHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "create",
+            expense: {
+              id: "exp-item-orig",
+              title: "Station dinner",
+              amountINR: 400,
+              category: "food",
+              subCategory: "Dinner",
+              paidById: nehaId,
+              splitType: "exact",
+              splitWithIds: [nehaId, "usr-dhruv", "usr-daksh"],
+              payers: itemCalc.payers,
+              shares: itemCalc.shares,
+              splitMethod: "itemized",
+              itemizedBill: itemBill,
+              baseCurrency: "INR",
+              baseAmountMinor: 40000,
+              originalCurrency: "INR",
+              originalAmountMinor: 40000,
+              exchangeRate: 1,
+              dayNumber: 1,
+              dateLabel: "11 Dec",
+              idempotencyKey: "neha-item-1",
+            },
+          }),
+        })
+      )
+    );
+    assert.equal(itemRes.status, 201);
+
+    const itemDupRes = await expensesPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/expenses", {
+          method: "POST",
+          headers: nehaHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "create",
+            expense: {
+              id: "exp-item-copy",
+              title: "Station dinner (Copy)",
+              amountINR: 400,
+              category: "food",
+              subCategory: "Dinner",
+              paidById: nehaId,
+              splitType: "exact",
+              splitWithIds: [nehaId, "usr-dhruv", "usr-daksh"],
+              payers: itemCalc.payers,
+              shares: itemCalc.shares,
+              splitMethod: "itemized",
+              itemizedBill: {
+                ...itemBill,
+                items: itemBill.items.map((it, idx) => ({ ...it, id: `item-copy-${idx}` })),
+              },
+              baseCurrency: "INR",
+              baseAmountMinor: 40000,
+              originalCurrency: "INR",
+              originalAmountMinor: 40000,
+              exchangeRate: 1,
+              dayNumber: 1,
+              dateLabel: "11 Dec",
+              idempotencyKey: "neha-item-2",
+            },
+          }),
+        })
+      )
+    );
+    assert.equal(itemDupRes.status, 201);
+
+    // 5. Dhruv settles with Neha and Neha confirms settlement
+    const settleCreateRes = await settlementsPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/settlements", {
+          method: "POST",
+          headers: dhruvHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "create",
+            settlement: {
+              id: "set-dhruv-neha",
+              fromMemberId: "usr-dhruv",
+              toMemberId: nehaId,
+              amountINR: 500,
+              amountMinor: 50000,
+              currency: "INR",
+              baseCurrency: "INR",
+              baseAmountMinor: 50000,
+              exchangeRate: 1,
+              method: "upi",
+              dateLabel: "11 Dec",
+              status: "pending_confirmation",
+              createdAt: "2026-12-11T10:00:00.000Z",
+              recordedById: "usr-dhruv",
+              idempotencyKey: "set-dn-1",
+            },
+          }),
+        })
+      )
+    );
+    assert.equal(settleCreateRes.status, 201);
+
+    const settleConfirmRes = await settlementsPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/settlements", {
+          method: "POST",
+          headers: nehaHeaders,
+          body: JSON.stringify({
+            tripId: "trip-101",
+            action: "confirm",
+            settlementId: "set-dhruv-neha",
+          }),
+        })
+      )
+    );
+    assert.equal(settleConfirmRes.status, 200);
+    const settledTrip = ((await settleConfirmRes.json()) as { trip: Trip }).trip;
+    assert.equal(
+      settledTrip.settlements.find((s) => s.id === "set-dhruv-neha")?.status,
+      "confirmed"
+    );
+
+    const listRes = await tripsListGet(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/trips", {
+          method: "GET",
+          headers: nehaHeaders,
+        })
+      )
+    );
+    assert.equal(listRes.status, 200);
+    const pulledTrip = ((await listRes.json()) as { trips: Trip[] }).trips.find(
+      (t) => t.id === "trip-101"
+    );
+    assert.ok(pulledTrip);
+    assert.equal(pulledTrip.expenses.some((e) => e.id === "exp-usd-neha"), true);
+    assert.equal(pulledTrip.expenses.some((e) => e.id === "exp-reimb-custom"), true);
+    assert.equal(pulledTrip.expenses.some((e) => e.id === "exp-item-orig"), true);
+    assert.equal(pulledTrip.expenses.some((e) => e.id === "exp-item-copy"), true);
+    assert.equal(
+      pulledTrip.settlements.find((s) => s.id === "set-dhruv-neha")?.status,
+      "confirmed"
     );
   });
 });

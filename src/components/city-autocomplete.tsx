@@ -4,8 +4,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Loader2, MapPin, Navigation } from "lucide-react";
 import { Field, fieldSurface, setNativeValue, useFieldIds, type FieldSize } from "./field";
-import { enterStyle, themeVars, useDismiss, useFloating, usePresence } from "./floating";
-import { usePortalTarget } from "./portal-root";
+import { enterStyle, themeVars, useAnchoredPresence, useDismiss, useFloating } from "./floating";
 import { EASE_OUT, INTERACTION_FOCUS, interactionIcon, useInteractionReducedMotion } from "./ui-interaction-motion";
 import {
   cacheResolvedPlace,
@@ -80,10 +79,9 @@ export function CityAutocomplete({
       ? remoteState.items
       : offlineSuggestions;
 
-  const { mounted, shown } = usePresence(open, 140);
-  const portalTarget = usePortalTarget(anchorRef, mounted);
+  const { mounted, shown, portalTarget } = useAnchoredPresence(anchorRef, open, 160, menuRef);
   const place = useFloating({
-    open,
+    open: mounted && Boolean(portalTarget),
     anchor: anchorRef,
     floating: menuRef,
     side: "bottom",

@@ -81,7 +81,10 @@ export function LandingPage() {
       <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-center gap-6 px-4 py-8 sm:px-6 lg:grid-cols-12 lg:gap-10">
         <div className="flex flex-col items-start gap-6 lg:col-span-6">
           {pendingJoinCode && (
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#E9B45C]/45 bg-[#E9B45C]/15 px-3.5 py-1.5 text-[12px] font-medium text-[#FCE7B8] backdrop-blur-md">
+            <div
+              className="trekko-stagger inline-flex items-center gap-2 rounded-full border border-[#E9B45C]/45 bg-[#E9B45C]/15 px-3.5 py-1.5 text-[12px] font-medium text-[#FCE7B8] backdrop-blur-md"
+              style={{ "--stagger": 1 } as React.CSSProperties}
+            >
               Invite code <strong>{pendingJoinCode}</strong> ready after login
             </div>
           )}
@@ -101,13 +104,19 @@ export function LandingPage() {
                 </span>
               ))}
             </h1>
-            <p className="mt-4 max-w-md text-[15px] sm:text-[16px] leading-relaxed text-[#F6F7F4]/80">
+            <p
+              className="trekko-stagger mt-4 max-w-md text-[15px] sm:text-[16px] leading-relaxed text-[#F6F7F4]/80"
+              style={{ "--stagger": 3 } as React.CSSProperties}
+            >
               Your calm trip companion for routes, 6-character crew invites, and effortless
               expense splits — built to sync to the cloud and work offline as a PWA.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div
+            className="trekko-stagger flex flex-wrap items-center gap-3 pt-1"
+            style={{ "--stagger": 5 } as React.CSSProperties}
+          >
             <Button
               variant="secondary"
               size="lg"
@@ -138,7 +147,10 @@ export function LandingPage() {
           </div>
         </div>
 
-        <div className="flex flex-col items-center justify-center lg:col-span-6">
+        <div
+          className="trekko-stagger flex flex-col items-center justify-center lg:col-span-6"
+          style={{ "--stagger": 2 } as React.CSSProperties}
+        >
           <React.Suspense
             fallback={
               <div className="grid h-[380px] sm:h-[460px] lg:h-[520px] w-full place-items-center text-[13px] text-[#F6F7F4]/70">

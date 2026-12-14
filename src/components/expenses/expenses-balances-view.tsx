@@ -128,7 +128,7 @@ export function ExpensesBalancesView({
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {trip.members.map((m) => {
+          {trip.members.map((m, idx) => {
             const netMinor = ledger.netByMemberBaseMinor[m.id] ?? 0;
             const paidMinor = ledger.sharedPaidByMemberBaseMinor[m.id] ?? 0;
             const shareMinor = ledger.sharedShareByMemberBaseMinor[m.id] ?? 0;
@@ -151,8 +151,9 @@ export function ExpensesBalancesView({
                     setSelectedMember(m);
                   }
                 }}
+                style={{ "--stagger": Math.min(idx, 5) } as React.CSSProperties}
                 className={cn(
-                  "flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4 transition-colors",
+                  "trekko-stagger trekko-card-hover flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4",
                   !isSelf && "cursor-pointer hover:border-primary/40 hover:bg-secondary/15"
                 )}
               >

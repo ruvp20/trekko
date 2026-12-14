@@ -3,8 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Field, fieldSurface, useFieldIds, useShake } from "./field";
-import { enterStyle, themeVars, useDismiss, useFloating, usePresence } from "./floating";
-import { usePortalTarget } from "./portal-root";
+import { enterStyle, themeVars, useAnchoredPresence, useDismiss, useFloating } from "./floating";
 import { TextMorph } from "./text-morph";
 import { EASE_OUT, EASE_THROW, INTERACTION_FOCUS, INTERACTION_PRESS, useInteractionReducedMotion } from "./ui-interaction-motion";
 
@@ -157,8 +156,7 @@ export function DatePicker({
   const surface = React.useRef<HTMLDivElement>(null);
   const grid = React.useRef<HTMLDivElement>(null);
   const focusGridRef = React.useRef(false);
-  const { mounted, shown } = usePresence(open, 180);
-  const portalTarget = usePortalTarget(anchor, mounted);
+  const { mounted, shown, portalTarget } = useAnchoredPresence(anchor, open, 200, surface);
   const place = useFloating({ open: mounted && Boolean(portalTarget), anchor, floating: surface, side: "bottom", align: "start", offset: 6 });
   const [vars, setVars] = React.useState<React.CSSProperties>({});
   const shakeRef = useShake<HTMLDivElement>(badInput || !!error);

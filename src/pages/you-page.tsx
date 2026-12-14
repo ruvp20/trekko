@@ -51,7 +51,7 @@ export function YouPage() {
 
   return (
     <div className="flex flex-col gap-7">
-      <div>
+      <div className="trekko-stagger" style={{ "--stagger": 0 } as React.CSSProperties}>
         <h1 className="font-heading text-[30px] font-bold tracking-[-0.02em]">
           Your space
         </h1>
@@ -62,7 +62,10 @@ export function YouPage() {
 
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="flex flex-col gap-4 lg:col-span-6">
-          <div className="rounded-2xl border border-border bg-card p-5">
+          <div
+            className="trekko-stagger rounded-2xl border border-border bg-card p-5"
+            style={{ "--stagger": 1 } as React.CSSProperties}
+          >
             <div className="flex items-center gap-4">
               <Avatar
                 name={userName === "You" ? "Traveler" : userName}
@@ -126,7 +129,10 @@ export function YouPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-5">
+          <div
+            className="trekko-stagger rounded-2xl border border-border bg-card p-5 flex flex-col gap-5"
+            style={{ "--stagger": 2 } as React.CSSProperties}
+          >
             <h3 className="font-heading text-[18px] font-bold">Preferences</h3>
 
             <div className="flex items-center justify-between gap-4 border-b border-border pb-4">
@@ -181,7 +187,10 @@ export function YouPage() {
         </div>
 
         <div className="flex flex-col gap-4 lg:col-span-6">
-          <div className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-4">
+          <div
+            className="trekko-stagger rounded-2xl border border-border bg-card p-5 flex flex-col gap-4"
+            style={{ "--stagger": 2 } as React.CSSProperties}
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="font-heading text-[18px] font-bold">
@@ -210,7 +219,10 @@ export function YouPage() {
             )}
           </div>
 
-          <div className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-4">
+          <div
+            className="trekko-stagger rounded-2xl border border-border bg-card p-5 flex flex-col gap-4"
+            style={{ "--stagger": 3 } as React.CSSProperties}
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
@@ -264,7 +276,10 @@ export function YouPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border bg-card p-5 flex items-center justify-between gap-4">
+          <div
+            className="trekko-stagger rounded-2xl border border-border bg-card p-5 flex items-center justify-between gap-4"
+            style={{ "--stagger": 4 } as React.CSSProperties}
+          >
             <div>
               <h3 className="font-heading text-[17px] font-bold">Offline cache</h3>
               <p className="mt-0.5 text-[12px] text-muted-foreground">

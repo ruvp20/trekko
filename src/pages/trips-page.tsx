@@ -162,7 +162,7 @@ export function TripsPage() {
         />
       ) : (
         <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-5">
+          <div className="trekko-stagger lg:col-span-5" style={{ "--stagger": 0 } as React.CSSProperties}>
             <LiveMap
               pings={mapPings}
               markers={mapMarkers}
@@ -183,7 +183,7 @@ export function TripsPage() {
                 className="!bg-card rounded-[22px] border border-border"
               />
             ) : (
-              filteredTrips.map((trip) => {
+              filteredTrips.map((trip, idx) => {
                 const isSelected = trip.id === activeTrip?.id;
                 const ledger = computeGroupLedger(trip);
                 const pct = Math.min(
@@ -201,8 +201,9 @@ export function TripsPage() {
                   <div
                     key={trip.id}
                     onClick={() => setActiveTripId(trip.id)}
+                    style={{ "--stagger": Math.min(idx + 1, 6) } as React.CSSProperties}
                     className={cn(
-                      "flex flex-col gap-3 rounded-2xl border bg-card p-4 transition-all cursor-pointer",
+                      "trekko-stagger trekko-card-hover flex flex-col gap-3 rounded-2xl border bg-card p-4 cursor-pointer",
                       isSelected
                         ? "border-primary ring-2 ring-primary/12"
                         : "border-border hover:border-primary/40"

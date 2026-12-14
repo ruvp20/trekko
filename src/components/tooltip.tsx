@@ -2,8 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { enterStyle, themeVars, useFloating, usePresence, type Align, type Side } from "./floating";
-import { usePortalTarget } from "./portal-root";
+import { enterStyle, themeVars, useAnchoredPresence, useFloating, type Align, type Side } from "./floating";
 import { EASE_OUT, useInteractionReducedMotion } from "./ui-interaction-motion";
 
 /* ─────────────────────────────────────────────────────────
@@ -45,8 +44,7 @@ export function Tooltip({ children, content, shortcut, side = "top", align = "ce
   const [warm, setWarm] = React.useState(false);
   const timer = React.useRef(0);
   const id = React.useId();
-  const { mounted, shown } = usePresence(open, 140);
-  const portalTarget = usePortalTarget(anchor, mounted);
+  const { mounted, shown, portalTarget } = useAnchoredPresence(anchor, open, 140, surface);
   const place = useFloating({ open: mounted && Boolean(portalTarget), anchor, floating: surface, side, align, offset: 8 });
   const [vars, setVars] = React.useState<React.CSSProperties>({});
 
@@ -115,7 +113,7 @@ export function Tooltip({ children, content, shortcut, side = "top", align = "ce
             ref={surface}
             id={id}
             role="tooltip"
-            className="pointer-events-none fixed left-0 top-0 z-[60] flex items-center gap-2 whitespace-nowrap rounded-full bg-foreground px-2.5 py-1 text-[12px] font-medium text-background"
+            className="pointer-events-none fixed left-0 top-0 z-[85] flex items-center gap-2 whitespace-nowrap rounded-full bg-foreground px-2.5 py-1 text-[12px] font-medium text-background"
             style={{ ...vars, left: place.x, top: place.y, transformOrigin: place.origin, ...pose }}
           >
             {content}

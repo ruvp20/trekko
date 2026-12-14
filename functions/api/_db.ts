@@ -646,10 +646,10 @@ export async function persistTripTransaction(
               exp.itemizedBill.deliveryMinor
             )
         );
-        for (const memberId of item.assignedToIds) {
+        for (const memberId of Array.from(new Set(item.assignedToIds))) {
           stmts.push(
             db
-              .prepare("INSERT INTO expense_item_allocations (item_id, member_id, weight) VALUES (?, ?, ?)")
+              .prepare("INSERT OR REPLACE INTO expense_item_allocations (item_id, member_id, weight) VALUES (?, ?, ?)")
               .bind(item.id, memberId, item.weightByMemberId?.[memberId] ?? 1)
           );
         }
@@ -701,11 +701,14 @@ export async function persistTripTransaction(
       );
     }
 
+    const seenVersions = new Set<number>();
     for (const ver of exp.versionHistory ?? []) {
+      if (seenVersions.has(ver.version)) continue;
+      seenVersions.add(ver.version);
       stmts.push(
         db
           .prepare(
-            `INSERT INTO expense_versions (id, trip_id, expense_id, version, edited_by_id, edited_by_name, edited_at, summary, previous_amount_minor, previous_split_method)
+            `INSERT OR REPLACE INTO expense_versions (id, trip_id, expense_id, version, edited_by_id, edited_by_name, edited_at, summary, previous_amount_minor, previous_split_method)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .bind(
@@ -814,11 +817,11 @@ export async function persistTripTransaction(
           n.createdAt
         )
     );
-    for (const readerId of n.readByIds ?? []) {
+    for (const readerId of Array.from(new Set(n.readByIds ?? []))) {
       stmts.push(
         db
           .prepare(
-            `INSERT INTO notification_reads (notification_id, trip_id, reader_id, read_at)
+            `INSERT OR REPLACE INTO notification_reads (notification_id, trip_id, reader_id, read_at)
              VALUES (?, ?, ?, ?)`
           )
           .bind(n.id, trip.id, readerId, now)

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { MODAL_ROOT, SCRIM, useModal } from "./modal";
-import { EASE_OUT, INTERACTION_FOCUS, INTERACTION_PRESS, useInteractionReducedMotion } from "./ui-interaction-motion";
+import { EASE_DRAWER, INTERACTION_FOCUS, INTERACTION_PRESS, useInteractionReducedMotion } from "./ui-interaction-motion";
 
 /* ─────────────────────────────────────────────────────────
  * DIALOG: a decision that needs the whole screen
@@ -61,10 +61,10 @@ export function Dialog({
     onOpenChange?.(next);
   };
   const close = () => setOpen(false);
-  const { dialog, mounted, shown } = useModal(open, close, 220);
+  const { dialog, mounted, shown } = useModal(open, close, 260);
   const titleId = React.useId();
   const descId = React.useId();
-  const ease = EASE_OUT;
+  const ease = EASE_DRAWER;
 
   return (
     <>
@@ -81,7 +81,7 @@ export function Dialog({
           <div
             className={SCRIM}
             onClick={() => dismissible && close()}
-            style={{ opacity: shown ? 1 : 0, transition: `opacity ${shown ? 260 : 200}ms ${ease}` }}
+            style={{ opacity: shown ? 1 : 0, transition: `opacity ${shown ? 280 : 220}ms ${ease}` }}
           />
           <div className="pointer-events-none absolute inset-0 flex items-end justify-center p-3 sm:items-center sm:p-6">
             <div
@@ -91,14 +91,14 @@ export function Dialog({
               style={{
                 maxWidth: WIDTH[size],
                 opacity: shown ? 1 : 0,
-                translate: shown || reduced ? "0 0" : "0 8px",
+                translate: shown || reduced ? "0 0" : "0 10px",
                 scale: shown || reduced ? "1" : "0.96",
                 filter: shown || reduced ? "blur(0px)" : "blur(4px)",
                 transition: reduced
-                  ? "opacity 160ms ease-out"
+                  ? "opacity 180ms ease-out"
                   : shown
-                    ? `opacity 240ms ${ease}, translate 420ms ${ease}, scale 420ms ${ease}, filter 240ms ${ease}`
-                    : `opacity 180ms ${ease}, translate 220ms ${ease}, scale 220ms ${ease}, filter 180ms ${ease}`,
+                    ? `opacity 260ms ${ease}, translate 440ms ${ease}, scale 440ms ${ease}, filter 260ms ${ease}`
+                    : `opacity 200ms ${ease}, translate 260ms ${ease}, scale 260ms ${ease}, filter 200ms ${ease}`,
               }}
             >
               <div className="flex items-start gap-4 px-6 pb-2 pt-5">

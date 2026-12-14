@@ -486,10 +486,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const channelRef = React.useRef<BroadcastChannel | null>(null);
   const resolvedGeoIdsRef = React.useRef(new Set<string>());
   const lastCloudPollRef = React.useRef<number>(0);
+  const mutationEpochRef = React.useRef<number>(0);
   const tripsRef = React.useRef(state.trips);
+  const activeTripIdRef = React.useRef(state.activeTripId);
   React.useEffect(() => {
     tripsRef.current = state.trips;
-  }, [state.trips]);
+    activeTripIdRef.current = state.activeTripId;
+  }, [state.trips, state.activeTripId]);
 
   const isAuthenticated = Boolean(authSession) || isStandalonePWA;
   const isCloudAccount = authSession?.mode === "account";
@@ -524,6 +527,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     if (queue.length === 0) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
 
+    const prevFailedIds = new Set(readFailedSyncOpsSync().map((o) => o.opId));
     setIsSyncingQueue(true);
     try {
       const res = await flushSyncQueue((progress) => {
@@ -531,26 +535,55 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         setFailedSyncOps(readFailedSyncOpsSync());
         if (progress.lastSyncedTrip) {
           const synced = progress.lastSyncedTrip;
+          const hasMoreForTrip = readSyncQueueSync().some((op) => op.tripId === synced.id);
           setCloudDbStatus((prev) =>
             prev.available ? prev : { available: true, database: "trekko-db" }
           );
-          setState((prev) => ({
-            ...prev,
-            trips: prev.trips.map((t) => {
-              if (t.id !== synced.id) return t;
-              return {
-                ...localizeTripForUser(synced, requesterIdentity, prev.userName),
-                destCoords: synced.destCoords ?? t.destCoords,
-                originCoords: synced.originCoords ?? t.originCoords,
-              };
-            }),
-          }));
+          if (!hasMoreForTrip) {
+            setState((prev) => {
+              const nextTrips = prev.trips.map((t) => {
+                if (t.id !== synced.id) return t;
+                const localExpMap = new Map((t.expenses ?? []).map((e) => [e.id, e]));
+                const localStlMap = new Map((t.settlements ?? []).map((s) => [s.id, s]));
+                const localized = localizeTripForUser(synced, requesterIdentity, prev.userName);
+                return {
+                  ...localized,
+                  destCoords: synced.destCoords ?? t.destCoords,
+                  originCoords: synced.originCoords ?? t.originCoords,
+                  expenses: localized.expenses.map((exp) => {
+                    if (exp.receipt?.hasDataUrl && !exp.receipt.dataUrl) {
+                      const cachedData = localExpMap.get(exp.id)?.receipt?.dataUrl;
+                      if (cachedData) return { ...exp, receipt: { ...exp.receipt, dataUrl: cachedData } };
+                    }
+                    return exp;
+                  }),
+                  settlements: (localized.settlements ?? []).map((st) => {
+                    if (st.hasProofDataUrl && !st.proofDataUrl) {
+                      const cachedProof = localStlMap.get(st.id)?.proofDataUrl;
+                      if (cachedProof) return { ...st, proofDataUrl: cachedProof };
+                    }
+                    return st;
+                  }),
+                };
+              });
+              tripsRef.current = nextTrips;
+              return { ...prev, trips: nextTrips };
+            });
+          }
         }
       });
       setPendingSyncCount(res.remaining);
       const latestFailed = readFailedSyncOpsSync();
       setFailedSyncOps(latestFailed);
-      if (latestFailed.length > 0 && announce) {
+      const newlyFailed = latestFailed.filter((op) => !prevFailedIds.has(op.opId));
+      if (newlyFailed.length > 0) {
+        const firstErr = newlyFailed[0]?.lastError;
+        toast.error(
+          firstErr
+            ? `Could not sync: ${firstErr}`
+            : `${newlyFailed.length} operation(s) failed to sync`
+        );
+      } else if (latestFailed.length > 0 && announce) {
         toast.error(
           `${latestFailed.length} offline operation(s) require review or retry`
         );
@@ -612,6 +645,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }
       setCloudDbStatus({ available: true, database: health.database });
 
+      const pullStartEpoch = mutationEpochRef.current;
       const hintIds =
         opts?.hintIds ?? tripsRef.current.map((t) => t.id);
       const { trips: remoteTrips, unauthorized } = await cloudFetchMyTrips(
@@ -629,6 +663,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         if (!opts?.silent) {
           toast.error("Could not refresh workspace from cloud");
         }
+        return false;
+      }
+
+      // Abort applying stale remote snapshot if a local mutation happened or queued while fetching
+      if (readSyncQueueSync().length > 0 || mutationEpochRef.current !== pullStartEpoch) {
         return false;
       }
 
@@ -831,22 +870,33 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     [drainSyncQueue, isCloudAccount]
   );
 
+  const commitTripUpdate = React.useCallback(
+    (targetTripId: string, buildNext: (trip: Trip) => Trip | null): Trip | null => {
+      const currentTrip = tripsRef.current.find((t) => t.id === targetTripId);
+      if (!currentTrip) return null;
+      const nextTrip = buildNext(currentTrip);
+      if (!nextTrip) return null;
+      mutationEpochRef.current += 1;
+      tripsRef.current = tripsRef.current.map((t) =>
+        t.id === targetTripId ? nextTrip : t
+      );
+      setState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((t) => (t.id === targetTripId ? nextTrip : t)),
+      }));
+      return nextTrip;
+    },
+    []
+  );
+
   const mutateActiveTrip = React.useCallback(
     (updater: (trip: Trip) => Trip) => {
-      setState((prev) => {
-        const targetId = prev.activeTripId ?? prev.trips[0]?.id;
-        if (!targetId) return prev;
-        let updatedTrip: Trip | null = null;
-        const trips = prev.trips.map((t) => {
-          if (t.id !== targetId) return t;
-          updatedTrip = updater(t);
-          return updatedTrip;
-        });
-        if (updatedTrip) broadcastTrip(updatedTrip);
-        return { ...prev, trips };
-      });
+      const targetId = activeTripIdRef.current ?? tripsRef.current[0]?.id;
+      if (!targetId) return;
+      const updatedTrip = commitTripUpdate(targetId, updater);
+      if (updatedTrip) broadcastTrip(updatedTrip);
     },
-    [broadcastTrip]
+    [broadcastTrip, commitTripUpdate]
   );
 
   const setActiveTripId = React.useCallback((id: string) => {
@@ -1052,62 +1102,56 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         createdAt: now,
       };
 
-      let updatedTripRef: Trip | null = null;
       let triggeredBudgetWarning: string | null = null;
+      const updatedTripRef = commitTripUpdate(activeTrip.id, (trip) => {
+        const prevLedger = computeFinancialLedger(trip);
+        const nextExpenses = isEdit
+          ? trip.expenses.map((e) => (e.id === savedExpense.id ? savedExpense : e))
+          : [savedExpense, ...trip.expenses];
 
-      setState((prev) => {
-        const trips = prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          const prevLedger = computeFinancialLedger(trip);
-          const nextExpenses = isEdit
-            ? trip.expenses.map((e) => (e.id === savedExpense.id ? savedExpense : e))
-            : [savedExpense, ...trip.expenses];
+        const candidateTrip: Trip = {
+          ...trip,
+          expenses: nextExpenses,
+          activityLogs: [log, ...(trip.activityLogs ?? [])],
+          notifications: [notif, ...(trip.notifications ?? [])],
+        };
 
-          const candidateTrip: Trip = {
-            ...trip,
-            expenses: nextExpenses,
-            activityLogs: [log, ...(trip.activityLogs ?? [])],
-            notifications: [notif, ...(trip.notifications ?? [])],
-          };
-
-          const nextLedger = computeFinancialLedger(candidateTrip);
-          if (nextLedger.tripBudgetBaseMinor > 0 && !savedExpense.isPersonal) {
-            const prevPct =
-              prevLedger.totalSharedSpentBaseMinor / nextLedger.tripBudgetBaseMinor;
-            const nextPct =
-              nextLedger.totalSharedSpentBaseMinor / nextLedger.tripBudgetBaseMinor;
-            if (nextPct >= 1 && prevPct < 1) {
-              triggeredBudgetWarning = `${trip.name} exceeded its trip budget!`;
-            } else if (nextPct >= 0.85 && prevPct < 0.85) {
-              triggeredBudgetWarning = `${trip.name} has crossed 85% of its trip budget.`;
-            }
+        const nextLedger = computeFinancialLedger(candidateTrip);
+        if (nextLedger.tripBudgetBaseMinor > 0 && !savedExpense.isPersonal) {
+          const prevPct =
+            prevLedger.totalSharedSpentBaseMinor / nextLedger.tripBudgetBaseMinor;
+          const nextPct =
+            nextLedger.totalSharedSpentBaseMinor / nextLedger.tripBudgetBaseMinor;
+          if (nextPct >= 1 && prevPct < 1) {
+            triggeredBudgetWarning = `${trip.name} exceeded its trip budget!`;
+          } else if (nextPct >= 0.85 && prevPct < 0.85) {
+            triggeredBudgetWarning = `${trip.name} has crossed 85% of its trip budget.`;
           }
+        }
 
-          if (triggeredBudgetWarning) {
-            candidateTrip.notifications = [
-              {
-                id: `notif-bgt-${Date.now()}`,
-                kind: "budget_warning",
-                title: "Budget threshold alert",
-                body: triggeredBudgetWarning,
-                recipientIds: trip.members.map((m) => m.id),
-                relatedId: trip.id,
-                read: false,
-                createdAt: now,
-              },
-              ...(candidateTrip.notifications ?? []),
-            ];
-          }
+        if (triggeredBudgetWarning) {
+          candidateTrip.notifications = [
+            {
+              id: `notif-bgt-${Date.now()}`,
+              kind: "budget_warning",
+              title: "Budget threshold alert",
+              body: triggeredBudgetWarning,
+              recipientIds: trip.members.map((m) => m.id),
+              relatedId: trip.id,
+              read: false,
+              createdAt: now,
+            },
+            ...(candidateTrip.notifications ?? []),
+          ];
+        }
 
-          updatedTripRef = candidateTrip;
-          return candidateTrip;
-        });
-        return { ...prev, trips };
+        return candidateTrip;
       });
 
       if (updatedTripRef) {
         broadcastTrip(updatedTripRef, true);
         enqueueTransactionalMutation("expense_action", activeTrip.id, {
+          label: isEdit ? `Edit ${savedExpense.title}` : `Add ${savedExpense.title}`,
           expensePayload: {
             action: isEdit ? "update" : "create",
             expense: savedExpense,
@@ -1126,7 +1170,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation, state.userName]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, state.userName]
   );
 
   const addExpense = React.useCallback(
@@ -1174,38 +1218,34 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const deleteExpense = React.useCallback(
     (expenseId: string) => {
       if (!activeTrip) return;
+      const targetTripId = activeTrip.id;
       let removed: TripExpense | undefined;
-      let updatedTripRef: Trip | null = null;
       const now = new Date().toISOString();
       const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
 
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          removed = trip.expenses.find((e) => e.id === expenseId);
-          if (!removed) return trip;
-          const log: ExpenseActivityEntry = {
-            id: `act-${Date.now()}`,
-            action: "expense_deleted",
-            actorId: selfMember?.id ?? "usr-self",
-            actorName: selfMember?.name ?? "You",
-            summary: `Deleted “${removed.title}”`,
-            expenseId: removed.id,
-            createdAt: now,
-          };
-          updatedTripRef = {
-            ...trip,
-            expenses: trip.expenses.filter((e) => e.id !== expenseId),
-            activityLogs: [log, ...(trip.activityLogs ?? [])],
-          };
-          return updatedTripRef;
-        }),
-      }));
+      const updatedTripRef = commitTripUpdate(targetTripId, (trip) => {
+        removed = trip.expenses.find((e) => e.id === expenseId);
+        if (!removed) return null;
+        const log: ExpenseActivityEntry = {
+          id: `act-${Date.now()}`,
+          action: "expense_deleted",
+          actorId: selfMember?.id ?? "usr-self",
+          actorName: selfMember?.name ?? "You",
+          summary: `Deleted “${removed.title}”`,
+          expenseId: removed.id,
+          createdAt: now,
+        };
+        return {
+          ...trip,
+          expenses: trip.expenses.filter((e) => e.id !== expenseId),
+          activityLogs: [log, ...(trip.activityLogs ?? [])],
+        };
+      });
 
       if (removed && updatedTripRef) {
         broadcastTrip(updatedTripRef, true);
-        enqueueTransactionalMutation("expense_action", activeTrip.id, {
+        enqueueTransactionalMutation("expense_action", targetTripId, {
+          label: `Delete ${removed.title}`,
           expensePayload: { action: "delete", expenseId },
         });
         const snapshot: TripExpense = {
@@ -1218,21 +1258,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           action: {
             label: "Undo",
             onClick: () => {
-              let restoredTrip: Trip | null = null;
-              setState((prev) => ({
-                ...prev,
-                trips: prev.trips.map((trip) => {
-                  if (trip.id !== activeTrip.id) return trip;
-                  restoredTrip = {
-                    ...trip,
-                    expenses: [snapshot, ...trip.expenses],
-                  };
-                  return restoredTrip;
-                }),
+              const restoredTrip = commitTripUpdate(targetTripId, (trip) => ({
+                ...trip,
+                expenses: [snapshot, ...trip.expenses],
               }));
               if (restoredTrip) {
                 broadcastTrip(restoredTrip, true);
-                enqueueTransactionalMutation("expense_action", activeTrip.id, {
+                enqueueTransactionalMutation("expense_action", targetTripId, {
                   label: `Restore ${snapshot.title}`,
                   expensePayload: { action: "create", expense: snapshot },
                 });
@@ -1242,7 +1274,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]
   );
 
   const duplicateExpense = React.useCallback(
@@ -1252,10 +1284,24 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       if (!source) return;
       const now = new Date().toISOString();
       const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
+      const dupStamp = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
       const dup: TripExpense = {
         ...source,
-        id: `exp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        id: `exp-${dupStamp}`,
         title: `${source.title} (Copy)`,
+        itemizedBill: source.itemizedBill
+          ? {
+              ...source.itemizedBill,
+              items: source.itemizedBill.items.map((it, idx) => ({
+                ...it,
+                id: `item-${dupStamp}-${idx}`,
+                assignedToIds: [...it.assignedToIds],
+                weightByMemberId: it.weightByMemberId
+                  ? { ...it.weightByMemberId }
+                  : undefined,
+              })),
+            }
+          : undefined,
         createdById: selfMember?.id ?? source.createdById,
         createdAt: now,
         updatedAt: now,
@@ -1264,7 +1310,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         disputes: [],
         versionHistory: [],
         version: 1,
-        idempotencyKey: `exp-dup-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+        idempotencyKey: `exp-dup-${dupStamp}`,
       };
       const log: ExpenseActivityEntry = {
         id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -1275,18 +1321,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         expenseId: dup.id,
         createdAt: now,
       };
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((t) => {
-          if (t.id !== activeTrip.id) return t;
-          nextTripRef = {
-            ...t,
-            expenses: [dup, ...t.expenses],
-            activityLogs: [log, ...(t.activityLogs ?? [])],
-          };
-          return nextTripRef;
-        }),
+      const nextTripRef = commitTripUpdate(activeTrip.id, (t) => ({
+        ...t,
+        expenses: [dup, ...t.expenses],
+        activityLogs: [log, ...(t.activityLogs ?? [])],
       }));
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -1297,7 +1335,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.success(`Duplicated “${source.title}”`);
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]
   );
 
   const recordRefundExpense = React.useCallback(
@@ -1385,27 +1423,19 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const clean = text.trim();
       if (!activeTrip || !clean) return;
       const now = new Date().toISOString();
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          nextTripRef = {
-            ...trip,
-            expenses: trip.expenses.map((e) =>
-              e.id === expenseId
-                ? {
-                    ...e,
-                    comments: (e.comments ?? []).map((c) =>
-                      c.id === commentId ? { ...c, text: clean, editedAt: now } : c
-                    ),
-                    updatedAt: now,
-                  }
-                : e
-            ),
-          };
-          return nextTripRef;
-        }),
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
+        ...trip,
+        expenses: trip.expenses.map((e) =>
+          e.id === expenseId
+            ? {
+                ...e,
+                comments: (e.comments ?? []).map((c) =>
+                  c.id === commentId ? { ...c, text: clean, editedAt: now } : c
+                ),
+                updatedAt: now,
+              }
+            : e
+        ),
       }));
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -1415,32 +1445,24 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.success("Comment updated");
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]
   );
 
   const deleteExpenseComment = React.useCallback(
     (expenseId: string, commentId: string) => {
       if (!activeTrip) return;
       const now = new Date().toISOString();
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          nextTripRef = {
-            ...trip,
-            expenses: trip.expenses.map((e) =>
-              e.id === expenseId
-                ? {
-                    ...e,
-                    comments: (e.comments ?? []).filter((c) => c.id !== commentId),
-                    updatedAt: now,
-                  }
-                : e
-            ),
-          };
-          return nextTripRef;
-        }),
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
+        ...trip,
+        expenses: trip.expenses.map((e) =>
+          e.id === expenseId
+            ? {
+                ...e,
+                comments: (e.comments ?? []).filter((c) => c.id !== commentId),
+                updatedAt: now,
+              }
+            : e
+        ),
       }));
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -1450,7 +1472,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.success("Comment deleted");
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]
   );
 
   const openExpenseDispute = React.useCallback(
@@ -1467,21 +1489,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         status: "open",
         createdAt: now,
       };
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          nextTripRef = {
-            ...trip,
-            expenses: trip.expenses.map((e) =>
-              e.id === expenseId
-                ? { ...e, disputes: [...(e.disputes ?? []), dispute], updatedAt: now }
-                : e
-            ),
-          };
-          return nextTripRef;
-        }),
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
+        ...trip,
+        expenses: trip.expenses.map((e) =>
+          e.id === expenseId
+            ? { ...e, disputes: [...(e.disputes ?? []), dispute], updatedAt: now }
+            : e
+        ),
       }));
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -1491,7 +1505,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.warning("Split flagged for review");
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation, state.userName]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, state.userName]
   );
 
   const resolveExpenseDispute = React.useCallback(
@@ -1499,36 +1513,28 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       if (!activeTrip) return;
       const now = new Date().toISOString();
       const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          nextTripRef = {
-            ...trip,
-            expenses: trip.expenses.map((e) =>
-              e.id === expenseId
-                ? {
-                    ...e,
-                    disputes: (e.disputes ?? []).map((d) =>
-                      d.id === disputeId
-                        ? {
-                            ...d,
-                            status: "resolved" as const,
-                            resolvedById: selfMember?.id ?? "usr-self",
-                            resolvedByName: selfMember?.name ?? state.userName ?? "You",
-                            resolvedAt: now,
-                            resolutionNote: resolutionNote?.trim() || undefined,
-                          }
-                        : d
-                    ),
-                    updatedAt: now,
-                  }
-                : e
-            ),
-          };
-          return nextTripRef;
-        }),
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
+        ...trip,
+        expenses: trip.expenses.map((e) =>
+          e.id === expenseId
+            ? {
+                ...e,
+                disputes: (e.disputes ?? []).map((d) =>
+                  d.id === disputeId
+                    ? {
+                        ...d,
+                        status: "resolved" as const,
+                        resolvedById: selfMember?.id ?? "usr-self",
+                        resolvedByName: selfMember?.name ?? state.userName ?? "You",
+                        resolvedAt: now,
+                        resolutionNote: resolutionNote?.trim() || undefined,
+                      }
+                    : d
+                ),
+                updatedAt: now,
+              }
+            : e
+        ),
       }));
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -1543,7 +1549,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.success("Dispute marked resolved");
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation, state.userName]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, state.userName]
   );
 
   const addExpenseComment = React.useCallback(
@@ -1559,19 +1565,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         text: clean,
         createdAt: now,
       };
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          nextTripRef = {
-            ...trip,
-            expenses: trip.expenses.map((e) =>
-              e.id === expenseId ? { ...e, comments: [...(e.comments ?? []), comment], updatedAt: now } : e
-            ),
-          };
-          return nextTripRef;
-        }),
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
+        ...trip,
+        expenses: trip.expenses.map((e) =>
+          e.id === expenseId ? { ...e, comments: [...(e.comments ?? []), comment], updatedAt: now } : e
+        ),
       }));
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -1581,7 +1579,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.success("Comment posted");
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation, state.userName]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, state.userName]
   );
 
   const addTrip = React.useCallback(
@@ -1695,6 +1693,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         reminderLastSent: {},
       };
 
+      mutationEpochRef.current += 1;
+      tripsRef.current = [newTrip, ...tripsRef.current];
       broadcastTrip(newTrip, true);
       setState((prev) => ({
         ...prev,
@@ -1764,6 +1764,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         setPendingSyncCount(nextQueue.length);
         void drainSyncQueue(false);
       }
+      mutationEpochRef.current += 1;
+      tripsRef.current = tripsRef.current.filter((t) => t.id !== tripId);
       setState((prev) => {
         const remaining = prev.trips.filter((t) => t.id !== tripId);
         const nextActive =
@@ -1778,6 +1780,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         action: {
           label: "Undo",
           onClick: () => {
+            mutationEpochRef.current += 1;
+            tripsRef.current = [target, ...tripsRef.current.filter((t) => t.id !== target.id)];
             broadcastTrip(target, true);
             if (isCloudAccount) {
               const undoQ = enqueueSyncOperation("create_trip", target.id, target);
@@ -1786,7 +1790,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             }
             setState((prev) => ({
               ...prev,
-              trips: [target, ...prev.trips],
+              trips: [target, ...prev.trips.filter((t) => t.id !== target.id)],
               activeTripId: target.id,
             }));
           },
@@ -1899,6 +1903,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         broadcastTrip(joinedTrip);
       }
 
+      mutationEpochRef.current += 1;
+      tripsRef.current = tripsRef.current.some((t) => t.id === joinedTrip.id)
+        ? tripsRef.current.map((t) => (t.id === joinedTrip.id ? joinedTrip : t))
+        : [joinedTrip, ...tripsRef.current];
+
       setState((prev) => {
         const exists = prev.trips.some((t) => t.id === joinedTrip.id);
         return {
@@ -1949,79 +1958,51 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const regenerateJoinCode = React.useCallback(
     (tripId: string): string => {
-      const target = state.trips.find((t) => t.id === tripId);
+      const target = tripsRef.current.find((t) => t.id === tripId);
       if (target && !isOwner(target)) {
         toast.error("Only the trip owner can generate a new invite code");
         return "";
       }
-      const existing = new Set<string>(state.trips.map((t) => t.joinCode));
+      const existing = new Set<string>(tripsRef.current.map((t) => t.joinCode));
       const nextCode = generateJoinCode(existing);
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((t) => {
-          if (t.id !== tripId) return t;
-          const updated = { ...t, joinCode: nextCode };
-          broadcastTrip(updated);
-          return updated;
-        }),
-      }));
+      const updated = commitTripUpdate(tripId, (t) => ({ ...t, joinCode: nextCode }));
+      if (updated) broadcastTrip(updated);
       toast.success(`New invite code: ${nextCode}`);
       return nextCode;
     },
-    [broadcastTrip, isOwner, state.trips]
+    [broadcastTrip, commitTripUpdate, isOwner]
   );
 
   const renameTrip = React.useCallback(
     (tripId: string, name: string) => {
-      const target = state.trips.find((t) => t.id === tripId);
+      const target = tripsRef.current.find((t) => t.id === tripId);
       if (target && !isOwner(target)) {
         toast.error("Only the trip owner can rename this trip");
         return;
       }
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((t) => {
-          if (t.id !== tripId) return t;
-          const updated = { ...t, name };
-          broadcastTrip(updated);
-          return updated;
-        }),
-      }));
+      const updated = commitTripUpdate(tripId, (t) => ({ ...t, name }));
+      if (updated) broadcastTrip(updated);
       toast.success("Trip title updated");
     },
-    [broadcastTrip, isOwner, state.trips]
+    [broadcastTrip, commitTripUpdate, isOwner]
   );
 
   const updateTripNotes = React.useCallback(
     (tripId: string, notes: string) => {
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((t) => {
-          if (t.id !== tripId) return t;
-          const updated = { ...t, notes };
-          broadcastTrip(updated);
-          return updated;
-        }),
-      }));
+      const updated = commitTripUpdate(tripId, (t) => ({ ...t, notes }));
+      if (updated) broadcastTrip(updated);
       toast.success("Trip notes saved");
     },
-    [broadcastTrip]
+    [broadcastTrip, commitTripUpdate]
   );
 
   const updateTripCover = React.useCallback(
     (tripId: string, heroImage: string | undefined) => {
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((t) => {
-          if (t.id !== tripId) return t;
-          const updated = { ...t, heroImage };
-          broadcastTrip(updated);
-          return updated;
-        }),
-      }));
+      const updated = commitTripUpdate(tripId, (t) => ({ ...t, heroImage }));
+      if (updated) broadcastTrip(updated);
       toast.success(heroImage ? "Cover photo updated" : "Cover photo removed");
     },
-    [broadcastTrip]
+    [broadcastTrip, commitTripUpdate]
   );
 
   // Runtime location recognition for any loaded/imported trip lacking coordinates or whose destination changed
@@ -2221,27 +2202,18 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         createdAt: now,
       };
 
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          const dup = (trip.settlements ?? []).some(
-            (s) => s.idempotencyKey === input.idempotencyKey
-          );
-          if (dup) {
-            nextTripRef = trip;
-            return trip;
-          }
-          nextTripRef = {
-            ...trip,
-            settlements: [settlement, ...(trip.settlements ?? [])],
-            activityLogs: [log, ...(trip.activityLogs ?? [])],
-            notifications: [notif, ...(trip.notifications ?? [])],
-          };
-          return nextTripRef;
-        }),
-      }));
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => {
+        const dup = (trip.settlements ?? []).some(
+          (s) => s.idempotencyKey === input.idempotencyKey
+        );
+        if (dup) return null;
+        return {
+          ...trip,
+          settlements: [settlement, ...(trip.settlements ?? [])],
+          activityLogs: [log, ...(trip.activityLogs ?? [])],
+          notifications: [notif, ...(trip.notifications ?? [])],
+        };
+      });
 
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -2256,7 +2228,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [activeTrip, authSession?.mode, broadcastTrip, enqueueTransactionalMutation, isStandalonePWA, state.userName]
+    [activeTrip, authSession?.mode, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, isStandalonePWA, state.userName]
   );
 
   const confirmSettlement = React.useCallback(
@@ -2272,36 +2244,30 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          const target = (trip.settlements ?? []).find((s) => s.id === settlementId);
-          if (!target || target.status === "confirmed") return trip;
-          const fromName = trip.members.find((m) => m.id === target.fromMemberId)?.name ?? "Member";
-          const toName = trip.members.find((m) => m.id === target.toMemberId)?.name ?? "Member";
-          const log: ExpenseActivityEntry = {
-            id: `act-${Date.now()}`,
-            action: "settlement_confirmed",
-            actorId,
-            actorName,
-            summary: `Confirmed repayment ${fromName} → ${toName}`,
-            settlementId,
-            createdAt: now,
-          };
-          nextTripRef = {
-            ...trip,
-            settlements: (trip.settlements ?? []).map((s) =>
-              s.id === settlementId
-                ? { ...s, status: "confirmed", confirmedById: actorId, confirmedAt: now }
-                : s
-            ),
-            activityLogs: [log, ...(trip.activityLogs ?? [])],
-          };
-          return nextTripRef;
-        }),
-      }));
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => {
+        const target = (trip.settlements ?? []).find((s) => s.id === settlementId);
+        if (!target || target.status === "confirmed") return null;
+        const fromName = trip.members.find((m) => m.id === target.fromMemberId)?.name ?? "Member";
+        const toName = trip.members.find((m) => m.id === target.toMemberId)?.name ?? "Member";
+        const log: ExpenseActivityEntry = {
+          id: `act-${Date.now()}`,
+          action: "settlement_confirmed",
+          actorId,
+          actorName,
+          summary: `Confirmed repayment ${fromName} → ${toName}`,
+          settlementId,
+          createdAt: now,
+        };
+        return {
+          ...trip,
+          settlements: (trip.settlements ?? []).map((s) =>
+            s.id === settlementId
+              ? { ...s, status: "confirmed", confirmedById: actorId, confirmedAt: now }
+              : s
+          ),
+          activityLogs: [log, ...(trip.activityLogs ?? [])],
+        };
+      });
 
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -2311,7 +2277,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.success("Settlement confirmed & balances updated");
       }
     },
-    [activeTrip, authSession?.mode, broadcastTrip, enqueueTransactionalMutation, state.userName]
+    [activeTrip, authSession?.mode, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, state.userName]
   );
 
   const rejectSettlement = React.useCallback(
@@ -2321,39 +2287,31 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
       const actorId = selfMember?.id ?? "usr-self";
       const actorName = selfMember?.name ?? state.userName ?? "You";
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          nextTripRef = {
-            ...trip,
-            settlements: (trip.settlements ?? []).map((s) =>
-              s.id === settlementId
-                ? {
-                    ...s,
-                    status: "rejected",
-                    rejectedById: actorId,
-                    rejectedAt: now,
-                    rejectionReason: reason?.trim() || "Payment not received",
-                  }
-                : s
-            ),
-            activityLogs: [
-              {
-                id: `act-${Date.now()}`,
-                action: "settlement_rejected",
-                actorId,
-                actorName,
-                summary: `Rejected pending repayment`,
-                settlementId,
-                createdAt: now,
-              },
-              ...(trip.activityLogs ?? []),
-            ],
-          };
-          return nextTripRef;
-        }),
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
+        ...trip,
+        settlements: (trip.settlements ?? []).map((s) =>
+          s.id === settlementId
+            ? {
+                ...s,
+                status: "rejected",
+                rejectedById: actorId,
+                rejectedAt: now,
+                rejectionReason: reason?.trim() || "Payment not received",
+              }
+            : s
+        ),
+        activityLogs: [
+          {
+            id: `act-${Date.now()}`,
+            action: "settlement_rejected",
+            actorId,
+            actorName,
+            summary: `Rejected pending repayment`,
+            settlementId,
+            createdAt: now,
+          },
+          ...(trip.activityLogs ?? []),
+        ],
       }));
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -2363,7 +2321,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast("Settlement rejected");
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation, state.userName]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, state.userName]
   );
 
   const cancelSettlement = React.useCallback(
@@ -2371,31 +2329,23 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       if (!activeTrip) return;
       const now = new Date().toISOString();
       const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          nextTripRef = {
-            ...trip,
-            settlements: (trip.settlements ?? []).map((s) =>
-              s.id === settlementId ? { ...s, status: "cancelled", cancelledAt: now } : s
-            ),
-            activityLogs: [
-              {
-                id: `act-${Date.now()}`,
-                action: "settlement_cancelled",
-                actorId: selfMember?.id ?? "usr-self",
-                actorName: selfMember?.name ?? "You",
-                summary: "Cancelled pending settlement",
-                settlementId,
-                createdAt: now,
-              },
-              ...(trip.activityLogs ?? []),
-            ],
-          };
-          return nextTripRef;
-        }),
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
+        ...trip,
+        settlements: (trip.settlements ?? []).map((s) =>
+          s.id === settlementId ? { ...s, status: "cancelled", cancelledAt: now } : s
+        ),
+        activityLogs: [
+          {
+            id: `act-${Date.now()}`,
+            action: "settlement_cancelled",
+            actorId: selfMember?.id ?? "usr-self",
+            actorName: selfMember?.name ?? "You",
+            summary: "Cancelled pending settlement",
+            settlementId,
+            createdAt: now,
+          },
+          ...(trip.activityLogs ?? []),
+        ],
       }));
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -2405,7 +2355,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast("Settlement cancelled");
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]
   );
 
   const reverseSettlement = React.useCallback(
@@ -2414,39 +2364,31 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const now = new Date().toISOString();
       const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
       const actorId = selfMember?.id ?? "usr-self";
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          nextTripRef = {
-            ...trip,
-            settlements: (trip.settlements ?? []).map((s) =>
-              s.id === settlementId
-                ? {
-                    ...s,
-                    status: "reversed",
-                    reversedById: actorId,
-                    reversedAt: now,
-                    reversalReason: reason?.trim() || "Reversed by member/owner",
-                  }
-                : s
-            ),
-            activityLogs: [
-              {
-                id: `act-${Date.now()}`,
-                action: "settlement_reversed",
-                actorId,
-                actorName: selfMember?.name ?? "You",
-                summary: "Reversed confirmed settlement",
-                settlementId,
-                createdAt: now,
-              },
-              ...(trip.activityLogs ?? []),
-            ],
-          };
-          return nextTripRef;
-        }),
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
+        ...trip,
+        settlements: (trip.settlements ?? []).map((s) =>
+          s.id === settlementId
+            ? {
+                ...s,
+                status: "reversed",
+                reversedById: actorId,
+                reversedAt: now,
+                reversalReason: reason?.trim() || "Reversed by member/owner",
+              }
+            : s
+        ),
+        activityLogs: [
+          {
+            id: `act-${Date.now()}`,
+            action: "settlement_reversed",
+            actorId,
+            actorName: selfMember?.name ?? "You",
+            summary: "Reversed confirmed settlement",
+            settlementId,
+            createdAt: now,
+          },
+          ...(trip.activityLogs ?? []),
+        ],
       }));
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -2456,7 +2398,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast("Settlement reversed & balances recalculated");
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]
   );
 
   const sendPaymentReminder = React.useCallback(
@@ -2483,18 +2425,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         readByIds: [],
         createdAt: new Date(nowMs).toISOString(),
       };
-      let nextTripRef: Trip | null = null;
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((trip) => {
-          if (trip.id !== activeTrip.id) return trip;
-          nextTripRef = {
-            ...trip,
-            reminderLastSent: { ...(trip.reminderLastSent ?? {}), [key]: new Date(nowMs).toISOString() },
-            notifications: [notif, ...(trip.notifications ?? [])],
-          };
-          return nextTripRef;
-        }),
+      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
+        ...trip,
+        reminderLastSent: { ...(trip.reminderLastSent ?? {}), [key]: new Date(nowMs).toISOString() },
+        notifications: [notif, ...(trip.notifications ?? [])],
       }));
       if (nextTripRef) {
         broadcastTrip(nextTripRef, true);
@@ -2504,7 +2438,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.success(`Reminder logged for ${fromName}`);
       }
     },
-    [activeTrip, broadcastTrip, enqueueTransactionalMutation]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]
   );
 
   const createCustomCategory = React.useCallback(
@@ -2600,7 +2534,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const toggleTripArchived = React.useCallback(
     (tripId: string, archived: boolean) => {
-      const target = state.trips.find((t) => t.id === tripId);
+      const target = tripsRef.current.find((t) => t.id === tripId);
       if (!target) return;
       if (!isOwner(target)) {
         toast.error("Only the trip owner can archive or reopen this trip");
@@ -2608,8 +2542,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }
       const now = new Date().toISOString();
       const selfMember = target.members.find((m) => m.isSelf) ?? target.members[0];
-      const updated: Trip = {
-        ...target,
+      const updated = commitTripUpdate(tripId, (t) => ({
+        ...t,
         archived,
         status: archived ? "completed" : "upcoming",
         activityLogs: [
@@ -2618,20 +2552,16 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             action: "trip_archived",
             actorId: selfMember?.id ?? "usr-self",
             actorName: selfMember?.name ?? "You",
-            summary: archived ? `Completed & archived ${target.name}` : `Reopened ${target.name}`,
+            summary: archived ? `Completed & archived ${t.name}` : `Reopened ${t.name}`,
             createdAt: now,
           },
-          ...(target.activityLogs ?? []),
+          ...(t.activityLogs ?? []),
         ],
-      };
-      broadcastTrip(updated);
-      setState((prev) => ({
-        ...prev,
-        trips: prev.trips.map((t) => (t.id === tripId ? updated : t)),
       }));
+      if (updated) broadcastTrip(updated);
       toast.success(archived ? `${target.name} archived` : `${target.name} reopened`);
     },
-    [broadcastTrip, isOwner, state.trips]
+    [broadcastTrip, commitTripUpdate, isOwner]
   );
 
   const markNotificationsRead = React.useCallback(() => {
@@ -2640,20 +2570,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       activeTrip.members.find((m) => m.isSelf)?.id ??
       activeTrip.members[0]?.id ??
       "usr-self";
-    let nextTripRef: Trip | null = null;
-    setState((prev) => ({
-      ...prev,
-      trips: prev.trips.map((trip) => {
-        if (trip.id !== activeTrip.id) return trip;
-        nextTripRef = {
-          ...trip,
-          notifications: (trip.notifications ?? []).map((n) => ({
-            ...n,
-            readByIds: Array.from(new Set([...(n.readByIds ?? []), selfId])),
-          })),
-        };
-        return nextTripRef;
-      }),
+    const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
+      ...trip,
+      notifications: (trip.notifications ?? []).map((n) => ({
+        ...n,
+        readByIds: Array.from(new Set([...(n.readByIds ?? []), selfId])),
+      })),
     }));
     if (nextTripRef) {
       broadcastTrip(nextTripRef, true);
@@ -2661,24 +2583,19 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         notificationPayload: { action: "mark_read" },
       });
     }
-  }, [activeTrip, broadcastTrip, enqueueTransactionalMutation]);
+  }, [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]);
 
   const setSimplifyDebtsPref = React.useCallback(
     (enabled: boolean) => {
       if (!activeTrip) return;
       if (!isOwner(activeTrip) && authSession?.mode === "account") {
         toast.info("Viewing debts locally — trip owner persists default group setting");
-        setState((prev) => ({
-          ...prev,
-          trips: prev.trips.map((t) =>
-            t.id === activeTrip.id ? { ...t, simplifyDebts: enabled } : t
-          ),
-        }));
+        commitTripUpdate(activeTrip.id, (t) => ({ ...t, simplifyDebts: enabled }));
         return;
       }
       mutateActiveTrip((trip) => ({ ...trip, simplifyDebts: enabled }));
     },
-    [activeTrip, authSession?.mode, isOwner, mutateActiveTrip]
+    [activeTrip, authSession?.mode, commitTripUpdate, isOwner, mutateActiveTrip]
   );
 
   const setCategoryBudget = React.useCallback(

@@ -63,6 +63,12 @@ export function PlanPage() {
   });
   const [viewMode, setViewMode] = React.useState<"timeline" | "reorder">("timeline");
   const [stopDialogOpen, setStopDialogOpen] = React.useState(false);
+  const [dayDir, setDayDir] = React.useState<"fwd" | "back">("fwd");
+  const [prevDayNum, setPrevDayNum] = React.useState(selectedDayNum);
+  if (selectedDayNum !== prevDayNum) {
+    setDayDir(selectedDayNum >= prevDayNum ? "fwd" : "back");
+    setPrevDayNum(selectedDayNum);
+  }
 
   const currentDay = activeTrip
     ? activeTrip.days.find((d) => d.dayNumber === selectedDayNum) ?? activeTrip.days[0]
@@ -213,9 +219,9 @@ export function PlanPage() {
       {currentDay && (
         <section
           key={currentDay.dayNumber}
-          className="trekko-page-enter grid grid-cols-1 gap-5 lg:grid-cols-12"
+          className={`${dayDir === "fwd" ? "trekko-page-enter" : "trekko-page-enter-back"} grid grid-cols-1 gap-5 lg:grid-cols-12`}
         >
-          <div className="flex flex-col gap-4 lg:col-span-7">
+          <div className="trekko-stagger flex flex-col gap-4 lg:col-span-7" style={{ "--stagger": 1 } as React.CSSProperties}>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
               <div className="flex items-center gap-3.5">
                 <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary font-heading text-[17px] font-bold text-primary-foreground tabular-nums">

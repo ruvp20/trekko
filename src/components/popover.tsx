@@ -2,8 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { enterStyle, themeVars, useDismiss, useFloating, usePresence, type Align, type Side } from "./floating";
-import { usePortalTarget } from "./portal-root";
+import { enterStyle, themeVars, useAnchoredPresence, useDismiss, useFloating, type Align, type Side } from "./floating";
 import { useInteractionReducedMotion } from "./ui-interaction-motion";
 
 /* ─────────────────────────────────────────────────────────
@@ -43,8 +42,7 @@ export function Popover({ trigger, children, side = "bottom", align = "center", 
   const surface = React.useRef<HTMLDivElement>(null);
   const [own, setOwn] = React.useState(false);
   const open = controlled ?? own;
-  const { mounted, shown } = usePresence(open, 180);
-  const portalTarget = usePortalTarget(anchor, mounted);
+  const { mounted, shown, portalTarget } = useAnchoredPresence(anchor, open, 180, surface);
   const place = useFloating({ open: mounted && Boolean(portalTarget), anchor, floating: surface, side, align, offset: 8 });
   const [vars, setVars] = React.useState<React.CSSProperties>({});
   const id = React.useId();
@@ -94,7 +92,7 @@ export function Popover({ trigger, children, side = "bottom", align = "center", 
             role="dialog"
             aria-label={label}
             tabIndex={-1}
-            className={`fixed left-0 top-0 z-[55] max-w-[calc(100vw_-_16px)] rounded-[16px] bg-popover p-4 text-[13.5px] text-popover-foreground shadow-[0_0_0_1px_var(--border)] outline-none ${className}`}
+            className={`fixed left-0 top-0 z-[70] max-w-[calc(100vw_-_16px)] rounded-[16px] bg-popover p-4 text-[13.5px] text-popover-foreground shadow-[0_0_0_1px_var(--border)] outline-none ${className}`}
             style={{ ...vars, width, left: place.x, top: place.y, transformOrigin: place.origin, ...enterStyle(shown, place.side, reduced) }}
           >
             {typeof children === "function" ? children({ close }) : children}

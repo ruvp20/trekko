@@ -176,13 +176,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-background text-foreground pb-28 md:pb-12">
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-background pt-[env(safe-area-inset-top)]">
+      <header className="trekko-bar-enter sticky top-0 z-40 border-b border-border/80 bg-background pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setActiveTab("home")}
-              className="font-heading text-[25px] font-bold tracking-[-0.04em] text-foreground transition-opacity hover:opacity-85 shrink-0 cursor-pointer"
+              className="font-heading text-[25px] font-bold tracking-[-0.04em] text-foreground transition-[opacity,transform] duration-200 hover:opacity-85 active:scale-[0.96] shrink-0 cursor-pointer"
             >
               trekko<span className="text-primary">.</span>
             </button>
@@ -391,7 +391,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile bottom dock with LiquidTabs spring pill transition */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md"
+        className="trekko-dock-enter md:hidden fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 mx-auto max-w-md"
       >
         <LiquidTabs
           layout="dock"

@@ -519,13 +519,18 @@ export function calculateSplitAllocations(
     input.exchangeRate
   );
 
-  // Validate payers sum strictly equals total expense amount
-  const cleanPayersOrig = input.payers
-    .map((p) => ({
-      memberId: p.memberId,
-      paidOriginalMinor: Math.max(0, Math.round(p.paidOriginalMinor || 0)),
-    }))
-    .filter((p) => p.paidOriginalMinor > 0);
+  // Validate payers sum strictly equals total expense amount (deduplicating repeated member entries)
+  const payerMap = new Map<string, number>();
+  for (const p of input.payers) {
+    const amt = Math.max(0, Math.round(p.paidOriginalMinor || 0));
+    if (amt > 0) {
+      payerMap.set(p.memberId, (payerMap.get(p.memberId) ?? 0) + amt);
+    }
+  }
+  const cleanPayersOrig = Array.from(payerMap.entries()).map(([memberId, paidOriginalMinor]) => ({
+    memberId,
+    paidOriginalMinor,
+  }));
 
   const payersOriginalSum = cleanPayersOrig.reduce(
     (acc, p) => acc + p.paidOriginalMinor,
@@ -543,6 +548,7 @@ export function calculateSplitAllocations(
   const payers: ExpensePayer[] = cleanPayersOrig.map((p) => ({
     memberId: p.memberId,
     paidMinor: payersBaseMap[p.memberId] ?? 0,
+    paidOriginalMinor: p.paidOriginalMinor,
   }));
 
   const makeFailure = (
@@ -821,7 +827,11 @@ export function calculateSplitAllocations(
       shareMinor: baseVal,
       percentBps:
         input.splitMethod === "percent" ? percentBpsByMember[memberId] : undefined,
-      exactMinor: input.splitMethod === "exact" ? origVal : undefined,
+      exactMinor:
+        input.splitMethod === "exact" ||
+        (input.splitMethod === "reimbursement" && Boolean(input.reimbursementExactOriginalByMember))
+          ? origVal
+          : undefined,
       weightShares:
         input.splitMethod === "shares" ? weightSharesMilli[memberId] : undefined,
       adjustmentMinor:

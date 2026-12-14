@@ -1264,19 +1264,26 @@ function ExpenseEditorBody({
           </span>
         </button>
 
-        {showExtras && (
+        <div className="trekko-collapse" data-open={showExtras} inert={!showExtras || undefined}>
+          <div>
           <div className="flex flex-col gap-3 pt-1">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
               <div className="sm:col-span-7 flex items-end gap-1.5">
                 <div className="min-w-0 flex-1">
                   <Select
                     label="Category"
+                    mobileDrawer
                     value={category}
                     onValueChange={setCategory}
                     options={allCategories.map((c) => ({
                       value: c.id,
                       label: c.label,
                       description: c.defaultSub,
+                      icon: (
+                        <span className="flex size-7 items-center justify-center rounded-lg bg-secondary text-primary">
+                          {renderCategoryGlyph(c.iconKey, 15)}
+                        </span>
+                      ),
                     }))}
                   />
                 </div>
@@ -1308,7 +1315,8 @@ function ExpenseEditorBody({
               </div>
             </div>
 
-            {showCustomCat && (
+            <div className="trekko-collapse" data-open={showCustomCat} inert={!showCustomCat || undefined}>
+              <div>
               <div className="flex flex-col gap-2.5 rounded-2xl border border-primary/25 bg-secondary/20 p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] font-semibold text-primary">
@@ -1368,7 +1376,8 @@ function ExpenseEditorBody({
                   </Button>
                 </div>
               </div>
-            )}
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
               <div className="sm:col-span-7">
@@ -1523,7 +1532,8 @@ function ExpenseEditorBody({
                 </div>
               )}
 
-              {ocrPanelOpen && (
+              <div className="trekko-collapse" data-open={ocrPanelOpen} inert={!ocrPanelOpen || undefined}>
+                <div>
                 <div className="flex flex-col gap-2 rounded-xl border border-primary/25 bg-card p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-primary">
@@ -1576,14 +1586,16 @@ function ExpenseEditorBody({
                     </div>
                   )}
                 </div>
-              )}
+                </div>
+              </div>
             </div>
           </div>
-        )}
+          </div>
+        </div>
       </div>
 
       {/* 4. Sticky Bottom Summary & Primary Save Action */}
-      <div className="sticky bottom-0 z-10 -mx-6 -mb-2 mt-1 flex flex-col gap-3 border-t border-border bg-background/95 px-6 py-3.5 backdrop-blur-md">
+      <div className="sticky bottom-0 z-20 -mx-6 -mb-2 mt-1 flex flex-col gap-3 border-t border-border bg-background/95 px-6 py-3.5 backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-[11.5px] tabular-nums">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>
@@ -1859,7 +1871,7 @@ function ExpenseEditorBody({
                   type="button"
                   onClick={() => handleMethodChange(tab.value)}
                   className={cn(
-                    "flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-[11px] font-semibold transition-all cursor-pointer",
+                    "flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-[11px] font-semibold transition-[border-color,background-color,color,box-shadow,transform] duration-200 active:scale-[0.97] cursor-pointer",
                     active
                       ? "border-primary bg-primary text-primary-foreground shadow-xs"
                       : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
@@ -1956,7 +1968,8 @@ function ExpenseEditorBody({
             </div>
           )}
 
-          {showPresetForm && (
+          <div className="trekko-collapse" data-open={showPresetForm} inert={!showPresetForm || undefined}>
+            <div>
             <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/30 p-2.5">
               <input
                 type="text"
@@ -1988,7 +2001,8 @@ function ExpenseEditorBody({
                 Save preset
               </Button>
             </div>
-          )}
+            </div>
+          </div>
 
           {splitMethod === "personal" ? (
             <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/25 p-3.5">

@@ -7,6 +7,7 @@ import { Progress } from "@/components/progress";
 import { SegmentedControl } from "@/components/segmented-control";
 import { Select } from "@/components/select";
 import { ShareBar, type ShareBarItem } from "@/components/share-bar";
+import { renderCategoryGlyph } from "@/components/planner/category-icon";
 import { CURRENCIES, EXPENSE_CATEGORIES } from "@/data/constants";
 import {
   mergeTripCategories,
@@ -259,11 +260,20 @@ export function ExpensesInsightsView({
         <Select
           label="Category"
           size="sm"
+          mobileDrawer
           value={categoryFilter}
           onValueChange={setCategoryFilter}
           options={[
             { value: "all", label: "All categories" },
-            ...allCategories.map((c) => ({ value: c.id, label: c.label })),
+            ...allCategories.map((c) => ({
+              value: c.id,
+              label: c.label,
+              icon: (
+                <span className="flex size-7 items-center justify-center rounded-lg bg-secondary text-primary">
+                  {renderCategoryGlyph(c.iconKey, 15)}
+                </span>
+              ),
+            })),
           ]}
         />
         <Select

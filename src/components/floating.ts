@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { usePortalTarget } from "./portal-root";
 
 /* ─────────────────────────────────────────────────────────
  * FLOATING: what every popover, menu and tooltip shares
@@ -122,12 +123,20 @@ export function useFloating({
 }
 
 /** Mount → show next frame → hide → unmount after `exit` ms. */
-export function usePresence(open: boolean, exit = 160) {
+export function usePresence(open: boolean, exit = 160, ready = true) {
   const [mounted, setMounted] = React.useState(open);
   const [shown, setShown] = React.useState(false);
-  if (open && !mounted) setMounted(true);
+  const [prevOpen, setPrevOpen] = React.useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setMounted(true);
+      setShown(false);
+    }
+  }
   React.useEffect(() => {
     if (open) {
+      if (!ready) return;
       let inner = 0;
       const outer = requestAnimationFrame(() => {
         inner = requestAnimationFrame(() => setShown(true));
@@ -142,8 +151,54 @@ export function usePresence(open: boolean, exit = 160) {
       setShown(false);
     }, exit);
     return () => window.clearTimeout(timer);
-  }, [open, exit]);
-  return { mounted: mounted || open, shown: open && shown };
+  }, [open, exit, ready]);
+  return { mounted: mounted || open, shown: open && shown && ready };
+}
+
+/** Coordinates portal mount before starting the reveal rAF so floating menus never snap open. */
+export function useAnchoredPresence(
+  anchorRef: React.RefObject<Element | null>,
+  open: boolean,
+  exit = 180,
+  floatingRef?: React.RefObject<HTMLElement | null>,
+) {
+  const [mounted, setMounted] = React.useState(open);
+  const [shown, setShown] = React.useState(false);
+  const [prevOpen, setPrevOpen] = React.useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setMounted(true);
+      setShown(false);
+    }
+  }
+  const portalTarget = usePortalTarget(anchorRef, mounted || open);
+
+  React.useEffect(() => {
+    if (open) {
+      if (!portalTarget) return;
+      let inner = 0;
+      const outer = requestAnimationFrame(() => {
+        if (floatingRef?.current) void floatingRef.current.getBoundingClientRect();
+        inner = requestAnimationFrame(() => setShown(true));
+      });
+      return () => {
+        cancelAnimationFrame(outer);
+        cancelAnimationFrame(inner);
+      };
+    }
+    const timer = window.setTimeout(() => {
+      setMounted(false);
+      setShown(false);
+    }, exit);
+    return () => window.clearTimeout(timer);
+  }, [open, exit, portalTarget, floatingRef]);
+
+  return {
+    mounted: mounted || open,
+    shown: open && shown && Boolean(portalTarget),
+    portalTarget,
+  };
 }
 
 /** Escape and presses outside `refs` call onDismiss while `open`. */
@@ -175,7 +230,7 @@ export function useDismiss(open: boolean, onDismiss: (reason: "escape" | "outsid
 }
 
 /** The entry pose for a surface on `side`: it comes 6px from the anchor, 0.96 and blurred. */
-export function enterStyle(shown: boolean, side: Side, reduced: boolean, ease = "cubic-bezier(0.16,1,0.3,1)"): React.CSSProperties {
+export function enterStyle(shown: boolean, side: Side, reduced: boolean, ease = "cubic-bezier(0.32,0.72,0,1)"): React.CSSProperties {
   const d = 6;
   const shift = side === "top" ? `0 ${d}px` : side === "bottom" ? `0 -${d}px` : side === "left" ? `${d}px 0` : `-${d}px 0`;
   return {
@@ -184,9 +239,9 @@ export function enterStyle(shown: boolean, side: Side, reduced: boolean, ease = 
     scale: shown || reduced ? "1" : "0.96",
     filter: shown || reduced ? "blur(0px)" : "blur(4px)",
     transition: reduced
-      ? "opacity 120ms ease-out"
+      ? "opacity 140ms ease-out"
       : shown
-        ? `opacity 220ms ${ease}, translate 320ms ${ease}, scale 320ms ${ease}, filter 220ms ${ease}`
-        : `opacity 140ms ${ease}, translate 180ms ${ease}, scale 180ms ${ease}, filter 140ms ${ease}`,
+        ? `opacity 240ms ${ease}, translate 360ms ${ease}, scale 360ms ${ease}, filter 240ms ${ease}`
+        : `opacity 160ms ${ease}, translate 220ms ${ease}, scale 220ms ${ease}, filter 160ms ${ease}`,
   };
 }

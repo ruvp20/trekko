@@ -20,12 +20,19 @@ export function useModal(open: boolean, onClose: () => void, exit = 220) {
   const dialog = React.useRef<HTMLDialogElement>(null);
   const [mounted, setMounted] = React.useState(open);
   const [shown, setShown] = React.useState(false);
+  const [prevOpen, setPrevOpen] = React.useState(open);
   const opener = React.useRef<HTMLElement | null>(null);
   const close = React.useRef(onClose);
   React.useEffect(() => {
     close.current = onClose;
   });
-  if (open && !mounted) setMounted(true);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setMounted(true);
+      setShown(false);
+    }
+  }
 
   React.useEffect(() => {
     const el = dialog.current;
@@ -34,10 +41,13 @@ export function useModal(open: boolean, onClose: () => void, exit = 220) {
       opener.current = document.activeElement as HTMLElement | null;
       if (!el.open) el.showModal();
       // Start on the panel, not its first control: no keyboard popping up on phones, no
-      // slider bubble or tooltip showing uninvited.
+      // slider bubble or tooltip showing uninvited. Flush top-layer layout before starting
+      // double-rAF so iOS/Android standalone PWA never skips entry slide/fade transitions.
       el.querySelector<HTMLElement>("[data-modal-panel]")?.focus({ preventScroll: true });
+      void el.getBoundingClientRect();
       let inner = 0;
       const outer = requestAnimationFrame(() => {
+        void el.getBoundingClientRect();
         inner = requestAnimationFrame(() => setShown(true));
       });
       return () => {
@@ -88,7 +98,7 @@ export function useModal(open: boolean, onClose: () => void, exit = 220) {
 export const MODAL_ROOT =
   // overflow: clip, never hidden: hidden can still be scrolled, and focusing something inside
   // the off-screen panel scrolled the dialog mid-slide (the sheet's jerk on opening).
-  "fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-clip bg-transparent p-0 text-foreground outline-none backdrop:bg-transparent";
+  "fixed inset-0 z-[90] m-0 h-dvh max-h-none w-screen max-w-none overflow-clip bg-transparent p-0 text-foreground outline-none backdrop:bg-transparent";
 
 /** The dim behind the surface: the page fades back under a veil of the background colour, no blur. */
 export const SCRIM = "absolute inset-0 bg-[color-mix(in_oklab,var(--background)_62%,transparent)]";

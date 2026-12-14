@@ -57,7 +57,7 @@ export function Sheet({
     onOpenChange?.(next);
   };
   const close = () => setOpen(false);
-  const { dialog, mounted, shown } = useModal(open, close, 320);
+  const { dialog, mounted, shown } = useModal(open, close, 400);
   const panel = React.useRef<HTMLDivElement>(null);
   const drag = React.useRef<{ start: number; last: number; t: number; v: number; d: number; size: number; moved: boolean } | null>(null);
   const titleId = React.useId();
@@ -69,7 +69,7 @@ export function Sheet({
   const write = (d: number, animate: boolean) => {
     const el = panel.current;
     if (!el) return;
-    el.style.transition = animate ? `transform 420ms ${DRAWER}` : "none";
+    el.style.transition = animate ? `transform 460ms ${DRAWER}` : "none";
     el.style.transform = d ? (bottom ? `translate3d(0,${d}px,0)` : `translate3d(${sign * d}px,0,0)`) : "";
   };
 
@@ -122,7 +122,7 @@ export function Sheet({
         })}
       {mounted && (
         <dialog ref={dialog} aria-labelledby={titleId} className={MODAL_ROOT}>
-          <div className={SCRIM} onClick={close} style={{ opacity: shown ? 1 : 0, transition: `opacity ${shown ? 300 : 240}ms ${EASE_OUT}` }} />
+          <div className={SCRIM} onClick={close} style={{ opacity: shown ? 1 : 0, transition: `opacity ${shown ? 380 : 300}ms ${EASE_OUT}` }} />
           <div
             className={`absolute flex ${bottom ? "inset-x-0 bottom-0 justify-center" : `inset-y-0 ${side === "left" ? "left-0" : "right-0"}`} pointer-events-none p-2`}
             style={{ width: bottom ? undefined : `min(${width}px, 100vw)` }}
@@ -132,7 +132,7 @@ export function Sheet({
               style={{
                 transform: shown || reduced ? "none" : hidden,
                 opacity: reduced ? (shown ? 1 : 0) : 1,
-                transition: reduced ? "opacity 160ms ease-out" : `transform ${shown ? 500 : 320}ms ${DRAWER}`,
+                transition: reduced ? "opacity 200ms ease-out" : `transform ${shown ? 580 : 400}ms ${DRAWER}`,
               }}
             >
               <div

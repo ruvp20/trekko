@@ -282,18 +282,23 @@ export function DateRangePicker({
   // Opening grows the panel on the next frame; closing folds it back, then unmounts it.
   React.useEffect(() => {
     if (phase === "opening") {
+      if (!portalTarget || !frame.ready) return;
+      if (panelRef.current) void panelRef.current.getBoundingClientRect();
       let inner = 0;
-      const outer = requestAnimationFrame(() => (inner = requestAnimationFrame(() => setPhase("open"))));
+      const outer = requestAnimationFrame(() => {
+        if (panelRef.current) void panelRef.current.getBoundingClientRect();
+        inner = requestAnimationFrame(() => setPhase("open"));
+      });
       return () => {
         cancelAnimationFrame(outer);
         cancelAnimationFrame(inner);
       };
     }
     if (phase === "closing") {
-      const timer = window.setTimeout(() => setPhase("closed"), reduced ? 0 : 240);
+      const timer = window.setTimeout(() => setPhase("closed"), reduced ? 0 : 320);
       return () => window.clearTimeout(timer);
     }
-  }, [phase, reduced]);
+  }, [phase, reduced, portalTarget, frame.ready]);
 
   const requestRef = React.useRef(request);
   React.useLayoutEffect(() => {
@@ -489,8 +494,8 @@ export function DateRangePicker({
               transition: reduced
                 ? "none"
                 : phase === "closing"
-                  ? `clip-path 240ms ${EASE}, opacity 180ms ${EASE} 40ms`
-                  : `clip-path 440ms ${EASE}, opacity 200ms ${EASE}`,
+                  ? `clip-path 320ms ${EASE}, opacity 220ms ${EASE} 40ms`
+                  : `clip-path 500ms ${EASE}, opacity 240ms ${EASE}`,
             }}
           >
           <div

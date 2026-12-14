@@ -36,8 +36,19 @@ class RenderErrorBoundary extends React.Component<
   }
 }
 
+const TAB_ORDER = ["home", "trips", "plan", "expenses", "you"] as const;
+
 function ActiveScreen() {
   const { activeTab } = useTrips();
+  const [prevTab, setPrevTab] = React.useState(activeTab);
+  const [dir, setDir] = React.useState<"fwd" | "back">("fwd");
+
+  if (activeTab !== prevTab) {
+    const prevIdx = TAB_ORDER.indexOf(prevTab);
+    const nextIdx = TAB_ORDER.indexOf(activeTab);
+    setPrevTab(activeTab);
+    setDir(nextIdx >= prevIdx ? "fwd" : "back");
+  }
 
   let screen: React.ReactNode;
   switch (activeTab) {
@@ -59,7 +70,10 @@ function ActiveScreen() {
   }
 
   return (
-    <div key={activeTab} className="trekko-page-enter">
+    <div
+      key={activeTab}
+      className={dir === "fwd" ? "trekko-page-enter" : "trekko-page-enter-back"}
+    >
       {screen}
     </div>
   );
@@ -67,6 +81,41 @@ function ActiveScreen() {
 
 function AppContent() {
   const { isAuthenticated } = useTrips();
+  const [transitionPhase, setTransitionPhase] = React.useState<"idle" | "opening" | "closing">("idle");
+  const [seenAuth, setSeenAuth] = React.useState(isAuthenticated);
+  const [resuming, setResuming] = React.useState(false);
+
+  if (isAuthenticated !== seenAuth) {
+    setSeenAuth(isAuthenticated);
+    setTransitionPhase(isAuthenticated ? "opening" : "closing");
+  }
+
+  React.useEffect(() => {
+    if (transitionPhase === "idle") return;
+    const timer = window.setTimeout(() => setTransitionPhase("idle"), 520);
+    return () => window.clearTimeout(timer);
+  }, [transitionPhase]);
+
+  React.useEffect(() => {
+    let hiddenAt = 0;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = performance.now();
+      } else if (hiddenAt > 0 && performance.now() - hiddenAt > 1500) {
+        hiddenAt = 0;
+        setResuming(true);
+      }
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setResuming(true);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, []);
 
   React.useEffect(() => {
     const bgColor = isAuthenticated ? "#f6f7f4" : "#06402B";
@@ -94,14 +143,54 @@ function AppContent() {
     document.body.style.backgroundColor = bgColor;
   }, [isAuthenticated]);
 
+  const resumeClass = resuming ? "trekko-app-resume" : "";
+
   return (
     <>
       {isAuthenticated ? (
-        <AppShell>
-          <ActiveScreen />
-        </AppShell>
+        <>
+          {transitionPhase === "opening" && (
+            <div
+              inert
+              aria-hidden="true"
+              className="trekko-landing-exit pointer-events-none fixed inset-0 z-0 overflow-hidden"
+            >
+              <LandingPage />
+            </div>
+          )}
+          <div
+            className={`relative z-10 trekko-app-enter ${resumeClass}`}
+            onAnimationEnd={() => {
+              if (resuming) setResuming(false);
+            }}
+          >
+            <AppShell>
+              <ActiveScreen />
+            </AppShell>
+          </div>
+        </>
       ) : (
-        <LandingPage />
+        <>
+          <div
+            className={`relative z-0 trekko-landing-enter ${resumeClass}`}
+            onAnimationEnd={() => {
+              if (resuming) setResuming(false);
+            }}
+          >
+            <LandingPage />
+          </div>
+          {transitionPhase === "closing" && (
+            <div
+              inert
+              aria-hidden="true"
+              className="trekko-app-exit pointer-events-none fixed inset-0 z-30 overflow-hidden"
+            >
+              <AppShell>
+                <ActiveScreen />
+              </AppShell>
+            </div>
+          )}
+        </>
       )}
       <AddExpenseDialog />
       <CreateTripDialog />

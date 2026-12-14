@@ -1,4 +1,5 @@
 import {
+  allocateProportionalMinor,
   calculateSplitAllocations,
   filterTripForRequester,
   legacySplitTypeFromMethod,
@@ -396,10 +397,28 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         ? { ...incoming.receipt, dataUrl: existingExp.receipt.dataUrl, hasDataUrl: true }
         : incoming.receipt;
 
-    // Authoritative server recalculation & validation
-    const payersOrig = (incoming.payers ?? []).map((p) => ({
+    // Authoritative server recalculation & validation (convert base payers back to original currency when needed)
+    const origTotalMinor = incoming.originalAmountMinor ?? incoming.baseAmountMinor ?? 0;
+    const origCurrency = incoming.originalCurrency ?? baseCurrency;
+    const incomingPayers = incoming.payers ?? [];
+    const hasExplicitOrigPayers =
+      incomingPayers.length > 0 &&
+      incomingPayers.every((p) => typeof p.paidOriginalMinor === "number");
+    const scaledOrigPayerMap =
+      !hasExplicitOrigPayers && origCurrency !== baseCurrency && incomingPayers.length > 0
+        ? allocateProportionalMinor(
+            origTotalMinor,
+            incomingPayers.map((p) => ({ id: p.memberId, weight: Math.max(0, p.paidMinor) }))
+          )
+        : null;
+    const payersOrig = incomingPayers.map((p) => ({
       memberId: p.memberId,
-      paidOriginalMinor: p.paidMinor,
+      paidOriginalMinor:
+        p.paidOriginalMinor !== undefined
+          ? p.paidOriginalMinor
+          : scaledOrigPayerMap
+            ? scaledOrigPayerMap[p.memberId] ?? 0
+            : p.paidMinor,
     }));
     const percentByMember: Record<string, number> = {};
     const exactByMember: Record<string, number> = {};

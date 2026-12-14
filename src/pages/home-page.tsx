@@ -84,7 +84,7 @@ export function HomePage() {
   if (!activeTrip || !ledger) {
     return (
       <div className="flex flex-col gap-7 py-4">
-        <div className="max-w-xl">
+        <div className="trekko-stagger max-w-xl" style={{ "--stagger": 0 } as React.CSSProperties}>
           <h1 className="font-heading text-[34px] sm:text-[40px] font-bold leading-[1.12] tracking-[-0.03em] text-foreground">
             Your next escape
             <br />
@@ -96,7 +96,7 @@ export function HomePage() {
         </div>
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-7">
+          <div className="trekko-stagger lg:col-span-7" style={{ "--stagger": 1 } as React.CSSProperties}>
             <EmptyState
               scene="inbox"
               title="No trips yet"
@@ -113,7 +113,10 @@ export function HomePage() {
             />
           </div>
 
-          <div className="flex flex-col justify-between gap-4 rounded-[22px] bg-[#06402B] p-6 text-white shadow-[0_14px_38px_rgba(6,64,43,0.16)] lg:col-span-5">
+          <div
+            className="trekko-stagger flex flex-col justify-between gap-4 rounded-[22px] bg-[#06402B] p-6 text-white shadow-[0_14px_38px_rgba(6,64,43,0.16)] lg:col-span-5"
+            style={{ "--stagger": 2 } as React.CSSProperties}
+          >
             <div>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[10.5px] font-semibold tracking-[0.05em] uppercase">
                 How trekko works
@@ -247,7 +250,7 @@ export function HomePage() {
     <div className="flex flex-col gap-7">
       {/* Greeting + Hero Trip Banner */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-stretch">
-        <div className="flex flex-col justify-between gap-5 lg:col-span-5">
+        <div className="trekko-stagger flex flex-col justify-between gap-5 lg:col-span-5" style={{ "--stagger": 0 } as React.CSSProperties}>
           <div>
             <h1 className="font-heading text-[30px] sm:text-[34px] font-bold leading-[1.14] tracking-[-0.03em] text-foreground">
               Your next escape
@@ -312,7 +315,7 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={() => setExpenseModalOpen(true)}
-                className="group flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-3.5 text-center transition-all hover:border-primary/35 hover:bg-secondary/35 active:scale-[0.98] cursor-pointer"
+                className="trekko-card-hover group flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-3.5 text-center hover:border-primary/35 hover:bg-secondary/35 cursor-pointer"
               >
                 <span className="grid size-9 place-items-center rounded-xl bg-secondary text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
                   <PlusIcon size={16} />
@@ -325,7 +328,7 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={() => setActiveTab("plan")}
-                className="group flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-3.5 text-center transition-all hover:border-primary/35 hover:bg-secondary/35 active:scale-[0.98] cursor-pointer"
+                className="trekko-card-hover group flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-3.5 text-center hover:border-primary/35 hover:bg-secondary/35 cursor-pointer"
               >
                 <span className="grid size-9 place-items-center rounded-xl bg-secondary text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
                   <CompassIcon size={16} />
@@ -338,7 +341,7 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={() => setInviteOpen(true)}
-                className="group flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-3.5 text-center transition-all hover:border-primary/35 hover:bg-secondary/35 active:scale-[0.98] cursor-pointer"
+                className="trekko-card-hover group flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-3.5 text-center hover:border-primary/35 hover:bg-secondary/35 cursor-pointer"
               >
                 <span className="grid size-9 place-items-center rounded-xl bg-secondary text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
                   <UsersIcon size={16} />
@@ -362,14 +365,17 @@ export function HomePage() {
               setActiveTab("plan");
             }
           }}
-          className="group relative min-h-[240px] lg:min-h-full lg:col-span-7 overflow-hidden rounded-[22px] bg-[#06402B] text-white shadow-[0_14px_38px_rgba(6,64,43,0.16)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="trekko-stagger trekko-card-hover group relative min-h-[240px] lg:min-h-full lg:col-span-7 overflow-hidden rounded-[22px] bg-[#06402B] text-white shadow-[0_14px_38px_rgba(6,64,43,0.16)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           style={
-            activeTrip.heroImage
-              ? undefined
-              : {
-                  backgroundImage:
-                    "radial-gradient(circle at 82% 18%, rgba(233, 180, 92, 0.24), transparent 44%), radial-gradient(circle at 18% 82%, rgba(47, 166, 119, 0.35), transparent 52%), linear-gradient(145deg, #06402B 0%, #0A5338 58%, #042D1E 100%)",
-                }
+            {
+              "--stagger": 1,
+              ...(activeTrip.heroImage
+                ? {}
+                : {
+                    backgroundImage:
+                      "radial-gradient(circle at 82% 18%, rgba(233, 180, 92, 0.24), transparent 44%), radial-gradient(circle at 18% 82%, rgba(47, 166, 119, 0.35), transparent 52%), linear-gradient(145deg, #06402B 0%, #0A5338 58%, #042D1E 100%)",
+                  }),
+            } as React.CSSProperties
           }
         >
           {activeTrip.heroImage && (
@@ -456,7 +462,7 @@ export function HomePage() {
 
       {/* Focused Essential Charts: DonutChart, ActivityRings, PillarChart */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="lg:col-span-4">
+        <div className="trekko-stagger lg:col-span-4" style={{ "--stagger": 2 } as React.CSSProperties}>
           <DonutChart
             variant={donutVariant}
             title="Budget breakdown"
@@ -486,7 +492,7 @@ export function HomePage() {
           />
         </div>
 
-        <div className="lg:col-span-4">
+        <div className="trekko-stagger lg:col-span-4" style={{ "--stagger": 3 } as React.CSSProperties}>
           <ActivityRings
             goals={ringGoals}
             days={ringDays}
@@ -495,7 +501,7 @@ export function HomePage() {
           />
         </div>
 
-        <div className="lg:col-span-4">
+        <div className="trekko-stagger lg:col-span-4" style={{ "--stagger": 4 } as React.CSSProperties}>
           <PillarChart
             title="Trip rhythm"
             unit={pillarRanges[0].id === "days" ? " hrs" : ""}
@@ -508,7 +514,7 @@ export function HomePage() {
       </section>
 
       {/* Recent Expenses */}
-      <section>
+      <section className="trekko-stagger" style={{ "--stagger": 5 } as React.CSSProperties}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-heading text-[20px] font-bold tracking-[-0.02em]">
             Recent expenses
@@ -563,7 +569,7 @@ export function HomePage() {
                       setExpenseModalOpen(true);
                     }
                   }}
-                  className="flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-muted/35 cursor-pointer"
+                  className="flex items-center gap-3.5 px-4 py-3.5 transition-[background-color,transform] duration-200 hover:bg-muted/35 active:scale-[0.992] cursor-pointer"
                 >
                   <CategoryIconBadge
                     category={exp.category}

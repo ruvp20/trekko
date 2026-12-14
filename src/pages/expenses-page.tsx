@@ -119,7 +119,13 @@ export function ExpensesPage() {
     return "overview";
   });
 
+  const SECTION_ORDER: ExpenseSection[] = ["overview", "expenses", "balances", "insights"];
+  const [sectionDir, setSectionDir] = React.useState<"fwd" | "back">("fwd");
+
   const handleChangeSection = (next: ExpenseSection) => {
+    setSectionDir(
+      SECTION_ORDER.indexOf(next) >= SECTION_ORDER.indexOf(section) ? "fwd" : "back"
+    );
     setSection(next);
     try {
       window.sessionStorage.setItem("trekko-exp-section", next);
@@ -127,6 +133,8 @@ export function ExpensesPage() {
       // Ignore storage error
     }
   };
+  const sectionTransitionClass =
+    sectionDir === "fwd" ? "trekko-page-enter" : "trekko-page-enter-back";
 
   const [quickScope, setQuickScope] = React.useState<
     "all" | "paid" | "owed" | "shared" | "personal" | "reimbursement" | "settlements" | "receipts"
@@ -1007,7 +1015,7 @@ export function ExpensesPage() {
           )}
         >
           {section === "overview" && (
-            <div className="trekko-page-enter flex flex-col gap-5">
+            <div className={`${sectionTransitionClass} flex flex-col gap-5`}>
               {activeTrip.archived && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-secondary/45 px-5 py-4">
                   <div className="flex items-center gap-3">
@@ -1139,7 +1147,7 @@ export function ExpensesPage() {
                     key={act.label}
                     type="button"
                     onClick={act.onClick}
-                    className="group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border bg-card px-2 py-2.5 text-center transition-all hover:border-primary/40 hover:bg-secondary/35 cursor-pointer"
+                    className="trekko-card-hover group flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border bg-card px-2 py-2.5 text-center hover:border-primary/40 hover:bg-secondary/35 cursor-pointer"
                   >
                     <span className="grid size-8 place-items-center rounded-xl bg-secondary text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
                       {act.icon}
@@ -1264,7 +1272,7 @@ export function ExpensesPage() {
           )}
 
           {section === "expenses" && (
-            <div className="trekko-page-enter flex flex-col gap-4">
+            <div className={`${sectionTransitionClass} flex flex-col gap-4`}>
               <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="min-w-[200px] flex-1">
@@ -1616,7 +1624,7 @@ export function ExpensesPage() {
           )}
 
           {section === "balances" && (
-            <div className="trekko-page-enter">
+            <div className={sectionTransitionClass}>
               <ExpensesBalancesView
                 trip={activeTrip}
                 ledger={ledger}
@@ -1640,7 +1648,7 @@ export function ExpensesPage() {
           )}
 
           {section === "insights" && (
-            <div className="trekko-page-enter">
+            <div className={sectionTransitionClass}>
               <ExpensesInsightsView
                 trip={activeTrip}
                 ledger={ledger}

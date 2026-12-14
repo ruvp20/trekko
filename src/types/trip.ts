@@ -100,6 +100,8 @@ export interface ExpensePayer {
   memberId: string;
   /** Paid amount in expense's converted baseCurrency minor units (e.g. paise/cents). */
   paidMinor: number;
+  /** Original currency minor units paid before FX conversion (preserves multi-currency multi-payer totals). */
+  paidOriginalMinor?: number;
 }
 
 export interface ExpenseParticipantShare {

@@ -2,9 +2,8 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { enterStyle, themeVars, useDismiss, useFloating, usePresence, type Align, type Side } from "./floating";
+import { enterStyle, themeVars, useAnchoredPresence, useDismiss, useFloating, type Align, type Side } from "./floating";
 import { MenuList, type MenuEntry } from "./menu-list";
-import { usePortalTarget } from "./portal-root";
 import { useInteractionReducedMotion } from "./ui-interaction-motion";
 
 /* ─────────────────────────────────────────────────────────
@@ -44,8 +43,7 @@ export function DropdownMenu({ trigger, items, side = "bottom", align = "start",
   const [own, setOwn] = React.useState(false);
   const [focusOn, setFocusOn] = React.useState<"first" | "last" | "none">("none");
   const open = controlled ?? own;
-  const { mounted, shown } = usePresence(open, 180);
-  const portalTarget = usePortalTarget(anchor, mounted);
+  const { mounted, shown, portalTarget } = useAnchoredPresence(anchor, open, 180, surface);
   const place = useFloating({ open: mounted && Boolean(portalTarget), anchor, floating: surface, side, align, offset: 6 });
   const [vars, setVars] = React.useState<React.CSSProperties>({});
   const id = React.useId();
@@ -96,7 +94,7 @@ export function DropdownMenu({ trigger, items, side = "bottom", align = "start",
           <div
             ref={surface}
             id={id}
-            className="fixed left-0 top-0 z-[55] overflow-hidden rounded-[14px] bg-popover text-popover-foreground shadow-[0_0_0_1px_var(--border)]"
+            className="fixed left-0 top-0 z-[70] overflow-hidden rounded-[14px] bg-popover text-popover-foreground shadow-[0_0_0_1px_var(--border)]"
             style={{ ...vars, left: place.x, top: place.y, minWidth: width, transformOrigin: place.origin, ...enterStyle(shown, place.side, reduced) }}
           >
             <MenuList items={items} label={label} autoFocus={focusOn} onClose={() => setOpen(false, true)} />

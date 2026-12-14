@@ -613,6 +613,7 @@ export function Toaster({ position = "bottom-right", visible = 3, hotkey = "t", 
   const [focused, setFocused] = React.useState(false);
   const [hidden, setHidden] = React.useState(false);
   const regionRef = React.useRef<HTMLOListElement>(null);
+  const toasterRef = React.useRef<HTMLElement>(null);
 
   const top = position.startsWith("top");
   const side = position.endsWith("left") ? "left" : position.endsWith("right") ? "right" : "center";
@@ -660,6 +661,27 @@ export function Toaster({ position = "bottom-right", visible = 3, hotkey = "t", 
   const shown = list.filter((t) => !t.dismissed);
   const front = shown[0];
   const frontHeight = front ? heights[front.id] ?? 0 : 0;
+  const latestToastId = list[0]?.id ?? "";
+
+  React.useLayoutEffect(() => {
+    const el = toasterRef.current as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+    if (!el) return;
+    if (list.length > 0) {
+      try {
+        // Re-promote on newest toast so notifications stay in the Top Layer above newly opened dialogs/sheets.
+        if (el.matches?.(":popover-open")) el.hidePopover?.();
+        el.showPopover?.();
+      } catch {
+        // Ignore in browsers without Popover API support
+      }
+    } else {
+      try {
+        if (el.matches?.(":popover-open")) el.hidePopover?.();
+      } catch {
+        // Ignore in browsers without Popover API support
+      }
+    }
+  }, [list.length, latestToastId]);
 
   const offsets: Record<string, number> = {};
   let acc = 0;
@@ -671,8 +693,10 @@ export function Toaster({ position = "bottom-right", visible = 3, hotkey = "t", 
 
   return (
     <section
+      ref={toasterRef}
+      popover="manual"
       aria-label="Notifications (Alt+T)"
-      className={`pointer-events-none fixed z-[90] flex w-[min(380px,calc(100vw-32px))] ${top ? "top-4" : "bottom-4"} ${
+      className={`trekko-popover-reset pointer-events-none fixed z-[110] flex w-[min(380px,calc(100vw-32px))] ${top ? "top-4" : "bottom-4"} ${
         side === "left" ? "left-4" : side === "right" ? "right-4" : "left-1/2 -translate-x-1/2"
       } ${className}`}
       {...props}

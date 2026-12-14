@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 export const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
+export const EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
 export const EASE_SETTLE = 'cubic-bezier(0.22, 1.18, 0.36, 1)';
 /** Thrown things (indicators, thumbs): a slight overshoot on transform only. */
 export const EASE_THROW = 'cubic-bezier(0.34, 1.36, 0.64, 1)';
@@ -22,6 +23,15 @@ const subscribe = (notify: () => void) => {
   return () => media.removeEventListener('change', notify);
 };
 export const useInteractionReducedMotion = () => React.useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
+
+const MOBILE_QUERY = '(max-width: 639px)';
+const subscribeMobile = (notify: () => void) => {
+  const media = window.matchMedia(MOBILE_QUERY);
+  media.addEventListener('change', notify);
+  return () => media.removeEventListener('change', notify);
+};
+export const useIsMobileViewport = () =>
+  React.useSyncExternalStore(subscribeMobile, () => window.matchMedia(MOBILE_QUERY).matches, () => false);
 
 export function useInteractionActivity<T extends Element>() {
   const ref = React.useRef<T>(null);

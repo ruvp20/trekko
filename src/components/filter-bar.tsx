@@ -89,10 +89,10 @@ type Row =
   | { kind: "parse"; text: string }
   | { kind: "hint"; text: string };
 
-const EASE = "cubic-bezier(0.16,1,0.3,1)";
-const UI = "cubic-bezier(0.23,1,0.32,1)";
-const OPEN = 300;
-const CLOSE = 220;
+const EASE = "cubic-bezier(0.32,0.72,0,1)";
+const UI = "cubic-bezier(0.32,0.72,0,1)";
+const OPEN = 460;
+const CLOSE = 320;
 const PANEL_W = 268;
 const ROW = 32;
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
@@ -436,16 +436,18 @@ export function FilterBar({
   );
 
   React.useEffect(() => {
-    if (phase !== "opening") return;
+    if (phase !== "opening" || panelH <= 0) return;
+    if (panelRef.current) void panelRef.current.getBoundingClientRect();
     let inner = 0;
     const outer = requestAnimationFrame(() => {
+      if (panelRef.current) void panelRef.current.getBoundingClientRect();
       inner = requestAnimationFrame(() => setPhase("open"));
     });
     return () => {
       cancelAnimationFrame(outer);
       cancelAnimationFrame(inner);
     };
-  }, [phase]);
+  }, [phase, panelH]);
 
   React.useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -876,7 +878,7 @@ export function FilterBar({
       {/* The panel grows out from under whatever opened it, and folds back there. */}
       {mounted && (
         <div
-          className="absolute z-50 overflow-hidden bg-popover text-popover-foreground"
+          className="absolute z-[70] overflow-hidden bg-popover text-popover-foreground"
           style={{
             top,
             left: expanded ? left : box.left,

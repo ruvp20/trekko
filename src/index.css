@@ -149,6 +149,9 @@
 }
 
 :root {
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
     --background: #f6f7f4;
     --foreground: #0c2118;
     --card: #ffffff;
@@ -193,11 +196,13 @@
     color-scheme: light;
     scroll-behavior: smooth;
     overflow-x: clip;
+    transition: background-color 420ms var(--ease-drawer);
   }
   body {
     font-family: 'Inter', sans-serif;
     @apply bg-background text-foreground selection:bg-primary/15 selection:text-primary;
     overflow-x: clip;
+    transition: background-color 420ms var(--ease-drawer);
   }
   h1, h2, h3, h4, h5, h6, .font-heading {
     font-family: 'Comic Neue', serif;
@@ -214,6 +219,18 @@
     max-height: 1px;
     overflow: hidden;
   }
+  [popover].trekko-popover-reset {
+    inset: auto;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    overflow: visible;
+  }
+  [popover].trekko-popover-reset:not(:popover-open) {
+    display: block;
+  }
 }
 
 .tabular-nums {
@@ -223,11 +240,110 @@
 @keyframes trekko-enter-rtl {
   from {
     opacity: 0;
-    transform: translate3d(28px, 0, 0);
+    transform: translate3d(24px, 0, 0);
   }
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes trekko-enter-ltr {
+  from {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes trekko-app-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.965) translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes trekko-app-exit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.965) translate3d(0, 12px, 0);
+  }
+}
+
+@keyframes trekko-landing-enter {
+  from {
+    opacity: 0;
+    transform: scale(1.025);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes trekko-landing-exit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes trekko-app-resume {
+  from {
+    opacity: 0.92;
+    transform: scale(0.988) translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes trekko-bar-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes trekko-dock-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes trekko-stagger-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
@@ -244,9 +360,100 @@
   }
 }
 
+@keyframes trekko-fade-only {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes trekko-fade-out-only {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 .trekko-page-enter {
-  animation: trekko-enter-rtl 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  will-change: transform, opacity;
+  animation: trekko-enter-rtl 360ms var(--ease-drawer) backwards;
+}
+
+.trekko-page-enter-back {
+  animation: trekko-enter-ltr 360ms var(--ease-drawer) backwards;
+}
+
+.trekko-app-enter {
+  animation: trekko-app-enter 520ms var(--ease-drawer) backwards;
+}
+
+.trekko-app-exit {
+  animation: trekko-app-exit 380ms var(--ease-drawer) forwards;
+}
+
+.trekko-landing-enter {
+  animation: trekko-landing-enter 500ms var(--ease-drawer) backwards;
+}
+
+.trekko-landing-exit {
+  animation: trekko-landing-exit 380ms var(--ease-drawer) forwards;
+}
+
+.trekko-app-resume {
+  animation: trekko-app-resume 420ms var(--ease-drawer) backwards;
+}
+
+.trekko-bar-enter {
+  animation: trekko-bar-down 460ms var(--ease-drawer) backwards;
+}
+
+.trekko-dock-enter {
+  animation: trekko-dock-up 500ms var(--ease-drawer) backwards;
+}
+
+.trekko-stagger {
+  animation: trekko-stagger-in 400ms var(--ease-drawer) backwards;
+  animation-delay: calc(var(--stagger, 0) * 45ms);
+}
+
+.trekko-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 380ms var(--ease-drawer),
+    opacity 280ms var(--ease-drawer);
+}
+
+.trekko-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.trekko-collapse > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.trekko-card-hover {
+  transition:
+    transform 240ms var(--ease-drawer),
+    box-shadow 240ms var(--ease-drawer),
+    border-color 200ms ease,
+    background-color 200ms ease;
+}
+
+.trekko-card-hover:active {
+  transform: scale(0.988);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trekko-card-hover:hover {
+    transform: translate3d(0, -1.5px, 0);
+  }
 }
 
 .trekko-letter {
@@ -256,8 +463,36 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html,
+  body {
+    transition-duration: 180ms;
+  }
   .trekko-page-enter,
+  .trekko-page-enter-back,
+  .trekko-app-enter,
+  .trekko-landing-enter,
+  .trekko-app-resume,
+  .trekko-bar-enter,
+  .trekko-dock-enter,
+  .trekko-stagger {
+    animation: trekko-fade-only 180ms ease-out backwards;
+    animation-delay: 0ms;
+  }
+  .trekko-app-exit,
+  .trekko-landing-exit {
+    animation: trekko-fade-out-only 180ms ease-out forwards;
+  }
+  .trekko-collapse {
+    transition: opacity 160ms ease-out;
+  }
+  .trekko-card-hover,
+  .trekko-card-hover:hover,
+  .trekko-card-hover:active {
+    transform: none;
+    transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  }
   .trekko-letter {
-    animation: none;
+    animation: trekko-fade-only 200ms ease-out backwards;
+    will-change: auto;
   }
 }

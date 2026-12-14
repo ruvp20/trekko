@@ -3,7 +3,9 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { usePortalTarget } from "./portal-root";
+import { Sheet } from "./sheet";
 import { TextMorph } from "./text-morph";
+import { EASE_DRAWER, INTERACTION_PRESS, useInteractionReducedMotion, useIsMobileViewport } from "./ui-interaction-motion";
 
 /* ─────────────────────────────────────────────────────────
  * PILL SELECT: a select that's the same surface as its pill
@@ -33,6 +35,8 @@ export interface PillOption {
   label: string;
   /** A second line in the list, e.g. a sample value. */
   description?: string;
+  /** Optional leading icon/glyph rendered beside the label. */
+  icon?: React.ReactNode;
 }
 
 export interface PillSelectProps {
@@ -60,27 +64,21 @@ export interface PillSelectProps {
   disabled?: boolean;
   /** "sm" is the 28px pill for toolbars; "md" is 36px, the height of the other form fields. */
   size?: "sm" | "md";
+  /** Open a smooth bottom sheet drawer on mobile viewports (auto-enabled for >= 8 options). */
+  mobileDrawer?: boolean;
   className?: string;
 }
 
 type Phase = "closed" | "opening" | "open" | "closing";
 
-const EASE = "cubic-bezier(0.16,1,0.3,1)";
-const DURATION = 420;
+const EASE = EASE_DRAWER;
+const DURATION = 540;
+const CLOSE_DURATION = 360;
 const MAX_LIST = 280;
 const PILL_SIZE = { sm: "h-7 px-2.5 text-[12px]", md: "h-9 pl-4 pr-3.5 text-[13.5px]" };
 // The theme travels with the list, so it matches the pill wherever the pill's colours were set.
 const TOKENS = ["--background", "--foreground", "--popover", "--popover-foreground", "--border", "--accent", "--accent-foreground", "--primary", "--primary-foreground", "--muted", "--muted-foreground", "--ring"];
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
-
-const reducedQuery = "(prefers-reduced-motion: reduce)";
-const subscribeReduced = (onChange: () => void) => {
-  const query = window.matchMedia(reducedQuery);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-};
-const useReducedMotion = () =>
-  React.useSyncExternalStore(subscribeReduced, () => window.matchMedia(reducedQuery).matches, () => false);
 
 function Chevron({ up, reduced }: { up: boolean; reduced: boolean }) {
   return (
@@ -105,10 +103,14 @@ export function PillSelect({
   muted = false,
   disabled = false,
   size = "sm",
+  mobileDrawer,
   className = "",
 }: PillSelectProps) {
   const id = React.useId();
-  const reduced = useReducedMotion();
+  const reduced = useInteractionReducedMotion();
+  const isMobile = useIsMobileViewport();
+  const useSheetDrawer = isMobile && (mobileDrawer ?? options.length >= 8);
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [phase, setPhase] = React.useState<Phase>("closed");
   const [active, setActive] = React.useState(0);
   const [pill, setPill] = React.useState({ width: 0, height: 28 });
@@ -123,6 +125,7 @@ export function PillSelect({
   const listRef = React.useRef<HTMLDivElement>(null);
   const rowRefs = React.useRef<(HTMLDivElement | null)[]>([]);
   const timer = React.useRef(0);
+  const openedAt = React.useRef(0);
   const typed = React.useRef({ text: "", at: 0 });
   const selected = options.find((o) => o.value === value);
   const expanded = phase === "open";
@@ -163,9 +166,15 @@ export function PillSelect({
   };
 
   const open = () => {
-    if (disabled || phase === "open" || phase === "opening") return;
+    if (disabled) return;
+    if (useSheetDrawer) {
+      setDrawerOpen(true);
+      return;
+    }
+    if (phase === "open" || phase === "opening") return;
     window.clearTimeout(timer.current);
     measureFit();
+    openedAt.current = performance.now();
     setActive(Math.max(0, options.findIndex((o) => o.value === value)));
     setPhase(reduced ? "open" : "opening");
   };
@@ -176,20 +185,24 @@ export function PillSelect({
       if (refocus) triggerRef.current?.focus({ preventScroll: true });
       if (reduced) return setPhase("closed");
       setPhase("closing");
-      timer.current = window.setTimeout(() => setPhase("closed"), DURATION);
+      timer.current = window.setTimeout(() => setPhase("closed"), CLOSE_DURATION);
     },
     [reduced],
   );
 
   React.useEffect(() => {
-    if (phase !== "opening") return;
+    if (phase !== "opening" || !portalTarget || panelHeight <= 0) return;
+    if (surfaceRef.current) void surfaceRef.current.getBoundingClientRect();
     let inner = 0;
-    const outer = requestAnimationFrame(() => (inner = requestAnimationFrame(() => setPhase("open"))));
+    const outer = requestAnimationFrame(() => {
+      if (surfaceRef.current) void surfaceRef.current.getBoundingClientRect();
+      inner = requestAnimationFrame(() => setPhase("open"));
+    });
     return () => {
       cancelAnimationFrame(outer);
       cancelAnimationFrame(inner);
     };
-  }, [phase]);
+  }, [phase, portalTarget, panelHeight]);
   React.useEffect(() => () => window.clearTimeout(timer.current), []);
 
   React.useLayoutEffect(() => {
@@ -236,6 +249,7 @@ export function PillSelect({
       setPhase("closed");
     };
     const onScroll = (e: Event) => {
+      if (performance.now() - openedAt.current < 180) return;
       if (!surfaceRef.current?.contains(e.target as Node)) gone();
     };
     const onResize = gone;
@@ -312,11 +326,11 @@ export function PillSelect({
         ref={triggerRef}
         type="button"
         aria-haspopup="listbox"
-        aria-expanded={expanded}
+        aria-expanded={useSheetDrawer ? drawerOpen : expanded}
         aria-controls={mounted ? listId : undefined}
         aria-label={`${label}: ${selected?.label ?? placeholder}`}
         disabled={disabled}
-        onClick={() => (expanded ? close() : open())}
+        onClick={() => ((useSheetDrawer ? drawerOpen : expanded) ? (useSheetDrawer ? setDrawerOpen(false) : close()) : open())}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -326,10 +340,71 @@ export function PillSelect({
         onPointerDown={() => setQuiet(true)}
         className={`inline-flex ${PILL_SIZE[size]} min-w-0 cursor-pointer items-center gap-1.5 rounded-full font-medium whitespace-nowrap shadow-[inset_0_0_0_1px_var(--border)] transition-colors duration-150 hover:bg-accent disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent ${block ? "w-full" : ""} ${quiet ? "outline-none" : FOCUS}`}
       >
-        {renderValue ? renderValue(selected, expanded) : pillText}
+        {renderValue ? renderValue(selected, useSheetDrawer ? drawerOpen : expanded) : pillText}
       </button>
 
-      {mounted &&
+      {useSheetDrawer && (
+        <Sheet
+          side="bottom"
+          open={drawerOpen}
+          onOpenChange={setDrawerOpen}
+          title={label}
+        >
+          <div className="flex flex-col gap-1.5 pb-[max(12px,env(safe-area-inset-bottom))]">
+            {options.map((o) => {
+              const on = o.value === value;
+              return (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    if (o.value !== value) onValueChange(o.value);
+                  }}
+                  className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left ${INTERACTION_PRESS} ${
+                    on
+                      ? "border-primary/40 bg-primary/10 text-foreground"
+                      : "border-transparent bg-card/70 text-foreground hover:bg-accent"
+                  }`}
+                >
+                  {o.icon && <span className="shrink-0">{o.icon}</span>}
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate ${mono ? "font-mono text-[13px]" : "text-[13.5px] font-semibold"}`}>
+                      {o.label}
+                    </span>
+                    {o.description && (
+                      <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
+                        {o.description}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={`flex size-6 shrink-0 items-center justify-center rounded-full transition-colors duration-200 ${
+                      on ? "bg-primary text-primary-foreground" : "text-transparent"
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" className="size-3.5">
+                      <path
+                        d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </Sheet>
+      )}
+
+      {!useSheetDrawer &&
+        mounted &&
         portalTarget &&
         createPortal(
         <div
@@ -345,7 +420,7 @@ export function PillSelect({
             if (!(e.target as HTMLElement).closest("[data-scroll]")) e.preventDefault();
             setQuiet(true);
           }}
-          className="fixed z-[60] overflow-hidden bg-popover text-popover-foreground"
+          className="fixed z-[70] overflow-hidden bg-popover text-popover-foreground"
           style={{
             ...fit.theme,
             [fit.up ? "bottom" : "top"]: fit.y,
@@ -355,7 +430,7 @@ export function PillSelect({
             borderRadius: expanded ? 16 : pill.height / 2,
             // The pill's own hairline, the whole way: it is the same surface.
             boxShadow: "inset 0 0 0 1px var(--border)",
-            transition: reduced ? "none" : `width ${DURATION}ms ${EASE}, height ${DURATION}ms ${EASE}, left ${DURATION}ms ${EASE}, right ${DURATION}ms ${EASE}, border-radius ${DURATION}ms ${EASE}`,
+            transition: reduced ? "none" : `width ${expanded ? DURATION : CLOSE_DURATION}ms ${EASE}, height ${expanded ? DURATION : CLOSE_DURATION}ms ${EASE}, left ${expanded ? DURATION : CLOSE_DURATION}ms ${EASE}, right ${expanded ? DURATION : CLOSE_DURATION}ms ${EASE}, border-radius ${expanded ? DURATION : CLOSE_DURATION}ms ${EASE}`,
           }}
         >
           {/* The pill's label, fading out as the surface grows and back in as it folds. */}
@@ -405,8 +480,9 @@ export function PillSelect({
                       aria-selected={on}
                       onPointerMove={() => setActive(i)}
                       onClick={() => choose(o)}
-                      className="relative flex cursor-pointer items-start gap-2 rounded-[12px] px-2.5 py-1.5"
+                      className="relative flex cursor-pointer items-center gap-2 rounded-[12px] px-2.5 py-1.5"
                     >
+                      {o.icon && <span className="shrink-0">{o.icon}</span>}
                       <span className="min-w-0 flex-1">
                         <span className={`block truncate ${mono ? "font-mono text-[12px]" : "text-[12.5px] font-medium"}`}>{o.label}</span>
                         {o.description && <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">{o.description}</span>}
