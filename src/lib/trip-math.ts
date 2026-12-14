@@ -323,3 +323,22 @@ export function computeCategoryBreakdown(trip: Trip, currency: CurrencyCode) {
     })
     .filter((c) => c.rawBaseMinor > 0 && c.value > 0);
 }
+
+/** Returns unique active (non-left) members for display counts and avatar groups. */
+export function getActiveTripMembers(trip: Pick<Trip, "members">): Traveler[] {
+  const seenUsernames = new Set<string>();
+  const seenIds = new Set<string>();
+  const active: Traveler[] = [];
+
+  for (const m of trip.members ?? []) {
+    if (m.status === "left") continue;
+    if (seenIds.has(m.id)) continue;
+    const uname = m.username?.trim().toLowerCase();
+    if (uname && seenUsernames.has(uname)) continue;
+    seenIds.add(m.id);
+    if (uname) seenUsernames.add(uname);
+    active.push(m);
+  }
+
+  return active;
+}

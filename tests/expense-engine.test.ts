@@ -16,6 +16,7 @@ import {
 } from "../src/lib/expense-export.ts";
 import { generateJoinCode, normalizeJoinCode } from "../src/lib/join-code.ts";
 import { parseReceiptText } from "../src/lib/receipt-ocr.ts";
+import { getActiveTripMembers } from "../src/lib/trip-math.ts";
 import type { SettlementRecord, Traveler, Trip, TripExpense } from "../src/types/trip.ts";
 
 const makeMembers = (count: number): Traveler[] =>
@@ -554,6 +555,17 @@ describe("Expense Split Calculation & Validation Engine", () => {
     assert.equal(isTripOwner(trip, "bob"), false);
     assert.equal(resolveTripRole(trip, "stranger"), null);
     assert.equal(isTripOwner(trip, "stranger"), false);
+
+    // Active member count excludes left and duplicate member records
+    const deduped = getActiveTripMembers({
+      members: [
+        { id: "u1", name: "abc", username: "abc", initials: "AB", role: "owner", status: "active" },
+        { id: "u1-dup", name: "abc", username: "abc", initials: "AB", role: "member", status: "active" },
+        { id: "u2", name: "Dhruv", username: "dhruv", initials: "DH", role: "member", status: "left" },
+      ],
+    });
+    assert.equal(deduped.length, 1);
+    assert.equal(deduped[0]?.id, "u1");
 
     // Display-name collision prevented on cloud accounts with usernames
     const aliceMemberTrip: Trip = {

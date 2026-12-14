@@ -1334,4 +1334,103 @@ describe("Backend Expense & Membership API Integration", () => {
       "confirmed"
     );
   });
+
+  it("prevents cross-account trip adoption and duplicate members on create or self-join", async () => {
+    const abcHeaders = await authHeaders(db, "abc", "Abc");
+    const dhruvHeaders = await authHeaders(db, "dhruv", "Dhruv");
+
+    // 1. Offline-queued trip owned by abc cannot be adopted by dhruv's session
+    const crossCreateRes = await tripsCreatePost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/trips", {
+          method: "POST",
+          headers: dhruvHeaders,
+          body: JSON.stringify({
+            trip: {
+              ...seedBaseTrip(),
+              id: "trip-gir-cross",
+              name: "Gir",
+              joinCode: "8TC9S5",
+              ownerUsername: "abc",
+              ownerMemberId: "usr-abc",
+              members: [
+                {
+                  id: "usr-abc",
+                  name: "abc",
+                  username: "abc",
+                  initials: "AB",
+                  role: "owner",
+                  isSelf: true,
+                  status: "active",
+                },
+              ],
+              expenses: [],
+            },
+          }),
+        })
+      )
+    );
+    assert.equal(crossCreateRes.status, 403);
+
+    // 2. Owner abc creating a solo trip deduplicates any accidental self duplicate and returns 1 member
+    const soloCreateRes = await tripsCreatePost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/trips", {
+          method: "POST",
+          headers: abcHeaders,
+          body: JSON.stringify({
+            trip: {
+              ...seedBaseTrip(),
+              id: "trip-gir-solo",
+              name: "Gir",
+              joinCode: "8TC9S5",
+              ownerUsername: "abc",
+              ownerMemberId: "usr-abc",
+              members: [
+                {
+                  id: "usr-abc",
+                  name: "abc",
+                  username: "abc",
+                  initials: "AB",
+                  role: "owner",
+                  isSelf: true,
+                  status: "active",
+                },
+                {
+                  id: "usr-abc-dup",
+                  name: "abc",
+                  username: "abc",
+                  initials: "AB",
+                  role: "member",
+                  status: "active",
+                },
+              ],
+              expenses: [],
+            },
+          }),
+        })
+      )
+    );
+    assert.equal(soloCreateRes.status, 201);
+    const createdSolo = ((await soloCreateRes.json()) as { trip: Trip }).trip;
+    assert.equal(createdSolo.members.length, 1);
+
+    // 3. Owner joining their own invite code does not create a second member
+    const selfJoinRes = await joinPost(
+      makeCtx(
+        db,
+        new Request("https://trekko1.pages.dev/api/trips/join", {
+          method: "POST",
+          headers: abcHeaders,
+          body: JSON.stringify({ code: "8TC9S5", memberName: "Abc" }),
+        })
+      )
+    );
+    assert.equal(selfJoinRes.status, 200);
+    const selfJoined = (await selfJoinRes.json()) as { trip: Trip; alreadyMember?: boolean };
+    assert.equal(selfJoined.alreadyMember, true);
+    assert.equal(selfJoined.trip.members.length, 1);
+  });
 });

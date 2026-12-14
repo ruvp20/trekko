@@ -51,6 +51,7 @@ import {
 import {
   formatExpenseDateTime,
   formatTripMoneyMinor,
+  getActiveTripMembers,
   getCurrencyFormatOptions,
   toDisplayMajorFromBaseMinor,
 } from "@/lib/trip-math";
@@ -747,20 +748,28 @@ export function ExpensesPage() {
             </div>
 
             <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[12px] text-muted-foreground">
-              <div className="flex -space-x-1.5">
-                {activeTrip.members.slice(0, 5).map((m) => (
-                  <Avatar
-                    key={m.id}
-                    name={m.name}
-                    size="xs"
-                    className="ring-2 ring-card"
-                  />
-                ))}
-              </div>
-              <span>
-                {activeTrip.members.filter((m) => m.status !== "left").length} active members · Code{" "}
-                <strong className="font-semibold text-foreground">{activeTrip.joinCode}</strong>
-              </span>
+              {(() => {
+                const activeMembers = getActiveTripMembers(activeTrip);
+                return (
+                  <>
+                    <div className="flex -space-x-1.5">
+                      {activeMembers.slice(0, 5).map((m) => (
+                        <Avatar
+                          key={m.id}
+                          name={m.name}
+                          size="xs"
+                          className="ring-2 ring-card"
+                        />
+                      ))}
+                    </div>
+                    <span>
+                      {activeMembers.length} active{" "}
+                      {activeMembers.length === 1 ? "member" : "members"} · Code{" "}
+                      <strong className="font-semibold text-foreground">{activeTrip.joinCode}</strong>
+                    </span>
+                  </>
+                );
+              })()}
               <span
                 className={cn(
                   "font-semibold tabular-nums",

@@ -22,6 +22,7 @@ import {
   computeGroupLedger,
   formatMoney,
   formatTripDateSpan,
+  getActiveTripMembers,
 } from "@/lib/trip-math";
 import { useTrips } from "@/context/trip-context";
 import { cn } from "@/lib/utils";
@@ -324,14 +325,25 @@ export function TripsPage() {
                     />
 
                     <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <AvatarGroup
-                        people={trip.members.map((m) => ({
-                          name: m.name,
-                          src: m.avatar,
-                        }))}
-                        max={5}
-                        size="xs"
-                      />
+                      {(() => {
+                        const activeMembers = getActiveTripMembers(trip);
+                        return (
+                          <div className="flex items-center gap-2 min-w-0">
+                            <AvatarGroup
+                              people={activeMembers.map((m) => ({
+                                name: m.name,
+                                src: m.avatar,
+                              }))}
+                              max={5}
+                              size="xs"
+                            />
+                            <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                              {activeMembers.length}{" "}
+                              {activeMembers.length === 1 ? "member" : "members"}
+                            </span>
+                          </div>
+                        );
+                      })()}
 
                       <div className="flex items-center gap-2">
                         <Button

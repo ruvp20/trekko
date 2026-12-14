@@ -157,6 +157,7 @@ function localizeTripForUser(
 }
 
 interface PersistedState {
+  workspaceKey?: string | null;
   trips: Trip[];
   activeTripId: string | null;
   currency: CurrencyCode;
@@ -179,6 +180,7 @@ function loadWorkspaceState(
 
   if (!key) {
     return {
+      workspaceKey: null,
       trips: [],
       activeTripId: null,
       currency: "INR",
@@ -194,6 +196,7 @@ function loadWorkspaceState(
         localizeTripForUser(t, reqId, parsed.userName?.trim() || fallbackName)
       );
       return {
+        workspaceKey: key,
         trips,
         activeTripId:
           parsed.activeTripId && trips.some((t) => t.id === parsed.activeTripId)
@@ -216,6 +219,7 @@ function loadWorkspaceState(
         localizeTripForUser(t, reqId, parsed.userName?.trim() || fallbackName)
       );
       return {
+        workspaceKey: key,
         trips: localized,
         activeTripId:
           parsed.activeTripId && localized.some((t) => t.id === parsed.activeTripId)
@@ -229,6 +233,7 @@ function loadWorkspaceState(
     // Fallback to clean empty state
   }
   return {
+    workspaceKey: key,
     trips: [],
     activeTripId: null,
     currency: "INR",
@@ -466,11 +471,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const [isOnline, setIsOnline] = React.useState<boolean>(
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
+  const activeWorkspaceKey = workspaceStorageKey(authSession, isStandalonePWA);
   const [pendingSyncCount, setPendingSyncCount] = React.useState<number>(
-    () => readSyncQueueSync().length
+    () => readSyncQueueSync(workspaceStorageKey(loadAuthSession(), detectStandalonePWA())).length
   );
   const [failedSyncOps, setFailedSyncOps] = React.useState<OutboxOperation[]>(
-    () => readFailedSyncOpsSync()
+    () => readFailedSyncOpsSync(workspaceStorageKey(loadAuthSession(), detectStandalonePWA()))
   );
   const [sessionNeedsReauth, setSessionNeedsReauth] = React.useState(false);
   const [isSyncingQueue, setIsSyncingQueue] = React.useState(false);
@@ -489,6 +495,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const mutationEpochRef = React.useRef<number>(0);
   const tripsRef = React.useRef(state.trips);
   const activeTripIdRef = React.useRef(state.activeTripId);
+  const activeWorkspaceKeyRef = React.useRef<string | null>(activeWorkspaceKey);
   React.useEffect(() => {
     tripsRef.current = state.trips;
     activeTripIdRef.current = state.activeTripId;
@@ -500,6 +507,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     () => requesterIdForSession(authSession, isStandalonePWA),
     [authSession, isStandalonePWA]
   );
+  const requesterIdentityRef = React.useRef<string | null>(requesterIdentity);
+  React.useEffect(() => {
+    activeWorkspaceKeyRef.current = activeWorkspaceKey;
+    requesterIdentityRef.current = requesterIdentity;
+  }, [activeWorkspaceKey, requesterIdentity]);
 
   const getRole = React.useCallback(
     (trip: Trip | null | undefined): TripRole | null => {
@@ -518,34 +530,39 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   );
 
   const drainSyncQueue = React.useCallback(async (announce = false) => {
+    const wsKey = activeWorkspaceKeyRef.current;
+    const expectedReq = requesterIdentityRef.current;
     if (!isCloudAccount) {
       setPendingSyncCount(0);
       return;
     }
-    const queue = await loadSyncQueue();
+    const queue = await loadSyncQueue(wsKey);
+    if (activeWorkspaceKeyRef.current !== wsKey) return;
     setPendingSyncCount(queue.length);
     if (queue.length === 0) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
 
-    const prevFailedIds = new Set(readFailedSyncOpsSync().map((o) => o.opId));
+    const prevFailedIds = new Set(readFailedSyncOpsSync(wsKey).map((o) => o.opId));
     setIsSyncingQueue(true);
     try {
       const res = await flushSyncQueue((progress) => {
+        if (activeWorkspaceKeyRef.current !== wsKey) return;
         setPendingSyncCount(progress.remaining);
-        setFailedSyncOps(readFailedSyncOpsSync());
+        setFailedSyncOps(readFailedSyncOpsSync(wsKey));
         if (progress.lastSyncedTrip) {
           const synced = progress.lastSyncedTrip;
-          const hasMoreForTrip = readSyncQueueSync().some((op) => op.tripId === synced.id);
+          const hasMoreForTrip = readSyncQueueSync(wsKey).some((op) => op.tripId === synced.id);
           setCloudDbStatus((prev) =>
             prev.available ? prev : { available: true, database: "trekko-db" }
           );
-          if (!hasMoreForTrip) {
+          if (!hasMoreForTrip && requesterIdentityRef.current === expectedReq) {
             setState((prev) => {
+              if (prev.workspaceKey !== wsKey) return prev;
               const nextTrips = prev.trips.map((t) => {
                 if (t.id !== synced.id) return t;
                 const localExpMap = new Map((t.expenses ?? []).map((e) => [e.id, e]));
                 const localStlMap = new Map((t.settlements ?? []).map((s) => [s.id, s]));
-                const localized = localizeTripForUser(synced, requesterIdentity, prev.userName);
+                const localized = localizeTripForUser(synced, expectedReq, prev.userName);
                 return {
                   ...localized,
                   destCoords: synced.destCoords ?? t.destCoords,
@@ -571,9 +588,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             });
           }
         }
-      });
+      }, wsKey);
+      if (activeWorkspaceKeyRef.current !== wsKey) return;
       setPendingSyncCount(res.remaining);
-      const latestFailed = readFailedSyncOpsSync();
+      const latestFailed = readFailedSyncOpsSync(wsKey);
       setFailedSyncOps(latestFailed);
       const newlyFailed = latestFailed.filter((op) => !prevFailedIds.has(op.opId));
       if (newlyFailed.length > 0) {
@@ -595,12 +613,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsSyncingQueue(false);
     }
-  }, [isCloudAccount, requesterIdentity]);
+  }, [isCloudAccount]);
 
-  // Persist user's isolated workspace cache cleanly
+  // Persist only when state's own workspaceKey matches the active account key.
   React.useEffect(() => {
     const key = workspaceStorageKey(authSession, isStandalonePWA);
-    if (!key) return;
+    if (!key || state.workspaceKey !== key) return;
     try {
       window.localStorage.setItem(key, JSON.stringify(state));
     } catch {
@@ -626,12 +644,19 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         }
         return false;
       }
-      const reqId = opts?.explicitUsername ?? requesterIdentity;
-      if (!reqId) return false;
+      const reqId = opts?.explicitUsername ?? requesterIdentityRef.current;
+      const expectedWsKey = opts?.explicitUsername
+        ? `${WORKSPACE_KEY_PREFIX}${opts.explicitUsername.trim().toLowerCase()}`
+        : activeWorkspaceKeyRef.current;
+      if (!reqId || !expectedWsKey) return false;
 
-      await drainSyncQueue(false);
-      // Avoid overwriting unsent offline changes while queued mutations remain
-      if (readSyncQueueSync().length > 0) {
+      if (!opts?.explicitUsername) {
+        await drainSyncQueue(false);
+      }
+      if (
+        activeWorkspaceKeyRef.current !== expectedWsKey ||
+        readSyncQueueSync(expectedWsKey).length > 0
+      ) {
         return false;
       }
 
@@ -652,6 +677,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         hintIds,
         opts?.explicitToken ?? authSession?.token
       );
+      if (activeWorkspaceKeyRef.current !== expectedWsKey) {
+        return false;
+      }
       if (unauthorized) {
         if (authSession?.mode === "account") {
           setSessionNeedsReauth(true);
@@ -667,7 +695,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Abort applying stale remote snapshot if a local mutation happened or queued while fetching
-      if (readSyncQueueSync().length > 0 || mutationEpochRef.current !== pullStartEpoch) {
+      if (
+        readSyncQueueSync(expectedWsKey).length > 0 ||
+        mutationEpochRef.current !== pullStartEpoch ||
+        activeWorkspaceKeyRef.current !== expectedWsKey
+      ) {
         return false;
       }
 
@@ -700,10 +732,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }
 
       setState((prev) => {
+        if (prev.workspaceKey !== expectedWsKey) return prev;
         const localById = new Map(prev.trips.map((t) => [t.id, t]));
-        const pendingCreates = readSyncQueueSync()
+        const pendingCreates = readSyncQueueSync(expectedWsKey)
           .filter((op) => op.type === "create_trip" && op.payload)
-          .map((op) => op.payload as Trip);
+          .map((op) => op.payload as Trip)
+          .filter((t) => resolveTripRole(t, reqId) !== null);
         const remoteIdSet = new Set(localizedRemote.map((t) => t.id));
         const merged = [
           ...pendingCreates.filter((t) => !remoteIdSet.has(t.id)),
@@ -734,6 +768,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             };
           }),
         ];
+        tripsRef.current = merged;
         const nextActive =
           prev.activeTripId && merged.some((t) => t.id === prev.activeTripId)
             ? prev.activeTripId
@@ -750,7 +785,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }
       return true;
     },
-    [authSession?.mode, authSession?.token, drainSyncQueue, isCloudAccount, requesterIdentity, state.userName]
+    [authSession?.mode, authSession?.token, drainSyncQueue, isCloudAccount, state.userName]
   );
 
   // Hydrate workspace from Cloudflare D1 on mount & account switch
@@ -857,7 +892,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const broadcastTrip = React.useCallback(
     (trip: Trip, skipCloudSync = false) => {
       if (!skipCloudSync && isCloudAccount) {
-        const nextQueue = enqueueSyncOperation("update_trip", trip.id, trip);
+        const nextQueue = enqueueSyncOperation("update_trip", trip.id, trip, {
+          workspaceKey: activeWorkspaceKeyRef.current ?? undefined,
+        });
         setPendingSyncCount(nextQueue.length);
         void drainSyncQueue(false);
       }
@@ -935,7 +972,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       }
     ) => {
       if (!isCloudAccount) return;
-      const nextQueue = enqueueSyncOperation(opType, tripId, undefined, extra);
+      const nextQueue = enqueueSyncOperation(opType, tripId, undefined, {
+        ...extra,
+        workspaceKey: activeWorkspaceKeyRef.current ?? undefined,
+      });
       setPendingSyncCount(nextQueue.length);
       void drainSyncQueue(false);
     },
@@ -944,7 +984,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const retrySyncOp = React.useCallback(
     (opId: string) => {
-      const res = retryFailedSyncOp(opId);
+      const res = retryFailedSyncOp(opId, activeWorkspaceKeyRef.current);
       setPendingSyncCount(res.queue.length);
       setFailedSyncOps(res.failed);
       void drainSyncQueue(true);
@@ -953,7 +993,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   );
 
   const discardSyncOp = React.useCallback((opId: string) => {
-    const nextFailed = discardFailedSyncOp(opId);
+    const nextFailed = discardFailedSyncOp(opId, activeWorkspaceKeyRef.current);
     setFailedSyncOps(nextFailed);
     toast("Discarded failed offline operation");
   }, []);
@@ -1613,11 +1653,38 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
-      const selfName = state.userName || "You";
+      const ownerKey =
+        authSession?.mode === "account"
+          ? authSession.username.trim().toLowerCase()
+          : requesterIdentity || "local";
+      const selfName =
+        (state.userName && state.userName !== "You"
+          ? state.userName
+          : authSession?.displayName) || "You";
       const nowISO = new Date().toISOString();
-      const ownerKey = requesterIdentity || "local";
       const safeOwnerSlug = ownerKey.replace(/[^a-z0-9_-]/g, "").slice(0, 18) || "self";
       const ownerMemberId = `usr-${safeOwnerSlug}-${Date.now().toString(36).slice(-4)}`;
+      const seenCoNames = new Set<string>([
+        selfName.trim().toLowerCase(),
+        ownerKey.toLowerCase(),
+        "you",
+        "traveler",
+      ]);
+      const extraMembers: Traveler[] = [];
+      for (const rawCo of input.coTravelers ?? []) {
+        const cleanCo = rawCo.trim();
+        const normCo = cleanCo.toLowerCase();
+        if (!cleanCo || seenCoNames.has(normCo)) continue;
+        seenCoNames.add(normCo);
+        extraMembers.push({
+          id: `usr-${Date.now()}-${extraMembers.length}`,
+          name: cleanCo,
+          initials: initialsOf(cleanCo),
+          role: "member" as const,
+          status: "active" as const,
+          joinedAt: nowISO,
+        });
+      }
       const members: Traveler[] = [
         {
           id: ownerMemberId,
@@ -1629,17 +1696,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           status: "active",
           joinedAt: nowISO,
         },
-        ...(input.coTravelers ?? [])
-          .map((n) => n.trim())
-          .filter(Boolean)
-          .map((name, idx) => ({
-            id: `usr-${Date.now()}-${idx}`,
-            name,
-            initials: initialsOf(name),
-            role: "member" as const,
-            status: "active" as const,
-            joinedAt: nowISO,
-          })),
+        ...extraMembers,
       ];
 
       const existingCodes = new Set<string>(state.trips.map((t) => t.joinCode));
@@ -1704,8 +1761,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       setActiveTab("home");
       toast.success(`Trip created · Invite code ${joinCode}`);
 
+      const createdInWsKey = activeWorkspaceKeyRef.current;
       if (isCloudAccount) {
-        const nextQueue = enqueueSyncOperation("create_trip", newTrip.id, newTrip);
+        const nextQueue = enqueueSyncOperation("create_trip", newTrip.id, newTrip, {
+          workspaceKey: createdInWsKey ?? undefined,
+        });
         setPendingSyncCount(nextQueue.length);
         void drainSyncQueue(false);
       }
@@ -1713,7 +1773,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       // Runtime geocoding refine if exact coordinates weren't supplied
       if (!input.destCoords && syncDest?.precision !== "exact") {
         void resolvePlaceAsync(input.destination).then((resolved) => {
-          if (!resolved) return;
+          if (!resolved || activeWorkspaceKeyRef.current !== createdInWsKey) return;
           resolvedGeoIdsRef.current.add(tripId);
           setState((prev) => ({
             ...prev,
@@ -1734,7 +1794,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       if (hasExplicitOrigin && !input.originCoords && syncOrigin?.precision !== "exact") {
         void resolvePlaceAsync(originCity).then((resolved) => {
-          if (!resolved) return;
+          if (!resolved || activeWorkspaceKeyRef.current !== createdInWsKey) return;
           setState((prev) => ({
             ...prev,
             trips: prev.trips.map((t) =>
@@ -1748,7 +1808,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       return newTrip;
     },
-    [broadcastTrip, drainSyncQueue, isCloudAccount, requesterIdentity, state.currency, state.trips, state.userName]
+    [authSession?.displayName, authSession?.mode, authSession?.username, broadcastTrip, drainSyncQueue, isCloudAccount, requesterIdentity, state.currency, state.trips, state.userName]
   );
 
   const deleteTrip = React.useCallback(
@@ -1759,8 +1819,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast.error("Only the trip owner can delete this trip");
         return;
       }
+      const wsKey = activeWorkspaceKeyRef.current ?? undefined;
       if (isCloudAccount) {
-        const nextQueue = enqueueSyncOperation("delete_trip", tripId);
+        const nextQueue = enqueueSyncOperation("delete_trip", tripId, undefined, {
+          workspaceKey: wsKey,
+        });
         setPendingSyncCount(nextQueue.length);
         void drainSyncQueue(false);
       }
@@ -1784,7 +1847,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             tripsRef.current = [target, ...tripsRef.current.filter((t) => t.id !== target.id)];
             broadcastTrip(target, true);
             if (isCloudAccount) {
-              const undoQ = enqueueSyncOperation("create_trip", target.id, target);
+              const undoQ = enqueueSyncOperation("create_trip", target.id, target, {
+                workspaceKey: wsKey,
+              });
               setPendingSyncCount(undoQ.length);
               void drainSyncQueue(false);
             }
@@ -1855,6 +1920,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         const existingMember = found.members.find(
           (m) =>
             (m.username && m.username.toLowerCase() === effectiveUsername.toLowerCase()) ||
+            m.id.toLowerCase() === effectiveUsername.toLowerCase() ||
+            (found.ownerUsername?.toLowerCase() === effectiveUsername.toLowerCase() &&
+              (m.id === found.ownerMemberId || m.role === "owner")) ||
             m.name.toLowerCase() === cleanMember.toLowerCase()
         );
         alreadyMember = Boolean(existingMember);
@@ -2718,15 +2786,18 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   );
 
   const clearAllTrips = React.useCallback(() => {
-    clearSyncQueue();
-    setPendingSyncCount(0);
     const key = workspaceStorageKey(authSession, isStandalonePWA);
+    clearSyncQueue(key);
+    setPendingSyncCount(0);
+    setFailedSyncOps([]);
     if (key) {
       window.localStorage.removeItem(key);
     }
     window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     window.localStorage.removeItem("trekko-shared-trips-v1");
+    tripsRef.current = [];
     setState({
+      workspaceKey: key,
       trips: [],
       activeTripId: null,
       currency: state.currency,
@@ -2751,6 +2822,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         mode: "account",
         token: res.user.token,
       };
+      const nextWsKey = workspaceStorageKey(nextSession, isStandalonePWA);
+      const nextReqId = requesterIdForSession(nextSession, isStandalonePWA);
+      activeWorkspaceKeyRef.current = nextWsKey;
+      requesterIdentityRef.current = nextReqId;
+      mutationEpochRef.current += 1;
+      lastCloudPollRef.current = 0;
       setSessionNeedsReauth(false);
       try {
         window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextSession));
@@ -2763,6 +2840,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         res.user.displayName
       );
       tripsRef.current = isolatedState.trips;
+      setPendingSyncCount(readSyncQueueSync(nextWsKey).length);
+      setFailedSyncOps(readFailedSyncOpsSync(nextWsKey));
       setAuthSession(nextSession);
       setState(isolatedState);
       setLoginModalOpen(false);
@@ -2789,6 +2868,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       displayName: state.userName || "You",
       mode: "local",
     };
+    const nextWsKey = workspaceStorageKey(nextSession, true);
+    const nextReqId = requesterIdForSession(nextSession, true);
+    activeWorkspaceKeyRef.current = nextWsKey;
+    requesterIdentityRef.current = nextReqId;
+    mutationEpochRef.current += 1;
     try {
       window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextSession));
     } catch {
@@ -2796,6 +2880,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     }
     const localState = loadWorkspaceState(nextSession, true, state.userName || "You");
     tripsRef.current = localState.trips;
+    setPendingSyncCount(readSyncQueueSync(nextWsKey).length);
+    setFailedSyncOps(readFailedSyncOpsSync(nextWsKey));
     setAuthSession(nextSession);
     setState(localState);
     toast.success("Using local offline workspace");
@@ -2808,9 +2894,18 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage error
     }
+    const nextWsKey = workspaceStorageKey(null, isStandalonePWA);
+    const nextReqId = requesterIdForSession(null, isStandalonePWA);
+    activeWorkspaceKeyRef.current = nextWsKey;
+    requesterIdentityRef.current = nextReqId;
+    mutationEpochRef.current += 1;
+    lastCloudPollRef.current = 0;
     setSessionNeedsReauth(false);
+    setPendingSyncCount(readSyncQueueSync(nextWsKey).length);
+    setFailedSyncOps(readFailedSyncOpsSync(nextWsKey));
     tripsRef.current = [];
     setState((prev) => ({
+      workspaceKey: nextWsKey,
       trips: [],
       activeTripId: null,
       currency: prev.currency,
@@ -2819,7 +2914,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     setAuthSession(null);
     setLastCloudSyncAt(null);
     setActiveTab("home");
-  }, []);
+  }, [isStandalonePWA]);
 
   const syncCloudTrips = React.useCallback(async () => {
     await pullCloudWorkspace({ silent: false, announceNewMembers: true });

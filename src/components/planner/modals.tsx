@@ -209,7 +209,16 @@ export function CreateTripDialog() {
       open={tripModalOpen}
       onOpenChange={(open) => {
         setTripModalOpen(open);
-        if (!open) setError(null);
+        if (!open) {
+          setName("");
+          setDestination("");
+          setOriginCity("");
+          setCoTravelers("");
+          setHeroImage(undefined);
+          setDestPreview(null);
+          setOriginPreview(null);
+          setError(null);
+        }
       }}
       title="Create a trip"
       description="A randomized 6-character code (letters & numbers) is generated so friends can join."
@@ -391,6 +400,17 @@ export function JoinTripDialog() {
   );
   const [codeValue, setCodeValue] = React.useState(pendingJoinCode);
   const [joinError, setJoinError] = React.useState<string | null>(null);
+  const [wasJoinOpen, setWasJoinOpen] = React.useState(joinModalOpen);
+
+  if (joinModalOpen !== wasJoinOpen) {
+    setWasJoinOpen(joinModalOpen);
+    if (joinModalOpen) {
+      setMemberName(userName === "You" ? "" : userName);
+      if (pendingJoinCode) {
+        setCodeValue(normalizeJoinCode(pendingJoinCode));
+      }
+    }
+  }
 
   React.useEffect(() => {
     if (pendingJoinCode) {

@@ -135,6 +135,19 @@ async function idbReadKey(idbKey: string): Promise<OutboxOperation[] | null> {
   }
 }
 
+function matchesWorkspace(op: OutboxOperation, workspaceKey?: string | null): boolean {
+  if (!workspaceKey) return true;
+  const target = workspaceKey.toLowerCase();
+  if (op.workspaceKey) {
+    return op.workspaceKey.toLowerCase() === target;
+  }
+  const owner = op.payload?.ownerUsername?.trim().toLowerCase();
+  if (owner) {
+    return `trekko-state-v1:${owner}` === target;
+  }
+  return target.endsWith(":local");
+}
+
 function readLsList(storageKey: string): OutboxOperation[] {
   try {
     const raw = window.localStorage.getItem(storageKey);
@@ -146,17 +159,19 @@ function readLsList(storageKey: string): OutboxOperation[] {
   }
 }
 
-export function readSyncQueueSync(): OutboxOperation[] {
-  return readLsList(QUEUE_STORAGE_KEY);
+export function readSyncQueueSync(workspaceKey?: string | null): OutboxOperation[] {
+  return readLsList(QUEUE_STORAGE_KEY).filter((op) => matchesWorkspace(op, workspaceKey));
 }
 
-export function readFailedSyncOpsSync(): OutboxOperation[] {
-  return readLsList(FAILED_QUEUE_STORAGE_KEY);
+export function readFailedSyncOpsSync(workspaceKey?: string | null): OutboxOperation[] {
+  return readLsList(FAILED_QUEUE_STORAGE_KEY).filter((op) => matchesWorkspace(op, workspaceKey));
 }
 
-export async function loadSyncQueue(): Promise<OutboxOperation[]> {
-  const fromLs = readSyncQueueSync();
-  if (fromLs.length > 0) return fromLs;
+export async function loadSyncQueue(workspaceKey?: string | null): Promise<OutboxOperation[]> {
+  const allFromLs = readLsList(QUEUE_STORAGE_KEY);
+  if (allFromLs.length > 0) {
+    return allFromLs.filter((op) => matchesWorkspace(op, workspaceKey));
+  }
   const fromIdb = await idbReadKey(IDB_QUEUE_KEY);
   if (fromIdb && fromIdb.length > 0) {
     try {
@@ -164,7 +179,7 @@ export async function loadSyncQueue(): Promise<OutboxOperation[]> {
     } catch {
       // Ignore quota
     }
-    return fromIdb;
+    return fromIdb.filter((op) => matchesWorkspace(op, workspaceKey));
   }
   return [];
 }
@@ -199,7 +214,6 @@ export function enqueueSyncOperation(
     notificationPayload?: NotificationOutboxPayload;
   }
 ): OutboxOperation[] {
-  const current = readSyncQueueSync();
   const nextOp: OutboxOperation = {
     opId: `op-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
     workspaceKey: extra?.workspaceKey,
@@ -214,61 +228,84 @@ export function enqueueSyncOperation(
     retryCount: 0,
     createdAt: new Date().toISOString(),
   };
-  const next = [...current, nextOp];
+  const next = [...readLsList(QUEUE_STORAGE_KEY), nextOp];
   persistQueue(next);
-  return next;
+  return next.filter((op) => matchesWorkspace(op, extra?.workspaceKey));
 }
 
-export function retryFailedSyncOp(opId: string): {
+export function retryFailedSyncOp(
+  opId: string,
+  workspaceKey?: string | null
+): {
   queue: OutboxOperation[];
   failed: OutboxOperation[];
 } {
-  const failed = readFailedSyncOpsSync();
-  const target = failed.find((op) => op.opId === opId);
+  const allFailed = readLsList(FAILED_QUEUE_STORAGE_KEY);
+  const target = allFailed.find((op) => op.opId === opId);
   if (!target) {
-    return { queue: readSyncQueueSync(), failed };
+    return {
+      queue: readSyncQueueSync(workspaceKey),
+      failed: readFailedSyncOpsSync(workspaceKey),
+    };
   }
-  const nextFailed = failed.filter((op) => op.opId !== opId);
-  persistFailedQueue(nextFailed);
+  const nextFailedAll = allFailed.filter((op) => op.opId !== opId);
+  persistFailedQueue(nextFailedAll);
   const retried: OutboxOperation = {
     ...target,
     status: "pending",
     lastError: undefined,
     retryCount: (target.retryCount ?? 0) + 1,
   };
-  const nextQueue = [...readSyncQueueSync(), retried];
-  persistQueue(nextQueue);
-  return { queue: nextQueue, failed: nextFailed };
+  const nextQueueAll = [...readLsList(QUEUE_STORAGE_KEY), retried];
+  persistQueue(nextQueueAll);
+  return {
+    queue: nextQueueAll.filter((op) => matchesWorkspace(op, workspaceKey)),
+    failed: nextFailedAll.filter((op) => matchesWorkspace(op, workspaceKey)),
+  };
 }
 
-export function discardFailedSyncOp(opId: string): OutboxOperation[] {
-  const nextFailed = readFailedSyncOpsSync().filter((op) => op.opId !== opId);
-  persistFailedQueue(nextFailed);
-  return nextFailed;
+export function discardFailedSyncOp(opId: string, workspaceKey?: string | null): OutboxOperation[] {
+  const nextFailedAll = readLsList(FAILED_QUEUE_STORAGE_KEY).filter((op) => op.opId !== opId);
+  persistFailedQueue(nextFailedAll);
+  return nextFailedAll.filter((op) => matchesWorkspace(op, workspaceKey));
 }
 
-export function clearSyncQueue(): void {
-  persistQueue([]);
-  persistFailedQueue([]);
+export function clearSyncQueue(workspaceKey?: string | null): void {
+  if (!workspaceKey) {
+    persistQueue([]);
+    persistFailedQueue([]);
+    return;
+  }
+  persistQueue(readLsList(QUEUE_STORAGE_KEY).filter((op) => !matchesWorkspace(op, workspaceKey)));
+  persistFailedQueue(
+    readLsList(FAILED_QUEUE_STORAGE_KEY).filter((op) => !matchesWorkspace(op, workspaceKey))
+  );
 }
 
 /**
- * Flushes pending offline mutations strictly one-by-one (FIFO).
+ * Flushes pending offline mutations strictly one-by-one (FIFO) for the active workspace.
  * Stops on transient network/5xx errors; preserves rejected/conflicting mutations
  * in a durable failed/conflict recovery queue rather than silently discarding them.
  */
 export function flushSyncQueue(
-  onProgress?: (progress: QueueFlushProgress) => void
+  onProgress?: (progress: QueueFlushProgress) => void,
+  workspaceKey?: string | null
 ): Promise<{ sent: number; remaining: number; failedCount: number }> {
   if (activeFlush) return activeFlush;
 
   activeFlush = (async () => {
     let sent = 0;
-    const queue = await loadSyncQueue();
-    let failed = readFailedSyncOpsSync();
+    const allQueued = await loadSyncQueue();
+    const queue = allQueued.filter((op) => matchesWorkspace(op, workspaceKey));
+    const otherQueue = allQueued.filter((op) => !matchesWorkspace(op, workspaceKey));
+    let allFailed = readLsList(FAILED_QUEUE_STORAGE_KEY);
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      return { sent: 0, remaining: queue.length, failedCount: failed.length };
+      return {
+        sent: 0,
+        remaining: queue.length,
+        failedCount: allFailed.filter((op) => matchesWorkspace(op, workspaceKey)).length,
+      };
     }
 
     while (queue.length > 0) {
@@ -306,7 +343,7 @@ export function flushSyncQueue(
       }
 
       queue.shift();
-      persistQueue(queue);
+      persistQueue([...queue, ...otherQueue]);
 
       if (!result.ok) {
         // Conflict (409), Forbidden (403), or validation failure -> move cleanly to recoverable failure list
@@ -315,8 +352,8 @@ export function flushSyncQueue(
           status: result.conflict ? "conflict" : "failed",
           lastError: result.error ?? (result.conflict ? "Modified by another member (conflict)" : "Rejected by server"),
         };
-        failed = [recorded, ...failed.filter((f) => f.opId !== recorded.opId)];
-        persistFailedQueue(failed);
+        allFailed = [recorded, ...allFailed.filter((f) => f.opId !== recorded.opId)];
+        persistFailedQueue(allFailed);
       } else {
         sent += 1;
       }
@@ -324,12 +361,16 @@ export function flushSyncQueue(
       onProgress?.({
         remaining: queue.length,
         sent,
-        failedCount: failed.length,
+        failedCount: allFailed.filter((op) => matchesWorkspace(op, workspaceKey)).length,
         lastSyncedTrip: result.trip,
       });
     }
 
-    return { sent, remaining: queue.length, failedCount: failed.length };
+    return {
+      sent,
+      remaining: queue.length,
+      failedCount: allFailed.filter((op) => matchesWorkspace(op, workspaceKey)).length,
+    };
   })().finally(() => {
     activeFlush = null;
   });

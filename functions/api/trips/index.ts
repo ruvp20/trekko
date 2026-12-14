@@ -99,15 +99,26 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       return errorResponse("Forbidden: only the trip owner can overwrite this trip.", 403);
     }
 
+    const reqLower = requester.trim().toLowerCase();
+    const incomingOwnerLower = incoming.ownerUsername?.trim().toLowerCase();
+    if (
+      !existingTrip &&
+      incomingOwnerLower &&
+      incomingOwnerLower !== "local" &&
+      !incomingOwnerLower.startsWith("local-") &&
+      incomingOwnerLower !== reqLower
+    ) {
+      return errorResponse("Forbidden: trip belongs to another account.", 403);
+    }
+
     const joinCode = existingTrip
       ? normalizeJoinCode(existingTrip.joinCode)
       : await findAvailableJoinCode(context.env.DB, incoming.joinCode);
 
-    const ownerUsername =
-      existingTrip?.ownerUsername ?? requester.trim().toLowerCase();
+    const ownerUsername = existingTrip?.ownerUsername ?? reqLower;
     const selfMember =
       incoming.members.find((m) => m.isSelf) ?? incoming.members[0];
-    const normalizedMembers = incoming.members.map((m, idx) => ({
+    const mappedMembers = incoming.members.map((m, idx) => ({
       ...m,
       username:
         m.username?.toLowerCase() ??
@@ -119,6 +130,13 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
           ? ("owner" as const)
           : (m.role ?? ("member" as const)),
     }));
+    const seenMemberKeys = new Set<string>();
+    const normalizedMembers = mappedMembers.filter((m) => {
+      const key = m.username?.toLowerCase() || m.id;
+      if (seenMemberKeys.has(key)) return false;
+      seenMemberKeys.add(key);
+      return true;
+    });
 
     const tripToSave: StoredTrip = {
       ...incoming,

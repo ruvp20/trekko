@@ -35,6 +35,7 @@ import {
   formatMoney,
   formatTripDateSpan,
   formatTripMoneyMinor,
+  getActiveTripMembers,
   getCurrencyFormatOptions,
 } from "@/lib/trip-math";
 import { cn } from "@/lib/utils";
@@ -167,6 +168,7 @@ export function HomePage() {
   }
 
   const daysToGo = daysUntilTrip(activeTrip.startDate);
+  const activeMembers = getActiveTripMembers(activeTrip);
   const budgetConverted = convertINR(activeTrip.budgetINR, currency);
   const netConverted = convertINR(Math.abs(ledger.selfNetINR), currency);
   const totalStops = activeTrip.days.reduce((acc, d) => acc + d.stops.length, 0);
@@ -401,8 +403,8 @@ export function HomePage() {
           <div className="relative z-10 flex h-full flex-col justify-between p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/12 px-3 py-1 text-[10.5px] font-bold tracking-[0.05em] backdrop-blur-md">
-                {statusTag} · {activeTrip.members.length}{" "}
-                {activeTrip.members.length === 1 ? "MEMBER" : "MEMBERS"}
+                {statusTag} · {activeMembers.length}{" "}
+                {activeMembers.length === 1 ? "MEMBER" : "MEMBERS"}
               </span>
               <div
                 className="flex items-center gap-1.5"

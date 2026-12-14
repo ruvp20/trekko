@@ -62,10 +62,11 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       (body?.memberName ?? "").trim() || userRow?.display_name || requester;
     const now = new Date().toISOString();
 
-    // Match strictly by authenticated username to prevent display-name collisions
+    // Match strictly by authenticated username or member ID to prevent duplicates or name collisions
     const existing = trip.members.find(
       (m) =>
         m.username?.toLowerCase() === cleanUsername ||
+        m.id.toLowerCase() === cleanUsername ||
         (trip.ownerUsername?.toLowerCase() === cleanUsername &&
           (m.id === trip.ownerMemberId || m.role === "owner"))
     );
