@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import * as React from "react";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
@@ -81,14 +82,12 @@ export function PlanPage() {
   if (!activeTrip || !ledger) {
     return (
       <div className="flex flex-col gap-6">
-        <div>
-          <h1 className="font-heading text-[30px] font-bold tracking-[-0.02em]">
-            Itinerary
-          </h1>
-          <p className="mt-1 text-[13.5px] text-muted-foreground">
-            Create or join a trip to plan your daily schedule and packing checklist.
-          </p>
-        </div>
+        <PageHeader
+          title="Itinerary"
+          description="Create or join a trip to plan your daily schedule and packing checklist."
+          condense={false}
+          className="trekko-hairline-heading"
+        />
         <EmptyState
           scene="inbox"
           title="No active trip selected"

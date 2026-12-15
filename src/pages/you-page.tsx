@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import * as React from "react";
 import { Cloud, RefreshCw } from "lucide-react";
 import { ActionButton } from "@/components/action-button";
@@ -51,14 +52,12 @@ export function YouPage() {
 
   return (
     <div className="flex flex-col gap-7">
-      <div className="trekko-stagger" style={{ "--stagger": 0 } as React.CSSProperties}>
-        <h1 className="font-heading text-[30px] font-bold tracking-[-0.02em]">
-          Your space
-        </h1>
-        <p className="mt-1 text-[13.5px] text-muted-foreground">
-          Traveler profile, currency settings, and offline app status.
-        </p>
-      </div>
+      <PageHeader
+        title="Your space"
+        description="Traveler profile, currency settings, and offline app status."
+        condense={false}
+        className="trekko-hairline-heading"
+      />
 
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="flex flex-col gap-4 lg:col-span-6">

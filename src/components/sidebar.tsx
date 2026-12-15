@@ -124,6 +124,8 @@ export interface SidebarProps {
   /** Accessible name of the navigation. */
   label?: string;
   className?: string;
+  /** Brand content above navigation, when the workspace picker is unnecessary. */
+  brand?: React.ReactNode;
   /** The page beside the sidebar. */
   children?: React.ReactNode;
 }
@@ -231,7 +233,6 @@ function WorkspaceMark({ workspace, index }: { workspace: SidebarWorkspace; inde
       style={{ background: tint, color: `oklch(from ${tint} clamp(0.2, (0.66 - l) * 100, 0.97) calc(c * 0.6) h)` }}
     >
       {workspace.logo ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={workspace.logo} alt="" className="size-full object-cover" />
       ) : (
         initialsOf(workspace.name)
@@ -311,6 +312,7 @@ export function Sidebar({
   shortcut = true,
   label = "Main",
   className = "",
+  brand,
   children,
 }: SidebarProps) {
   const reduced = useReducedMotion();
@@ -962,13 +964,13 @@ export function Sidebar({
             onPointerUp={endSwipe}
             onPointerCancel={endSwipe}
           >
-            {header}
+            {brand ?? header}
             {search}
             <nav
               aria-label={label}
               onScroll={onNavScroll}
               onKeyDown={onNavKey}
-              className={`relative min-h-0 flex-1 overflow-y-auto overflow-x-clip px-2 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${header || search ? "" : "pt-2"}`}
+              className={`relative min-h-0 flex-1 overflow-y-auto overflow-x-clip px-2 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${brand || header || search ? "" : "pt-2"}`}
               style={{
                 maskImage: `linear-gradient(to bottom, ${scrollEdge.top ? "black" : "transparent"}, black 20px, black calc(100% - 20px), ${scrollEdge.bottom ? "black" : "transparent"})`,
               }}

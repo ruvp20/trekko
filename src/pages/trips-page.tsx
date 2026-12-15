@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import * as React from "react";
 import { Archive, ArchiveRestore } from "lucide-react";
 import { AvatarGroup } from "@/components/avatar";
@@ -104,14 +105,12 @@ export function TripsPage() {
   return (
     <div className="flex flex-col gap-7">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-[30px] font-bold tracking-[-0.02em]">
-            Your trips
-          </h1>
-          <p className="mt-1 text-[13.5px] text-muted-foreground">
-            Create a getaway, share a 6-character invite code, or join a friend’s trip.
-          </p>
-        </div>
+        <PageHeader
+          title="Your trips"
+          description="Create a getaway, share a 6-character invite code, or join a friend’s trip."
+          condense={false}
+          className="trekko-hairline-heading"
+        />
 
         <div className="flex flex-wrap items-center gap-2.5">
           {trips.length > 0 && (

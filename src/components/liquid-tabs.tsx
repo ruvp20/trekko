@@ -230,7 +230,7 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
   React.useLayoutEffect(() => {
     const row = rowRef.current;
     if (!row) return;
-    const hasMarks = measure();
+    measure();
     const start = current ? marks.current.get(current) : undefined;
     const s = {
       left: createSpring(start?.x ?? 0, FRONT, paint),
@@ -238,16 +238,8 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
       rest: createSpring(start?.w ?? 0, WIDTH, paint),
     };
     springs.current = s;
-    if (hasMarks) {
-      paint();
-      setMeasured(true);
-    }
-    let first = true;
+    paint();
     const observer = new ResizeObserver(() => {
-      if (first) {
-        first = false;
-        if (hasMarks) return;
-      }
       if (measure()) {
         aim(row.dataset.current, true);
         paint();

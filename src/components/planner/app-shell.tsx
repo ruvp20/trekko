@@ -202,6 +202,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (item) navigate(item.id)
   }
 
+  const brand = (
+    <>
+      <span className="trekko-brand-mark">
+        <CompassIcon size={20} />
+      </span>
+      <span className="trekko-brand-name">
+        trekko<span>.</span>
+      </span>
+    </>
+  )
+
   return (
     <div className="trekko-shell">
       <a className="trekko-skip" href="#main-content">
@@ -217,6 +228,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         value={currentNav}
         onValueChange={navigateItem}
         sections={[{ id: "workspace", items: navItems }]}
+        brand={
+          <button
+            type="button"
+            className="trekko-brand trekko-sidebar-brand"
+            aria-label="Trekko groups"
+            onClick={() => navigate("home")}
+          >
+            {brand}
+          </button>
+        }
         user={{ name: userName === "You" ? "Traveler" : userName }}
         userMenu={[
           {
@@ -236,10 +257,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className="trekko-brand trekko-mobile-brand"
                   onClick={() => navigate("home")}
                 >
-                  <span className="trekko-brand-mark">
-                    <CompassIcon size={20} />
-                  </span>
-                  trekko<span>.</span>
+                  {brand}
                 </button>
                 <div className="trekko-breadcrumb">
                   {currentNav === "home" && activeTab !== "home" && (
