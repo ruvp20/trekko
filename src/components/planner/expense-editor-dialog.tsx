@@ -394,11 +394,15 @@ export function ExpenseEditorDialog() {
     saveSplitPreset,
   } = useTrips();
 
+  const [draft, setDraft] = React.useState({ expense: editingExpense, preset: expenseDraftPreset });
+  if (expenseModalOpen && (draft.expense !== editingExpense || draft.preset !== expenseDraftPreset)) {
+    setDraft({ expense: editingExpense, preset: expenseDraftPreset });
+  }
+
   if (!activeTrip) return null;
 
-  const instanceKey = expenseModalOpen
-    ? `${activeTrip.id}-${editingExpense?.id ?? "new"}-${expenseDraftPreset?.splitMethod ?? "eq"}-${expenseDraftPreset?.dayNumber ?? 1}-${expenseDraftPreset?.linkedStopId ?? ""}`
-    : "closed";
+  const { expense, preset } = draft;
+  const instanceKey = `${activeTrip.id}-${expense?.id ?? "new"}-${preset?.splitMethod ?? "eq"}-${preset?.dayNumber ?? 1}-${preset?.linkedStopId ?? ""}`;
 
   return (
     <Dialog
@@ -407,8 +411,8 @@ export function ExpenseEditorDialog() {
         setExpenseModalOpen(open);
         if (!open) setEditingExpense(null);
       }}
-      title={editingExpense ? `Edit “${editingExpense.title}”` : "Add an expense"}
-      description={`Split across ${activeTrip.name} (${activeTrip.members.filter((m) => m.status !== "left").length} active members)`}
+      title={expense ? `Edit “${expense.title}”` : "Add expense"}
+      description={activeTrip.name}
       size="lg"
     >
       {({ close }) => (
@@ -416,12 +420,12 @@ export function ExpenseEditorDialog() {
           key={instanceKey}
           trip={activeTrip}
           displayCurrency={displayCurrency}
-          editingExpense={editingExpense}
-          preset={expenseDraftPreset}
+          editingExpense={expense}
+          preset={preset}
           onCreateCustomCategory={createCustomCategory}
           onSavePreset={saveSplitPreset}
           onSave={(input) => {
-            saveExpense(input, editingExpense);
+            saveExpense(input, expense);
             setEditingExpense(null);
             close();
           }}
@@ -1047,11 +1051,11 @@ function ExpenseEditorBody({
         </div>
       )}
       {/* 1. Primary Quick-Add Section */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-        <div className="sm:col-span-5">
+      <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3">
+        <div className="col-span-2">
           <Input
             label="Description"
-            placeholder="e.g. Stay booking, lunch, cab"
+            placeholder="e.g. Lunch or hotel booking"
             value={title}
             onValueChange={setTitle}
             clearable
@@ -1060,7 +1064,7 @@ function ExpenseEditorBody({
           />
         </div>
 
-        <div className="sm:col-span-4">
+        <div className="min-w-0">
           <CurrencyInput
             label={
               splitMethod === "itemized"
@@ -1083,7 +1087,7 @@ function ExpenseEditorBody({
           />
         </div>
 
-        <div className="sm:col-span-3">
+        <div className="min-w-0">
           <Select
             label="Currency"
             value={originalCurrency}
@@ -1134,7 +1138,7 @@ function ExpenseEditorBody({
           <button
             type="button"
             onClick={() => setPayerPickerOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-card px-3 py-0.5 font-semibold text-primary shadow-2xs transition-colors hover:bg-primary hover:text-primary-foreground cursor-pointer"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-primary/35 bg-card px-3 py-1 font-semibold text-primary shadow-2xs transition-colors hover:bg-primary hover:text-primary-foreground cursor-pointer"
           >
             <Users size={12} />
             {payerButtonText}
@@ -1143,60 +1147,16 @@ function ExpenseEditorBody({
           <button
             type="button"
             onClick={() => setSplitPickerOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-card px-3 py-0.5 font-semibold text-primary shadow-2xs transition-colors hover:bg-primary hover:text-primary-foreground cursor-pointer"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-primary/35 bg-card px-3 py-1 font-semibold text-primary shadow-2xs transition-colors hover:bg-primary hover:text-primary-foreground cursor-pointer"
           >
             {methodMeta.icon}
             {splitSummaryText}
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
-          <span className="tabular-nums">
-            {perPersonHint || `Default: everyone in ${trip.name}`}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPayerPickerOpen(true)}
-              className="font-medium text-primary hover:underline cursor-pointer"
-            >
-              Change payer(s)
-            </button>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setSplitPickerOpen(true)}
-              className="font-medium text-primary hover:underline cursor-pointer"
-            >
-              Customize split ({methodMeta.label})
-            </button>
-          </div>
-        </div>
-
-        {/* Live participant share badges preview */}
-        {effectiveTotalOrigMinor > 0 && splitCalc.shares.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2">
-            {splitCalc.shares
-              .filter((s) => s.included)
-              .map((s) => {
-                const m = trip.members.find((mem) => mem.id === s.memberId);
-                const origAmt = splitCalc.allocatedOriginalByMember[s.memberId] ?? 0;
-                return (
-                  <span
-                    key={s.memberId}
-                    className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[11px] tabular-nums"
-                  >
-                    <span className="font-medium text-foreground">
-                      {m?.isSelf ? "You" : m?.name.split(" ")[0] ?? "Member"}
-                    </span>
-                    <span className="text-muted-foreground">
-                      {formatMinorMoney(origAmt, originalCurrency)}
-                    </span>
-                  </span>
-                );
-              })}
-          </div>
-        )}
+        <p className="text-xs tabular-nums text-muted-foreground">
+          {perPersonHint || "Choose who shares this expense."}
+        </p>
 
         {/* Saved split presets row */}
         {(trip.savedSplitPresets ?? []).length > 0 && (
@@ -1234,7 +1194,7 @@ function ExpenseEditorBody({
           <span
             className={cn(
               "font-semibold",
-              editShareDiffMinor > 0 ? "text-[#C0362C]" : "text-[#16794F]"
+              editShareDiffMinor > 0 ? "money-negative" : "money-positive"
             )}
           >
             {formatMinorMoney(editShareDiffMinor, tripBaseCurrency, { signed: true })}
@@ -1246,12 +1206,13 @@ function ExpenseEditorBody({
       <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3.5">
         <button
           type="button"
+          aria-expanded={showExtras}
           onClick={() => setShowExtras((s) => !s)}
           className="flex items-center justify-between text-left text-[12.5px] font-semibold text-foreground cursor-pointer"
         >
           <span className="inline-flex flex-wrap items-center gap-2">
             <Receipt size={15} className="text-primary" />
-            Category, date & time, location, itinerary & receipt
+            Expense details
             {receipt && (
               <Badge tone="primary" size="sm">
                 Receipt attached
@@ -1259,7 +1220,7 @@ function ExpenseEditorBody({
             )}
           </span>
           <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-primary shrink-0">
-            {showExtras ? "Hide details" : "More options"}
+            {showExtras ? "Hide" : "Receipt, date, notes"}
             {showExtras ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </span>
         </button>
@@ -1596,49 +1557,9 @@ function ExpenseEditorBody({
 
       {/* 4. Sticky Bottom Summary & Primary Save Action */}
       <div className="sticky bottom-0 z-20 -mx-6 -mb-2 mt-1 flex flex-col gap-3 border-t border-border bg-[color-mix(in_oklab,var(--surface-dialog)_96%,transparent)] px-6 py-3.5 backdrop-blur-md">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-[11.5px] tabular-nums">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span>
-              Total:{" "}
-              <strong className="text-foreground">
-                {formatMinorMoney(splitCalc.totalOriginalMinor, originalCurrency)}
-              </strong>
-            </span>
-            <span>
-              Allocated:{" "}
-              <strong className="text-foreground">
-                {formatMinorMoney(allocatedOriginalTotal, originalCurrency)}
-              </strong>
-            </span>
-            <span>
-              Remaining:{" "}
-              <strong
-                className={cn(
-                  splitCalc.remainingOriginalMinor === 0
-                    ? "text-primary"
-                    : "text-destructive"
-                )}
-              >
-                {splitMethod === "percent" && splitCalc.remainingPercentBps !== undefined
-                  ? `${remainingPctValue.toFixed(2).replace(/\.00$/, "")}%`
-                  : formatMinorMoney(
-                      splitCalc.remainingOriginalMinor,
-                      originalCurrency
-                    )}
-              </strong>
-            </span>
-          </div>
-
-          {splitCalc.valid && title.trim() ? (
-            <Badge tone="success" size="sm" icon={<CheckCircle2 size={11} />}>
-              Balanced · Ready
-            </Badge>
-          ) : (
-            <span className="text-[11px] font-medium text-destructive">
-              {!title.trim() ? "Enter description" : splitCalc.error}
-            </span>
-          )}
-        </div>
+        {effectiveTotalOrigMinor > 0 && !splitCalc.valid && (
+          <p role="status" className="text-xs font-medium text-destructive">{splitCalc.error}</p>
+        )}
 
         <div className="flex items-center justify-between gap-2">
           <Button
@@ -1826,8 +1747,8 @@ function ExpenseEditorBody({
                   className={cn(
                     "font-semibold",
                     splitCalc.payersRemainingOriginalMinor === 0
-                      ? "text-[#16794F]"
-                      : "text-[#C0362C]"
+                      ? "money-positive"
+                      : "money-negative"
                   )}
                 >
                   {splitCalc.payersRemainingOriginalMinor === 0
@@ -1856,29 +1777,29 @@ function ExpenseEditorBody({
       <ResponsiveSubModal
         open={splitPickerOpen}
         onOpenChange={setSplitPickerOpen}
-        title="Choose split options"
+        title="Adjust split"
         description={methodMeta.shortDesc}
         size="lg"
       >
         <div className="flex flex-col gap-4">
-          {/* 8 Split Methods Grid */}
-          <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+          <div aria-label="Split method" role="group" className="flex flex-wrap gap-1.5">
             {SPLIT_METHOD_META.map((tab) => {
               const active = splitMethod === tab.value;
               return (
                 <button
                   key={tab.value}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => handleMethodChange(tab.value)}
                   className={cn(
-                    "flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-[11px] font-semibold transition-[border-color,background-color,color,box-shadow,transform] duration-200 active:scale-[0.97] cursor-pointer",
+                    "inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-[border-color,background-color,color,box-shadow,transform] duration-200 active:scale-[0.97] cursor-pointer",
                     active
                       ? "border-primary bg-primary text-primary-foreground shadow-xs"
                       : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
                   )}
                 >
                   {tab.icon}
-                  <span className="truncate max-w-full">{tab.label}</span>
+                  <span>{tab.label}</span>
                 </button>
               );
             })}

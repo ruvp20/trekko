@@ -333,7 +333,7 @@ export function ExpensesInsightsView({
             <strong
               className={
                 ledger.remainingBudgetBaseMinor < 0
-                  ? "text-[#C0362C]"
+                  ? "money-negative"
                   : "text-foreground"
               }
             >
@@ -496,7 +496,7 @@ export function ExpensesInsightsView({
                   <span
                     className={cn(
                       "tabular-nums font-medium",
-                      row.over ? "text-[#C0362C]" : "text-muted-foreground"
+                      row.over ? "money-negative" : "text-muted-foreground"
                     )}
                   >
                     {formatTripMoneyMinor(

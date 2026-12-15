@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./workspace.css";
 @import "@fontsource/comic-neue/400.css";
 @import "@fontsource/comic-neue/700.css";
 @import "@fontsource/inter/300.css";
@@ -8,6 +9,8 @@
 @import "@fontsource/inter/500.css";
 @import "@fontsource/inter/600.css";
 @import "@fontsource/inter/700.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
     --font-heading: 'Comic Neue', serif;
@@ -146,45 +149,55 @@
     filter: blur(4px);
         }
     }
+  @keyframes ui-slide-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+        }
+  to {
+    opacity: 1;
+    transform: none;
+        }
+    }
 }
 
 :root {
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-    --background: #f6f7f4;
-    --foreground: #0c2118;
-    --card: #ffffff;
-    --card-foreground: #0c2118;
-    --popover: #ffffff;
-    --popover-foreground: #0c2118;
-    --primary: #06402b;
-    --primary-foreground: #f6faf7;
-    --secondary: #e7efe9;
-    --secondary-foreground: #06402b;
-    --muted: #ecefe9;
-    --muted-foreground: #5a6a61;
-    --accent: #e7efe9;
-    --accent-foreground: #06402b;
-    --destructive: #c45e52;
-    --destructive-foreground: #ffffff;
-    --border: #e2e8e1;
-    --input: #d7e0d6;
-    --ring: #06402b;
-    --chart-1: #06402b;
-    --chart-2: #1f7353;
-    --chart-3: #d9a14a;
-    --chart-4: #4e8b73;
-    --chart-5: #c45e52;
+    --background: #151817;
+    --foreground: #f0f2ed;
+    --card: #202522;
+    --card-foreground: #f0f2ed;
+    --popover: #202522;
+    --popover-foreground: #f0f2ed;
+    --primary: #c9edaa;
+    --primary-foreground: #1b2919;
+    --secondary: #29322b;
+    --secondary-foreground: #e6ede5;
+    --muted: #262d28;
+    --muted-foreground: #a8b4aa;
+    --accent: #29322b;
+    --accent-foreground: #f0f2ed;
+    --destructive: #f0a491;
+    --destructive-foreground: #211713;
+    --border: #353f37;
+    --input: #465047;
+    --ring: #c9edaa;
+    --chart-1: #c9edaa;
+    --chart-2: #81bf9a;
+    --chart-3: #e4b974;
+    --chart-4: #91a8c5;
+    --chart-5: #f0a491;
     --radius: 0.875rem;
-    --sidebar: #f2f4ef;
-    --sidebar-foreground: #0c2118;
-    --sidebar-primary: #06402b;
-    --sidebar-primary-foreground: #f6faf7;
-    --sidebar-accent: #e7efe9;
-    --sidebar-accent-foreground: #06402b;
-    --sidebar-border: #e2e8e1;
-    --sidebar-ring: #06402b;
+    --sidebar: #191e1b;
+    --sidebar-foreground: #f0f2ed;
+    --sidebar-primary: #c9edaa;
+    --sidebar-primary-foreground: #1b2919;
+    --sidebar-accent: #29322b;
+    --sidebar-accent-foreground: #c9edaa;
+    --sidebar-border: #353f37;
+    --sidebar-ring: #c9edaa;
     --surface-dialog: var(--card);
     --surface-field: var(--background);
     --border-field: color-mix(in oklab, var(--foreground) 16%, var(--border));
@@ -200,7 +213,7 @@
   }
   html {
     @apply font-sans antialiased;
-    color-scheme: light;
+    color-scheme: dark;
     scroll-behavior: smooth;
     overflow-x: clip;
     transition: background-color 420ms var(--ease-drawer);
@@ -392,11 +405,11 @@
 }
 
 .trekko-page-enter {
-  animation: trekko-enter-rtl 360ms var(--ease-drawer) backwards;
+  animation: trekko-route-in 240ms var(--ease-out) backwards;
 }
 
 .trekko-page-enter-back {
-  animation: trekko-enter-ltr 360ms var(--ease-drawer) backwards;
+  animation: trekko-route-in 240ms var(--ease-out) backwards;
 }
 
 .trekko-app-enter {

@@ -175,9 +175,9 @@ export function ExpensesBalancesView({
                         className={cn(
                           "text-[13px] font-bold tabular-nums",
                           netMinor > 0
-                            ? "text-[#16794F]"
+                            ? "money-positive"
                             : netMinor < 0
-                              ? "text-[#C0362C]"
+                              ? "money-negative"
                               : "text-muted-foreground"
                         )}
                       >
@@ -303,9 +303,9 @@ export function ExpensesBalancesView({
                             className={cn(
                               "text-[12px] font-bold tabular-nums",
                               isSenderSelf
-                                ? "text-[#C0362C]"
+                                ? "money-negative"
                                 : isReceiverSelf
-                                  ? "text-[#16794F]"
+                                  ? "money-positive"
                                   : "text-foreground"
                             )}
                           >
@@ -708,9 +708,9 @@ export function ExpensesBalancesView({
                   className={cn(
                     "mt-0.5 font-heading text-[22px] font-bold tabular-nums",
                     bilateralDetail.netBalanceMinor > 0
-                      ? "text-[#16794F]"
+                      ? "money-positive"
                       : bilateralDetail.netBalanceMinor < 0
-                        ? "text-[#C0362C]"
+                        ? "money-negative"
                         : "text-foreground"
                   )}
                 >
@@ -794,9 +794,9 @@ export function ExpensesBalancesView({
                         className={cn(
                           "font-semibold tabular-nums shrink-0",
                           deltaFromAToBMinor > 0
-                            ? "text-[#16794F]"
+                            ? "money-positive"
                             : deltaFromAToBMinor < 0
-                              ? "text-[#C0362C]"
+                              ? "money-negative"
                               : "text-muted-foreground"
                         )}
                       >

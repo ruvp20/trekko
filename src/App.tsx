@@ -8,6 +8,7 @@ import {
   LoginDialog,
 } from "@/components/planner/modals";
 import { TripProvider, useTrips } from "@/context/trip-context";
+import { ActivityPage, PeoplePage } from "@/pages/social-pages";
 import { ExpensesPage } from "@/pages/expenses-page";
 import { HomePage } from "@/pages/home-page";
 import { LandingPage } from "@/pages/landing-page";
@@ -36,10 +37,10 @@ class RenderErrorBoundary extends React.Component<
   }
 }
 
-const TAB_ORDER = ["home", "trips", "plan", "expenses", "you"] as const;
+const TAB_ORDER = ["home", "expenses", "trips", "people", "activity", "plan", "you"] as const;
 
 function ActiveScreen() {
-  const { activeTab } = useTrips();
+  const { activeTab, activeTrip } = useTrips();
   const [prevTab, setPrevTab] = React.useState(activeTab);
   const [dir, setDir] = React.useState<"fwd" | "back">("fwd");
 
@@ -50,10 +51,20 @@ function ActiveScreen() {
     setDir(nextIdx >= prevIdx ? "fwd" : "back");
   }
 
+  React.useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [activeTab]);
+
   let screen: React.ReactNode;
   switch (activeTab) {
     case "home":
       screen = <HomePage />;
+      break;
+    case "people":
+      screen = <PeoplePage />;
+      break;
+    case "activity":
+      screen = <ActivityPage />;
       break;
     case "trips":
       screen = <TripsPage />;
@@ -62,7 +73,7 @@ function ActiveScreen() {
       screen = <PlanPage />;
       break;
     case "expenses":
-      screen = <ExpensesPage />;
+      screen = <ExpensesPage key={activeTrip?.id} />;
       break;
     case "you":
       screen = <YouPage />;
@@ -117,32 +128,6 @@ function AppContent() {
     };
   }, []);
 
-  React.useEffect(() => {
-    const bgColor = isAuthenticated ? "#f6f7f4" : "#06402B";
-    const statusStyle = isAuthenticated ? "default" : "black-translucent";
-
-    let themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (!themeMeta) {
-      themeMeta = document.createElement("meta");
-      themeMeta.name = "theme-color";
-      document.head.appendChild(themeMeta);
-    }
-    themeMeta.content = bgColor;
-
-    let appleMeta = document.querySelector<HTMLMetaElement>(
-      'meta[name="apple-mobile-web-app-status-bar-style"]'
-    );
-    if (!appleMeta) {
-      appleMeta = document.createElement("meta");
-      appleMeta.name = "apple-mobile-web-app-status-bar-style";
-      document.head.appendChild(appleMeta);
-    }
-    appleMeta.content = statusStyle;
-
-    document.documentElement.style.backgroundColor = bgColor;
-    document.body.style.backgroundColor = bgColor;
-  }, [isAuthenticated]);
-
   const resumeClass = resuming ? "trekko-app-resume" : "";
 
   return (
@@ -196,7 +181,7 @@ function AppContent() {
       <CreateTripDialog />
       <JoinTripDialog />
       <LoginDialog />
-      <Toaster position="bottom-right" className="max-md:!bottom-[84px]" />
+      <Toaster position="bottom-right" className="max-md:!bottom-[130px]" />
     </>
   );
 }

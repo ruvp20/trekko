@@ -9,7 +9,7 @@ export type CurrencyCode =
   | "SGD"
   | "CHF";
 
-export type NavTab = "home" | "trips" | "plan" | "expenses" | "you";
+export type NavTab = "home" | "people" | "activity" | "trips" | "plan" | "expenses" | "you";
 
 export type TripStatus = "upcoming" | "planning" | "completed";
 

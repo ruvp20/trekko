@@ -134,7 +134,7 @@ export function ExpenseCard({
   );
 
   const catMeta = resolveCategoryMeta(exp.category, trip.customCategories);
-  const { monthShort, dayNum, timeShort, dateGroupLabel } = formatExpenseDateTime(
+  const { timeShort, dateGroupLabel } = formatExpenseDateTime(
     exp.expenseAt,
     exp.dateLabel
   );
@@ -224,7 +224,8 @@ export function ExpenseCard({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5 text-[12px] text-muted-foreground">
-          <span>{dateGroupLabel}</span>
+          <span>{dateGroupLabel}{timeShort ? ` at ${timeShort}` : ""}</span>
+          <span>{catMeta.label} · {methodLabel} · {participantCount} {participantCount === 1 ? "person" : "people"}</span>
           {exp.location && (
             <span className="inline-flex items-center gap-1 text-foreground">
               <MapPin size={12} className="text-primary" />
@@ -448,9 +449,9 @@ export function ExpenseCard({
                         exp.isPersonal
                           ? "text-foreground"
                           : mNet > 0
-                            ? "text-[#16794F]"
+                            ? "money-positive"
                             : mNet < 0
-                              ? "text-[#C0362C]"
+                              ? "money-negative"
                               : "text-foreground"
                       )}
                     >
@@ -755,28 +756,12 @@ export function ExpenseCard({
   return (
     <>
       <div className="trekko-card-hover rounded-2xl border border-border bg-card hover:shadow-xs overflow-hidden">
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => setExpanded((e) => !e)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              setExpanded((prev) => !prev);
-            }
-          }}
-          className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-muted/25 transition-colors"
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="flex w-full items-center gap-3 px-3 py-3 text-left cursor-pointer hover:bg-muted/55 transition-colors sm:px-4"
         >
-          {/* Splitwise compact date tile */}
-          <div className="hidden sm:flex w-10 shrink-0 flex-col items-center justify-center rounded-xl bg-muted/55 py-1.5 text-center tabular-nums">
-            <span className="text-[9.5px] font-bold tracking-[0.06em] text-muted-foreground">
-              {monthShort}
-            </span>
-            <span className="text-[14px] font-bold leading-tight text-foreground">
-              {dayNum}
-            </span>
-          </div>
-
           <CategoryIconBadge
             category={exp.category}
             customCategories={trip.customCategories}
@@ -784,12 +769,9 @@ export function ExpenseCard({
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="truncate text-[14px] font-semibold text-foreground">
+              <span className="wrap-anywhere text-[14px] font-semibold text-foreground">
                 {exp.title}
               </span>
-              <Badge tone="neutral" size="sm">
-                {methodLabel}
-              </Badge>
               {exp.isRefund && (
                 <Badge tone="success" size="sm" icon={<RotateCcw size={10} />}>
                   Refund
@@ -832,29 +814,13 @@ export function ExpenseCard({
               )}
             </div>
 
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-muted-foreground">
-              <span>{payerLine}</span>
-              <span>·</span>
-              <span>
-                {participantCount}{" "}
-                {participantCount === 1 ? "person" : "people"}
-              </span>
-              <span>·</span>
-              <span>{catMeta.label}</span>
-              {timeShort && (
-                <>
-                  <span>·</span>
-                  <span className="tabular-nums">{timeShort}</span>
-                </>
-              )}
-            </div>
+            <div className="mt-0.5 text-xs text-muted-foreground">{payerLine}</div>
           </div>
 
-          {/* Right Splitwise Receivable / Borrowed Position */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="text-right tabular-nums">
+          <div className="flex max-w-[46%] items-center gap-2">
+            <div className="min-w-0 wrap-anywhere text-right tabular-nums">
               <div className="text-[13.5px] font-bold text-foreground">
-                {exp.isRefund ? `−${totalStr}` : totalStr}
+                {totalStr}
               </div>
               {exp.originalCurrency && exp.originalCurrency !== displayCurrency && (
                 <div className="text-[10.5px] text-muted-foreground">
@@ -867,9 +833,9 @@ export function ExpenseCard({
                   exp.isPersonal
                     ? "text-muted-foreground"
                     : delta.netMinor > 0
-                      ? "text-[#16794F]"
+                      ? "money-positive"
                       : delta.netMinor < 0
-                        ? "text-[#C0362C]"
+                        ? "money-negative"
                         : "text-muted-foreground"
                 )}
               >
@@ -897,7 +863,7 @@ export function ExpenseCard({
               <ChevronDown size={16} />
             </span>
           </div>
-        </div>
+        </button>
 
         {/* Desktop Inline Detail Panel */}
         {!isMobile && (
