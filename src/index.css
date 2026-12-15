@@ -520,7 +520,72 @@
   will-change: transform, opacity, filter;
 }
 
+/* Keep buttons and surfaces strictly locked to the swoosh gradient level during theme transitions. */
+:root[data-theme-vt],
+:root[data-theme-vt] *:not(.hl-live):not(.hl-live *) {
+  transition-property: transform, translate, scale, rotate, opacity, filter, width, height, left, top, right, bottom, border-radius, margin, padding, grid-template-rows, grid-template-columns !important;
+}
+
+@keyframes trekko-theme-swoosh {
+  from {
+    -webkit-mask-position: 0% 36%;
+    mask-position: 0% 36%;
+  }
+  to {
+    -webkit-mask-position: 0% 100%;
+    mask-position: 0% 100%;
+  }
+}
+
+::view-transition-image-pair(root) {
+  isolation: auto;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+  -webkit-mask-image: radial-gradient(
+    175% 55% at 40% 100%,
+    #000 0%,
+    #000 58%,
+    rgb(0 0 0 / 0.88) 65%,
+    rgb(0 0 0 / 0.42) 75%,
+    transparent 86%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    175% 55% at 40% 100%,
+    #000 0%,
+    #000 58%,
+    rgb(0 0 0 / 0.88) 65%,
+    rgb(0 0 0 / 0.42) 75%,
+    transparent 86%,
+    transparent 100%
+  );
+  -webkit-mask-size: 100% 400%;
+  mask-size: 100% 400%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 0% 36%;
+  mask-position: 0% 36%;
+  animation: trekko-theme-swoosh 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root) {
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: trekko-fade-only 180ms ease-out both;
+  }
   html,
   body {
     transition-duration: 180ms;

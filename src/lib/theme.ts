@@ -1,4 +1,5 @@
 import * as React from "react";
+import { flushSync } from "react-dom";
 
 export type ThemePreference = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
@@ -14,6 +15,7 @@ const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const listeners = new Set<() => void>();
 let cachedPreference: ThemePreference | null = null;
 let listenersBound = false;
+let transitionEpoch = 0;
 
 /** Normalizes any persisted or user-supplied theme string into a valid ThemePreference. */
 export function normalizeThemePreference(raw: string | null | undefined): ThemePreference {
@@ -74,12 +76,15 @@ export interface ThemeDocumentLike {
     classList: {
       toggle(token: string, force?: boolean): boolean | void;
     };
+    setAttribute?(name: string, value: string): void;
+    removeAttribute?(name: string): void;
   };
   head?: {
     appendChild(node: ThemeMetaLike): unknown;
   } | null;
   querySelectorAll(selector: string): Iterable<ThemeMetaLike>;
   createElement(tagName: "meta"): ThemeMetaLike;
+  startViewTransition?: (update: () => void | Promise<void>) => { finished: Promise<unknown> };
 }
 
 /** Applies the active theme class and syncs `<meta name="theme-color">` on the document. */
@@ -171,14 +176,54 @@ export function initializeTheme(): ThemePreference {
   return pref;
 }
 
-/** Updates and persists the user's theme preference. */
-export function setThemePreference(next: ThemePreference): void {
-  const normalized = normalizeThemePreference(next);
+function commitPreferenceUpdate(normalized: ThemePreference): void {
   cachedPreference = normalized;
   writeStoredPreference(normalized);
   applyThemeToDocument(normalized);
   bindGlobalListeners();
   notifyListeners();
+}
+
+/** Updates and persists the user's theme preference with a bottom-to-top swoosh view transition when supported. */
+export function setThemePreference(next: ThemePreference): void {
+  const previous = getCurrentPreference();
+  const normalized = normalizeThemePreference(next);
+  const systemDark = getSystemPrefersDark();
+  const resolvedBefore = resolveThemePreference(previous, systemDark);
+  const resolvedAfter = resolveThemePreference(normalized, systemDark);
+
+  const doc = typeof document !== "undefined" ? (document as Document & Partial<ThemeDocumentLike>) : undefined;
+  const startTransition = doc?.startViewTransition;
+
+  if (resolvedBefore === resolvedAfter || typeof startTransition !== "function") {
+    commitPreferenceUpdate(normalized);
+    return;
+  }
+
+  const epoch = ++transitionEpoch;
+  const root = doc?.documentElement;
+  root?.setAttribute?.("data-theme-vt", "");
+
+  try {
+    const transition = startTransition.call(doc, async () => {
+      flushSync(() => {
+        commitPreferenceUpdate(normalized);
+      });
+      await Promise.resolve();
+    });
+    void Promise.resolve(transition.finished)
+      .catch(() => {})
+      .finally(() => {
+        if (epoch === transitionEpoch) {
+          root?.removeAttribute?.("data-theme-vt");
+        }
+      });
+  } catch {
+    if (epoch === transitionEpoch) {
+      root?.removeAttribute?.("data-theme-vt");
+    }
+    commitPreferenceUpdate(normalized);
+  }
 }
 
 /** Flips between explicit light and dark based on the currently visible appearance. */

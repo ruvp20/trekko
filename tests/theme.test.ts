@@ -17,9 +17,11 @@ import {
 function createMockDocument(initialMetas: Array<{ media?: string; content: string }> = []): {
   doc: ThemeDocumentLike;
   classes: Set<string>;
+  attrs: Map<string, string>;
   metas: Array<{ attrs: Map<string, string> }>;
 } {
   const classes = new Set<string>();
+  const rootAttrs = new Map<string, string>();
   const makeMeta = (attrsInit: Record<string, string>): { attrs: Map<string, string> } & ThemeMetaLike => {
     const attrs = new Map<string, string>(Object.entries(attrsInit));
     return {
@@ -58,6 +60,12 @@ function createMockDocument(initialMetas: Array<{ media?: string; content: strin
           return force;
         },
       },
+      setAttribute(name: string, value: string) {
+        rootAttrs.set(name, value);
+      },
+      removeAttribute(name: string) {
+        rootAttrs.delete(name);
+      },
     },
     head: {
       appendChild(node) {
@@ -73,7 +81,7 @@ function createMockDocument(initialMetas: Array<{ media?: string; content: strin
     },
   };
 
-  return { doc, classes, metas };
+  return { doc, classes, attrs: rootAttrs, metas };
 }
 
 describe("Theme Preference & Document Sync", () => {
@@ -192,6 +200,96 @@ describe("Theme Preference & Document Sync", () => {
       assert.equal(store.has(THEME_STORAGE_KEY), false);
       assert.equal(classes.has("dark"), false);
       assert.equal(classes.has("light"), false);
+    } finally {
+      if (hadWindow) {
+        Object.defineProperty(globalThis, "window", {
+          value: origWindow,
+          configurable: true,
+          writable: true,
+        });
+      } else {
+        Reflect.deleteProperty(globalThis, "window");
+      }
+      if (hadDocument) {
+        Object.defineProperty(globalThis, "document", {
+          value: origDocument,
+          configurable: true,
+          writable: true,
+        });
+      } else {
+        Reflect.deleteProperty(globalThis, "document");
+      }
+    }
+  });
+
+  it("wraps visual theme switches in startViewTransition and cleans up data-theme-vt", async () => {
+    const hadWindow = "window" in globalThis;
+    const hadDocument = "document" in globalThis;
+    const origWindow = globalThis.window;
+    const origDocument = globalThis.document;
+    const store = new Map<string, string>();
+    const { doc, classes, attrs } = createMockDocument([
+      { media: "(prefers-color-scheme: light)", content: THEME_COLORS.light },
+      { media: "(prefers-color-scheme: dark)", content: THEME_COLORS.dark },
+    ]);
+
+    let resolveFinished!: () => void;
+    let transitionCalls = 0;
+    doc.startViewTransition = (update) => {
+      transitionCalls += 1;
+      assert.equal(attrs.has("data-theme-vt"), true);
+      const finished = new Promise<void>((resolve) => {
+        resolveFinished = resolve;
+      });
+      void Promise.resolve(update());
+      return { finished };
+    };
+
+    try {
+      Object.defineProperty(globalThis, "document", {
+        value: doc,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(globalThis, "window", {
+        value: {
+          localStorage: {
+            getItem: (key: string) => store.get(key) ?? null,
+            setItem: (key: string, val: string) => {
+              store.set(key, val);
+            },
+            removeItem: (key: string) => {
+              store.delete(key);
+            },
+          },
+          matchMedia: () => ({
+            matches: false,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          }),
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        },
+        configurable: true,
+        writable: true,
+      });
+
+      setThemePreference("light");
+      assert.equal(transitionCalls, 0);
+      assert.equal(attrs.has("data-theme-vt"), false);
+
+      const next = toggleThemePreference();
+      assert.equal(next, "dark");
+      assert.equal(transitionCalls, 1);
+      assert.equal(attrs.has("data-theme-vt"), true);
+
+      await Promise.resolve();
+      assert.equal(classes.has("dark"), true);
+      assert.equal(attrs.has("data-theme-vt"), true);
+
+      resolveFinished();
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(attrs.has("data-theme-vt"), false);
     } finally {
       if (hadWindow) {
         Object.defineProperty(globalThis, "window", {
