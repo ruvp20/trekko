@@ -730,7 +730,7 @@ export function FilterBar({
             </span>
           )}
           {row.kind === "parse" ? (
-            <span className={`flex size-4 shrink-0 items-center justify-center ${failed ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`} aria-hidden="true">
+            <span className={`flex size-4 shrink-0 items-center justify-center ${failed ? "text-negative" : "text-muted-foreground"}`} aria-hidden="true">
               {pending ? <span className="size-3.5 animate-spin rounded-full border-[1.5px] border-current border-r-transparent" /> : <Sparkles className="size-3.5" strokeWidth={1.75} />}
             </span>
           ) : row.kind === "field" ? (
@@ -750,7 +750,7 @@ export function FilterBar({
               <ChevronRight className="size-3" strokeWidth={2} aria-hidden="true" />
             </span>
           )}
-          <span className={`min-w-0 flex-1 truncate ${failed ? "text-red-600 dark:text-red-400" : ""}`}>
+          <span className={`min-w-0 flex-1 truncate ${failed ? "text-negative" : ""}`}>
             {row.kind === "field" ? row.field.label : row.kind === "jump" || row.kind === "option" ? row.option.label : row.kind === "set" ? row.label : (
               <TextMorph animateWidth={false}>{pending ? "Working out the filters" : failed ? "Couldn't make filters from that" : `Filter by “${row.text}”`}</TextMorph>
             )}

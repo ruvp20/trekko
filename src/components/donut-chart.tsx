@@ -65,7 +65,7 @@ export interface DonutChartProps extends Omit<React.HTMLAttributes<HTMLDivElemen
 
 const EASE = "cubic-bezier(0.16,1,0.3,1)";
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
-const PALETTE = ["var(--chart-1, var(--primary))", "var(--chart-2, #e8743b)", "var(--chart-3, #1baf7a)", "var(--chart-4, #8b6fe8)", "var(--chart-5, #e0a21b)"];
+const PALETTE = ["var(--chart-1, var(--primary))", "var(--chart-2, var(--text-secondary))", "var(--chart-3, var(--text-secondary))", "var(--chart-4, var(--text-secondary))", "var(--chart-5, var(--text-secondary))"];
 const NONE: string[] = [];
 const SIZE = 200;
 /** How much a pointed-at slice thickens, in px; the ring leaves room for it. */

@@ -322,7 +322,7 @@ export function ExpenseCard({
             type="button"
             size="xs"
             variant="ghost"
-            className="text-destructive hover:bg-destructive/10"
+            className="text-destructive hover:bg-card"
             icon={<Trash2 size={12} />}
             onClick={() => {
               setExpanded(false);
@@ -354,8 +354,8 @@ export function ExpenseCard({
 
       {/* Open or resolved split disputes */}
       {(exp.disputes ?? []).length > 0 && (
-        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/35 bg-amber-50/70 p-3">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-amber-800">
+        <div className="flex flex-col gap-2 rounded-xl border border-pending/35 bg-elevated p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-pending">
             Split review & disputes ({exp.disputes!.length})
           </div>
           {exp.disputes!.map((d) => (
@@ -364,7 +364,7 @@ export function ExpenseCard({
                 <span className="font-semibold text-foreground">{d.raisedByName}:</span>{" "}
                 <span className="text-muted-foreground">{d.reason}</span>
                 {d.status === "resolved" && (
-                  <span className="ml-2 inline-flex items-center gap-1 text-[#16794F] font-medium">
+                  <span className="ml-2 inline-flex items-center gap-1 text-positive font-medium">
                     <CheckCircle2 size={11} /> Resolved by {d.resolvedByName}
                   </span>
                 )}

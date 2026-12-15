@@ -1,4 +1,5 @@
 import { Button } from "@/components/button"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { ArrowUpRightIcon } from "@/components/icons/arrow-up-right"
 import { CompassIcon } from "@/components/icons/compass"
 import { useTrips } from "@/context/trip-context"
@@ -32,6 +33,7 @@ export function LandingPage() {
               Install app
             </Button>
           )}
+          <ThemeToggle variant="outline" />
           <Button
             variant="outline"
             size="md"

@@ -193,7 +193,7 @@ export function HomePage() {
                           { signed: true }
                         )
                       ) : (
-                        <small>Settled up</small>
+                        <small className="text-settled">Settled up</small>
                       )}
                     </span>
                     <ChevronRightIcon

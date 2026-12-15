@@ -107,7 +107,7 @@ export function Sparkline({
   const colorClass = React.useMemo(() => {
     if (color === "auto") {
       return isPositive
-        ? "text-emerald-600 dark:text-emerald-400"
+        ? "text-positive"
         : "text-rose-600 dark:text-rose-400";
     }
     if (color === "primary") return "text-primary";

@@ -54,7 +54,7 @@ export interface ActivityRingsProps extends Omit<React.HTMLAttributes<HTMLDivEle
 
 const EASE = "cubic-bezier(0.16,1,0.3,1)";
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
-const COLORS = ["var(--chart-1, var(--primary))", "var(--chart-2, #e8743b)", "var(--chart-3, #1baf7a)"];
+const COLORS = ["var(--chart-1, var(--primary))", "var(--chart-2, var(--text-secondary))", "var(--chart-3, var(--text-secondary))"];
 const BIG = { size: 132, stroke: 12, gap: 3 };
 const SMALL = { size: 28, stroke: 3, gap: 1 };
 

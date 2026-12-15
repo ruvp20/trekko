@@ -42,11 +42,11 @@ const DEFAULT_SEGMENTS: RatioSegment[] = [
 ];
 
 const COLORS = [
-  'bg-primary/10 text-primary border-primary/25',
+  'bg-selected text-primary border-primary/25',
   'bg-foreground/5 text-foreground border-foreground/15',
   'bg-muted text-muted-foreground border-border',
   'bg-accent text-accent-foreground border-border',
-  'bg-primary/5 text-foreground border-primary/20',
+  'bg-selected text-foreground border-primary/20',
 ];
 
 export function RatioBalancer({

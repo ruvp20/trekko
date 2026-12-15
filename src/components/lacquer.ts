@@ -3,18 +3,16 @@ import type * as React from "react";
 export type LacquerTone = "cobalt" | "ember" | "rose" | "emerald" | "midnight" | "violet";
 
 export const LACQUER: Record<LacquerTone, string> = {
-  cobalt: "#3462eb",
-  ember: "#ce3e1a",
-  rose: "#d0306c",
-  emerald: "#0f9f74",
-  midnight: "#3a4fd6",
-  violet: "#7e22f5",
+  cobalt: "var(--text-secondary)",
+  ember: "var(--input)",
+  rose: "var(--text-muted)",
+  emerald: "var(--primary)",
+  midnight: "var(--text-secondary)",
+  violet: "var(--input)",
 };
 
 /** Any named tone or CSS colour, as the colour the lacquer is mixed from. */
 export const toneColor = (tone: LacquerTone | (string & {})) => (tone in LACQUER ? LACQUER[tone as LacquerTone] : tone);
-
-const BASE = "#060609";
 
 type Rgb = [number, number, number];
 const hex = (h: string): Rgb | null => {
@@ -36,21 +34,11 @@ export function mixTone(tone: LacquerTone | (string & {}), share: number, other:
   return `color-mix(in oklab, ${toneColor(tone)} ${Math.round(share * 100)}%, ${other})`;
 }
 
-/** The lacquer as inline styles: background, the lit top edge and a hairline border. Text on it is white. */
-export function lacquer(tone: LacquerTone | (string & {})): React.CSSProperties {
-  const m = (share: number, over: "transparent" | (string & {}) = "transparent") => mixTone(tone, share, over);
+/** Neutral surfaces shared by charts and timeline panels. */
+export function lacquer(_tone: LacquerTone | (string & {})): React.CSSProperties {
   return {
-    // Longhands, not the `background` shorthand: React re-applying a changed shorthand beside a longhand (a new tone)
-    // resets the colour and warns. A gradient a browser can't paint drops only this line, and the card stays dark.
-    backgroundImage: [
-      `radial-gradient(88% 78% at 10% 8%, ${m(0.74)} 0%, ${m(0.32)} 46%, transparent 76%)`,
-      `radial-gradient(82% 76% at 92% 96%, ${m(0.6)} 0%, ${m(0.26)} 52%, transparent 80%)`,
-      `linear-gradient(150deg, ${m(0.34, BASE)} 0%, ${m(0.09, BASE)} 52%, ${m(0.28, BASE)} 100%)`,
-    ].join(", "),
-    backgroundColor: BASE,
-    boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.26), inset 0 -1px 0 rgb(0 0 0 / 0.35)",
-    border: "1px solid rgb(255 255 255 / 0.14)",
-    color: "#fff",
-    colorScheme: "dark",
+    backgroundColor: "var(--card)",
+    border: "1px solid var(--border)",
+    color: "var(--foreground)",
   };
 }

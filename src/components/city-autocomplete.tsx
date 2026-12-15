@@ -304,7 +304,7 @@ export function CityAutocomplete({
                       )}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                        <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-selected text-primary">
                           <MapPin size={12} />
                         </span>
                         <div className="min-w-0">

@@ -36,19 +36,19 @@ export interface BadgeProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 
 
 const FILL: Record<BadgeTone, string> = {
   neutral: "bg-muted text-foreground",
-  primary: "bg-primary/10 text-primary",
-  success: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
-  warning: "bg-amber-500/14 text-amber-700 dark:text-amber-400",
-  danger: "bg-red-500/10 text-red-600 dark:text-red-400",
+  primary: "bg-selected text-primary",
+  success: "bg-card text-positive",
+  warning: "bg-card text-pending",
+  danger: "bg-card text-negative",
 };
 const LINE: Record<BadgeTone, string> = {
   neutral: "text-foreground shadow-[inset_0_0_0_1px_var(--border)]",
   primary: "text-primary shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_40%,transparent)]",
-  success: "text-emerald-700 dark:text-emerald-400 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-emerald-500)_40%,transparent)]",
-  warning: "text-amber-700 dark:text-amber-400 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-amber-500)_45%,transparent)]",
-  danger: "text-red-600 dark:text-red-400 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-red-500)_40%,transparent)]",
+  success: "text-positive shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--positive)_40%,transparent)]",
+  warning: "text-pending shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--pending)_45%,transparent)]",
+  danger: "text-negative shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--negative)_40%,transparent)]",
 };
-const DOT: Record<BadgeTone, string> = { neutral: "bg-muted-foreground", primary: "bg-primary", success: "bg-emerald-500", warning: "bg-amber-500", danger: "bg-red-500" };
+const DOT: Record<BadgeTone, string> = { neutral: "bg-muted-foreground", primary: "bg-primary", success: "bg-positive", warning: "bg-pending", danger: "bg-negative" };
 
 export function Badge({ children, tone = "neutral", outline, dot, count, max = 99, showZero, icon, size = "md", className = "", ...props }: BadgeProps) {
   const reduced = useInteractionReducedMotion();

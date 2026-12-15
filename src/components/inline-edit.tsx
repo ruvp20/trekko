@@ -337,14 +337,14 @@ export function InlineEdit({
   const left = maxLength !== undefined ? maxLength - draft.length : Infinity;
   const counting = editing && left <= 10;
   const lineText = error ?? (counting ? "count" : wrap && (status === "pending" || status === "success") ? status : null);
-  const tone = error ? "text-red-600 dark:text-red-400" : "text-muted-foreground";
+  const tone = error ? "text-negative" : "text-muted-foreground";
   const framed = editing || (focused && viaKeys && !disabled);
   const shell: React.CSSProperties = {
     opacity: framed || status === "error" ? 1 : undefined,
-    background: status === "error" && error ? "color-mix(in oklab, #ef4444 7%, var(--background))" : editing ? "var(--background)" : "transparent",
+    background: status === "error" && error ? "color-mix(in oklab, var(--negative) 7%, var(--background))" : editing ? "var(--background)" : "transparent",
     boxShadow:
       status === "error" && error
-        ? "inset 0 0 0 1px color-mix(in oklab, #ef4444 45%, transparent)"
+        ? "inset 0 0 0 1px color-mix(in oklab, var(--negative) 45%, transparent)"
         : editing
           ? "inset 0 0 0 1px color-mix(in oklab, var(--ring) 55%, var(--border))"
           : focused && viaKeys
@@ -460,10 +460,10 @@ export function InlineEdit({
             <span className="absolute inset-0 flex items-center justify-center" style={swap(status === "pending", reduced)}>
               <span className={`size-3 rounded-full border-[1.5px] border-muted-foreground border-t-transparent motion-reduce:animate-none ${status === "pending" ? "animate-spin" : ""}`} />
             </span>
-            <span className="absolute inset-0 flex items-center justify-center text-emerald-600 dark:text-emerald-400" style={swap(status === "success", reduced)}>
+            <span className="absolute inset-0 flex items-center justify-center text-positive" style={swap(status === "success", reduced)}>
               <Check drawn={status === "success"} reduced={reduced} />
             </span>
-            <span className="absolute inset-0 flex items-center justify-center text-red-600 dark:text-red-400" style={swap(status === "error", reduced)}>
+            <span className="absolute inset-0 flex items-center justify-center text-negative" style={swap(status === "error", reduced)}>
               <Alert />
             </span>
           </span>
@@ -484,7 +484,7 @@ export function InlineEdit({
               <span className="absolute inset-0 flex items-center justify-center" style={swap(status === "pending", reduced)}>
                 <span className={`size-3 rounded-full border-[1.5px] border-current border-t-transparent motion-reduce:animate-none ${status === "pending" ? "animate-spin" : ""}`} />
               </span>
-              <span className="absolute inset-0 flex items-center justify-center text-emerald-600 dark:text-emerald-400" style={swap(status === "success", reduced)}>
+              <span className="absolute inset-0 flex items-center justify-center text-positive" style={swap(status === "success", reduced)}>
                 <Check drawn={status === "success"} reduced={reduced} />
               </span>
             </span>

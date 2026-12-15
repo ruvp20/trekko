@@ -311,7 +311,7 @@ export function CreateTripDialog() {
                     variant="secondary"
                     icon={<CameraIcon size={12} />}
                     onClick={() => coverInputRef.current?.click()}
-                    className="bg-white/95 text-foreground hover:bg-white"
+                    className="bg-card text-foreground hover:bg-accent"
                   >
                     Change
                   </Button>
@@ -321,7 +321,7 @@ export function CreateTripDialog() {
                     variant="secondary"
                     icon={<TrashIcon size={12} />}
                     onClick={() => setHeroImage(undefined)}
-                    className="bg-white/95 text-destructive hover:bg-white"
+                    className="bg-card text-destructive hover:bg-accent"
                   >
                     Remove
                   </Button>

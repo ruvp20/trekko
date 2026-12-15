@@ -2,6 +2,7 @@
   min-height: 100dvh;
   background: var(--background);
   color: var(--foreground);
+  transition: background-color 420ms var(--ease-drawer);
 }
 .trekko-hairline-sidebar {
   overflow: visible;
@@ -161,44 +162,30 @@
   isolation: isolate;
   overflow: hidden;
   border-radius: 20px;
-  border: 1px solid #405443;
-  background: #23382e;
+  border: 1px solid var(--border);
+  background: var(--balance-card);
 }
-.trekko-balance::before,
 .trekko-landing-photo::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   background: url("./assets/misty-ridges.webp") center 49% / cover no-repeat;
-  filter: saturate(0.52) hue-rotate(12deg) brightness(0.78);
-}
-.trekko-balance::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(
-    92deg,
-    #23382e 12%,
-    #23382eea 34%,
-    #243a2fa8 56%,
-    #203d2c05 100%
-  );
+  filter: grayscale(1);
 }
 .trekko-balance-content {
   padding: clamp(22px, 4vw, 37px);
   min-height: 218px;
 }
 .trekko-balance h2 {
-  color: #d0ded1;
+  color: var(--balance-card-secondary);
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.012em;
 }
 .trekko-balance-value {
   margin: 5px 0 17px;
-  color: #f4f8ef;
+  color: var(--balance-card-foreground);
   font: 700 clamp(40px, 6.7vw, 68px)/1.12 var(--font-heading);
   letter-spacing: -0.035em;
   font-variant-numeric: tabular-nums;
@@ -208,7 +195,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px 17px;
-  color: #d0ded1;
+  color: var(--balance-card-secondary);
   font-size: 12px;
 }
 .trekko-balance-breakdown span {
@@ -218,14 +205,14 @@
   gap: 5px;
 }
 .trekko-balance-breakdown strong {
-  color: #f7faf4;
+  color: var(--balance-card-foreground);
   font-variant-numeric: tabular-nums;
 }
 .money-positive {
-  color: #c9edaa;
+  color: var(--positive);
 }
 .money-negative {
-  color: #f2ae9b;
+  color: var(--negative);
 }
 .trekko-home-columns {
   display: grid;
@@ -290,8 +277,8 @@
   height: 42px;
   overflow: hidden;
   border-radius: 12px;
-  color: #d0eac6;
-  background: #2c3a2e;
+  color: var(--primary);
+  background: var(--elevated);
 }
 .trekko-tile-icon img {
   width: 100%;
@@ -381,9 +368,9 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border: 1px solid #405443;
+  border: 1px solid var(--border);
   border-radius: 20px;
-  background: #22352b;
+  background: var(--elevated);
 }
 .trekko-group-hero-inner > .trekko-text-action {
   justify-self: start;
@@ -407,14 +394,14 @@
   inset: 0;
   z-index: -1;
   content: "";
-  background: linear-gradient(90deg, #131c17fa, #131c178f);
+  background: linear-gradient(90deg, var(--elevated), color-mix(in srgb, var(--elevated) 88%, transparent));
 }
 .trekko-group-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 16px;
   margin-top: 11px;
-  color: #d0ded1;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 .trekko-group-meta span {
@@ -486,8 +473,9 @@
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
-  background: #151817;
+  background: var(--background);
   color: var(--foreground);
+  transition: background-color 420ms var(--ease-drawer);
 }
 .trekko-landing-header {
   display: flex;
@@ -533,19 +521,19 @@
   isolation: isolate;
   min-height: clamp(460px, 69vh, 690px);
   overflow: hidden;
-  border: 1px solid #405443;
+  border: 1px solid var(--border);
   border-radius: 23px;
-  background-color: #23382e;
+  background-color: var(--elevated);
 }
 .trekko-landing-photo::before {
   background-position: 57% center;
-  filter: saturate(0.62) brightness(0.91);
+  filter: grayscale(1);
 }
 .trekko-landing-photo::after {
   position: absolute;
   inset: 0;
   content: "";
-  background: linear-gradient(165deg, #1d352e18, #1d352e01 68%, #101e1780);
+  background: linear-gradient(165deg, #0001, transparent 68%, #0005);
 }
 
 @keyframes trekko-route-in {
@@ -623,14 +611,6 @@
   .trekko-balance-content {
     min-height: 179px;
   }
-  .trekko-balance::after {
-    background: linear-gradient(
-      97deg,
-      #23382ef5 10%,
-      #23382edb 49%,
-      #203d2c6d 100%
-    );
-  }
   .trekko-landing-main {
     grid-template-columns: 1fr;
     align-content: start;
@@ -642,6 +622,13 @@
   }
 }
 @media (max-width: 400px) {
+  .trekko-topbar-inner {
+    padding-inline: 14px;
+    gap: 10px;
+  }
+  .trekko-tools {
+    gap: 8px;
+  }
   .trekko-page-heading p {
     font-size: 13px;
   }
@@ -658,6 +645,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .trekko-shell,
+  .trekko-landing {
+    transition-duration: 180ms;
+  }
   .trekko-shell *,
   .trekko-landing * {
     scroll-behavior: auto;
@@ -694,4 +685,14 @@
   width: auto;
   height: auto;
   margin-bottom: 9px;
+}
+
+.trekko-balance .money-positive { color: var(--balance-card-positive); }
+.trekko-balance .money-negative { color: var(--balance-card-negative); }
+
+.trekko-row-amount .text-settled { color: var(--settled); }
+
+/* Keep selected navigation labels on the approved foreground token. */
+.trekko-hairline-sidebar nav [aria-current="page"] {
+  color: var(--selected-foreground);
 }

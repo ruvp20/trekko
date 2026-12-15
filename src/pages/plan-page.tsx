@@ -24,10 +24,10 @@ import { cn } from "@/lib/utils";
 import type { PackingTask } from "@/types/trip";
 
 const TIMELINE_STAGES: TimelineStage[] = [
-  { id: "explore", label: "Explore", color: "#E9B45C" },
-  { id: "food", label: "Dining", color: "#6CD1A5" },
-  { id: "transit", label: "Transit", color: "#93C5FD" },
-  { id: "stay", label: "Stay", color: "#D4E5DA" },
+  { id: "explore", label: "Explore", color: "var(--primary)" },
+  { id: "food", label: "Dining", color: "var(--text-secondary)" },
+  { id: "transit", label: "Transit", color: "var(--input)" },
+  { id: "stay", label: "Stay", color: "var(--text-muted)" },
 ];
 
 export function PlanPage() {
@@ -147,9 +147,9 @@ export function PlanPage() {
   })();
 
   const packingLists: TaskList[] = [
-    { id: "bookings", title: "Bookings & IDs", color: ["#06402B", "#1F7353"] as [string, string] },
-    { id: "bag", title: "Bag & Essentials", color: ["#1F7353", "#4E8B73"] as [string, string] },
-    { id: "group", title: "Shared Gear", color: ["#06402B", "#D9A14A"] as [string, string] },
+    { id: "bookings", title: "Bookings & IDs", color: ["var(--elevated)", "var(--input)"] as [string, string] },
+    { id: "bag", title: "Bag & Essentials", color: ["var(--input)", "var(--text-muted)"] as [string, string] },
+    { id: "group", title: "Shared Gear", color: ["var(--elevated)", "var(--border)"] as [string, string] },
   ].map((g) => ({
     id: g.id as PackingTask["listId"],
     title: g.title,
@@ -510,8 +510,8 @@ export function PlanPage() {
               caption="hrs scheduled"
               stages={TIMELINE_STAGES}
               points={stagePoints}
-              tone="#06402B"
-              accent="#E9B45C"
+              tone="var(--elevated)"
+              accent="var(--primary)"
             />
 
             <div className="rounded-2xl border border-border bg-card p-4">

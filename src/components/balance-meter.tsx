@@ -169,8 +169,8 @@ export function BalanceMeter({ inflow, outflow, range: rangeProp, title = "Net",
   const locale = locales ?? (hydrated ? undefined : "en-US");
   const net = inflow.value - outflow.value;
   const range = rangeProp ?? niceRange(net, inflow.value, outflow.value);
-  const inColor = inflow.color ?? "var(--chart-1, var(--primary))";
-  const outColor = outflow.color ?? "var(--chart-2, var(--primary))";
+  const inColor = inflow.color ?? "var(--positive)";
+  const outColor = outflow.color ?? "var(--negative)";
 
   const [visible, setVisible] = React.useState(false);
   const [width, setWidth] = React.useState(0);
@@ -187,7 +187,7 @@ export function BalanceMeter({ inflow, outflow, range: rangeProp, title = "Net",
     glowSide: new Int8Array(0),
     frame: 0,
     time: 0,
-    colors: { inflow: "#305dde", outflow: "#e8743b", ink: "#454545", bg: "#fff" },
+    colors: { inflow: "#21643F", outflow: "#B5473D", ink: "#171717", bg: "#F5F5F5" },
   });
 
   const paint = React.useCallback(() => draw(engine.current, canvasRef.current), []);
@@ -233,7 +233,7 @@ export function BalanceMeter({ inflow, outflow, range: rangeProp, title = "Net",
   React.useEffect(() => {
     const read = () => {
       const [a, b, c, d] = probes.current.map((p) => (p ? getComputedStyle(p).color : ""));
-      engine.current.colors = { inflow: a || "#305dde", outflow: b || "#e8743b", ink: c || "#454545", bg: d || "#fff" };
+      engine.current.colors = { inflow: a || "#21643F", outflow: b || "#B5473D", ink: c || "#171717", bg: d || "#F5F5F5" };
       paint();
     };
     read();

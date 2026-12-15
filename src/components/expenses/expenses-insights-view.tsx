@@ -391,7 +391,7 @@ export function ExpensesInsightsView({
               <>
                 {" "}
                 · Pending:{" "}
-                <strong className="text-amber-700">
+                <strong className="text-pending">
                   {formatTripMoneyMinor(
                     ledger.totalPendingSettlementsBaseMinor,
                     baseCurrency,
@@ -557,8 +557,8 @@ export function ExpensesInsightsView({
         <div className="lg:col-span-7">
           <PillarChart
             title="Daily expenditure"
-            tone="#06402B"
-            accent="#E9B45C"
+            tone="var(--elevated)"
+            accent="var(--primary)"
             ranges={pillarRanges}
             format={moneyFormat}
             locales={cfg.locale}

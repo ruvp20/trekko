@@ -1026,7 +1026,7 @@ function ExpenseEditorBody({
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       {hasVersionConflict && liveRemoteExpense && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-50/90 px-3 py-2 text-[12px] text-amber-950">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-pending/40 bg-elevated px-3 py-2 text-[12px] text-pending">
           <span>
             Another trip member updated this expense to v{liveRemoteExpense.version ?? 1}. Reload before saving to avoid a conflict.
           </span>
@@ -1806,7 +1806,7 @@ function ExpenseEditorBody({
           </div>
 
           {pendingMethodSwitch && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-50/85 px-3 py-2 text-[11.5px] text-amber-950">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-pending/35 bg-elevated px-3 py-2 text-[11.5px] text-pending">
               <span>
                 Switching split mode keeps selected members, but replaces your custom{" "}
                 <strong>{splitMethod}</strong> allocations.

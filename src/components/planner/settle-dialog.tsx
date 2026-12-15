@@ -313,8 +313,8 @@ function SettleUpFormBody({
       </div>
 
       {isOverpayment && (
-        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-50/70 p-3 text-[12px]">
-          <div className="flex items-start gap-2 text-amber-900">
+        <div className="flex flex-col gap-2 rounded-xl border border-pending/40 bg-elevated p-3 text-[12px]">
+          <div className="flex items-start gap-2 text-pending">
             <AlertTriangle size={15} className="mt-0.5 shrink-0" />
             <span>
               This amount exceeds the current obligation (

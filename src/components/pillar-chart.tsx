@@ -167,7 +167,7 @@ function Pillars({
     >
       {size.w > 0 && path && (
         <svg aria-hidden className="pointer-events-none absolute inset-0 overflow-visible" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`}>
-          <path ref={curve} d={path} pathLength={1} strokeDasharray="1 1" fill="none" stroke="rgb(255 255 255 / 0.42)" strokeWidth="1.2" strokeLinecap="round" />
+          <path ref={curve} d={path} pathLength={1} strokeDasharray="1 1" fill="none" stroke="color-mix(in srgb, var(--foreground) 42%, transparent)" strokeWidth="1.2" strokeLinecap="round" />
         </svg>
       )}
       {mark && (
@@ -204,7 +204,7 @@ function Pillars({
                 onSelect(to);
                 (e.currentTarget.parentElement?.children[to] as HTMLElement | undefined)?.focus();
               }}
-              className="group flex h-full min-w-0 flex-1 cursor-pointer flex-col items-center justify-end gap-2 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              className="group flex h-full min-w-0 flex-1 cursor-pointer flex-col items-center justify-end gap-2 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="relative block w-full max-w-[26px] overflow-clip rounded-full" style={{ height: AREA }}>
                 <span
@@ -217,17 +217,17 @@ function Pillars({
                   <span
                     className="absolute inset-0 rounded-full"
                     style={{
-                      background: "linear-gradient(180deg, rgb(255 255 255 / 0.3) 0%, rgb(255 255 255 / 0.12) 62%, rgb(255 255 255 / 0.04) 100%)",
-                      boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.22)",
+                      background: "linear-gradient(180deg, color-mix(in srgb, var(--foreground) 30%, transparent) 0%, color-mix(in srgb, var(--foreground) 12%, transparent) 62%, color-mix(in srgb, var(--foreground) 4%, transparent) 100%)",
+                      boxShadow: "inset 0 1px 0 color-mix(in srgb, var(--foreground) 22%, transparent)",
                     }}
                   />
                   <span
                     className="absolute inset-0 rounded-full transition-opacity duration-200"
-                    style={{ opacity: on ? 1 : 0, background: "linear-gradient(180deg, #fff 0%, rgb(255 255 255 / 0.94) 78%, rgb(255 255 255 / 0.82) 100%)" }}
+                    style={{ opacity: on ? 1 : 0, background: "linear-gradient(180deg, var(--foreground) 0%, color-mix(in srgb, var(--foreground) 94%, transparent) 78%, color-mix(in srgb, var(--foreground) 82%, transparent) 100%)" }}
                   />
                 </span>
               </span>
-              <span className={`text-[10.5px] font-medium transition-colors duration-150 ${on ? "text-white" : "text-white/50 group-hover:text-white/80"}`}>{bar.label}</span>
+              <span className={`text-[10.5px] font-medium transition-colors duration-150 ${on ? "text-foreground" : "text-muted-foreground group-hover:text-muted-foreground"}`}>{bar.label}</span>
             </button>
           );
         })}
@@ -247,7 +247,7 @@ export function PillarChart({
   format = FORMAT,
   locales,
   tone = "cobalt",
-  accent = "#dcfc4e",
+  accent = "var(--primary)",
   className = "",
   style,
   ...props
@@ -303,7 +303,7 @@ export function PillarChart({
       {...props}
     >
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-white/85">
+        <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-muted-foreground">
           {icon}
           <span>{title}</span>
         </div>
@@ -313,12 +313,12 @@ export function PillarChart({
             role="radiogroup"
             aria-label="Range"
             className="relative inline-flex items-center gap-0.5 rounded-full p-0.5"
-            style={{ background: "rgb(0 0 0 / 0.25)", boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.14)" }}
+            style={{ background: "var(--elevated)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent)" }}
           >
             {pill && (
               <span
                 aria-hidden
-                className="absolute left-0 top-0.5 h-6 rounded-full bg-white"
+                className="absolute left-0 top-0.5 h-6 rounded-full bg-selected"
                 style={{ width: pill.w, transform: `translateX(${pill.x}px)`, transition: pill.ready && !reduced ? `transform 420ms ${EASE_THROW}, width 300ms ${EASE_OUT}` : "none" }}
               />
             )}
@@ -343,8 +343,8 @@ export function PillarChart({
                     choose(next.id);
                     (switchRef.current?.querySelector(`[data-range="${CSS.escape(next.id)}"]`) as HTMLElement | null)?.focus();
                   }}
-                  className={`relative z-10 grid h-6 min-w-6 cursor-pointer place-items-center rounded-full px-1.5 text-[11px] font-semibold outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-white/70 ${
-                    on ? "text-[#0b0b10]" : "text-white/65 hover:text-white"
+                  className={`relative z-10 grid h-6 min-w-6 cursor-pointer place-items-center rounded-full px-1.5 text-[11px] font-semibold outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring ${
+                    on ? "text-selected-foreground" : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   {r.label}
@@ -357,20 +357,20 @@ export function PillarChart({
 
       <div className="mt-3">
         <div className="flex items-center gap-2.5">
-          <span className="text-[34px] font-normal leading-none tracking-[-0.03em] tabular-nums text-white">
+          <span className="text-[34px] font-normal leading-none tracking-[-0.03em] tabular-nums text-foreground">
             <NumberRoll value={current.total} format={format} locales={lang} suffix={unit} />
           </span>
           {current.change !== undefined && (
             <span
               className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight tabular-nums"
-              style={up ? { background: accent, color: "#11140a" } : { background: "rgb(255 255 255 / 0.14)", color: "#fff" }}
+              style={up ? { background: accent, color: "var(--primary-foreground)" } : { background: "color-mix(in srgb, var(--foreground) 14%, transparent)", color: "var(--foreground)" }}
             >
               {up ? <ArrowUpRight className="size-3" strokeWidth={2.6} aria-hidden /> : <ArrowDownRight className="size-3" strokeWidth={2.6} aria-hidden />}
               <NumberRoll value={Math.abs(current.change)} format={{ maximumFractionDigits: 1 }} locales={lang} suffix="%" />
             </span>
           )}
         </div>
-        <p className="mt-1.5 h-[18px] text-[12px] tabular-nums text-white/65">
+        <p className="mt-1.5 h-[18px] text-[12px] tabular-nums text-muted-foreground">
           <TextMorph>{bar ? (bar.detail ?? `${bar.label} · ${nf.format(bar.value)}${unit}`) : ""}</TextMorph>
         </p>
       </div>

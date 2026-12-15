@@ -5,17 +5,22 @@ import { CommandPalette, type CommandItem } from "@/components/command-palette"
 import { Popover } from "@/components/popover"
 import { LiquidTabs } from "@/components/liquid-tabs"
 import { Sidebar, SidebarTrigger } from "@/components/sidebar"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { BellIcon } from "@/components/icons/bell"
 import { CompassIcon } from "@/components/icons/compass"
 import { ListIcon } from "@/components/icons/list"
+import { LiveThemeIcon } from "@/components/icons/live-theme"
 import { MapIcon } from "@/components/icons/map"
+import { MoonIcon } from "@/components/icons/moon"
 import { SettingsIcon } from "@/components/icons/settings"
 import { MapPinIcon } from "@/components/icons/map-pin"
 import { PlusIcon } from "@/components/icons/plus"
+import { SunIcon } from "@/components/icons/sun"
 import { UserIcon } from "@/components/icons/user"
 import { UsersIcon } from "@/components/icons/users"
 import { WalletIcon } from "@/components/icons/wallet"
 import { ShareInviteDialog } from "@/components/planner/modals"
+import { useTheme } from "@/lib/theme"
 import { useTrips } from "@/context/trip-context"
 import type { NavTab } from "@/types/trip"
 
@@ -48,6 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useTrips()
 
   const [shareOpen, setShareOpen] = React.useState(false)
+  const { theme, resolvedTheme, isDark, setTheme } = useTheme()
 
   const commandItems: CommandItem[] = React.useMemo(
     () => [
@@ -139,6 +145,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         },
       })),
       {
+        id: "cmd-theme",
+        group: "Preferences",
+        label: `Theme (${
+          theme === "system"
+            ? `System · ${resolvedTheme === "dark" ? "Dark" : "Light"}`
+            : theme === "dark"
+              ? "Dark"
+              : "Light"
+        })`,
+        icon: <LiveThemeIcon size={16} active={isDark} />,
+        keywords: ["theme", "dark", "light", "system", "appearance", "mode"],
+        items: [
+          {
+            id: "theme-light",
+            label: "Light",
+            description: theme === "light" ? "Active" : undefined,
+            icon: <SunIcon size={16} />,
+            onSelect: () => setTheme("light"),
+          },
+          {
+            id: "theme-dark",
+            label: "Dark",
+            description: theme === "dark" ? "Active" : undefined,
+            icon: <MoonIcon size={16} />,
+            onSelect: () => setTheme("dark"),
+          },
+          {
+            id: "theme-system",
+            label: "System",
+            description:
+              theme === "system"
+                ? `Active (${resolvedTheme === "dark" ? "Dark" : "Light"})`
+                : "Match device appearance",
+            icon: <LiveThemeIcon size={16} active={isDark} />,
+            onSelect: () => setTheme("system"),
+          },
+        ],
+      },
+      {
         id: "cmd-currency",
         group: "Preferences",
         label: `Currency (${currency})`,
@@ -165,12 +210,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [
       activeTrip,
       currency,
+      isDark,
+      resolvedTheme,
       setActiveTab,
       setActiveTripId,
       setCurrency,
+      setTheme,
       openAddExpense,
       setJoinModalOpen,
       setTripModalOpen,
+      theme,
       trips,
     ]
   )
@@ -292,6 +341,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   placeholder="Find a group, page, or action"
                   className="trekko-search-trigger"
                 />
+                <ThemeToggle />
                 {activeTrip &&
                   (() => {
                     const selfId =
@@ -422,11 +472,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onValueChange={navigateItem}
           tabs={NAV_ITEMS.map(({ id, label, Icon }) => ({
             value: id,
+            color: "var(--selected)",
+            foreground: "var(--selected-foreground)",
             label,
             icon: <Icon active={currentNav === id} />,
             panelId: "workspace-view",
           }))}
-          className="bg-card"
+          className="bg-navigation"
         />
       </nav>
       <ShareInviteDialog

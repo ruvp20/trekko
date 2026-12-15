@@ -361,7 +361,7 @@ export function SpendingRing({
         >
           <defs>
             <pattern id={hatch} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <rect width="6" height="6" className="fill-red-500 dark:fill-red-400" />
+              <rect width="6" height="6" className="fill-negative" />
               <rect width="2.4" height="6" fill="rgb(255 255 255 / 0.55)" />
             </pattern>
           </defs>
@@ -426,7 +426,7 @@ export function SpendingRing({
             <NumberRoll value={centre.value} format={format} locales={locales} duration={700} />
           </span>
           <span className="mt-2 h-4">
-            <TextMorph className={`text-[12px] ${centre.note.over ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>{centre.note.text}</TextMorph>
+            <TextMorph className={`text-[12px] ${centre.note.over ? "text-negative" : "text-muted-foreground"}`}>{centre.note.text}</TextMorph>
           </span>
         </div>
       </div>
@@ -449,7 +449,7 @@ export function SpendingRing({
                 >
                   <span className="size-2.5 shrink-0 rounded-full" style={{ background: row.color }} aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate text-foreground">{row.label}</span>
-                  {over ? <span className="text-[11.5px] text-red-600 tabular-nums dark:text-red-400">+{money(row.value - row.budget!)}</span> : null}
+                  {over ? <span className="text-[11.5px] text-negative tabular-nums">+{money(row.value - row.budget!)}</span> : null}
                   <span className="w-9 text-right text-[11.5px] text-muted-foreground tabular-nums">{Math.round(row.share * 100)}%</span>
                   <span className="w-[72px] text-right font-medium text-foreground tabular-nums">{money(row.value)}</span>
                   <ChevronRight className={`size-3.5 shrink-0 text-muted-foreground ${opens(row) ? "" : "invisible"}`} aria-hidden="true" />

@@ -585,8 +585,8 @@ export function ExpensesPage() {
         pendingSyncCount > 0) && (
         <div className="flex flex-col gap-2">
           {sessionNeedsReauth && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-50/85 px-4 py-2.5 text-[12.5px]">
-              <span className="font-medium text-amber-900">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-pending/40 bg-elevated px-4 py-2.5 text-[12.5px]">
+              <span className="font-medium text-pending">
                 Session token expired — sign in to resume syncing with
                 Cloudflare D1.
               </span>
@@ -603,7 +603,7 @@ export function ExpensesPage() {
           {failedSyncOps.map((op) => (
             <div
               key={op.opId}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/35 bg-destructive/5 px-4 py-2.5 text-[12px]"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/35 bg-card px-4 py-2.5 text-[12px]"
             >
               <div className="flex min-w-0 items-center gap-2">
                 <WarningIcon size={14} className="shrink-0 text-destructive" />

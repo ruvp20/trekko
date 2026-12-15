@@ -6,14 +6,19 @@ import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { GlobeIcon } from "@/components/icons/globe";
+import { LiveThemeIcon } from "@/components/icons/live-theme";
+import { MoonIcon } from "@/components/icons/moon";
 import { SparklesIcon } from "@/components/icons/sparkles";
+import { SunIcon } from "@/components/icons/sun";
 import { TrashIcon } from "@/components/icons/trash";
 import { UsersIcon } from "@/components/icons/users";
 import { InlineEdit } from "@/components/inline-edit";
 import { NumberRoll } from "@/components/number-roll";
+import { SegmentedControl } from "@/components/segmented-control";
 import { Select } from "@/components/select";
 import { CURRENCIES } from "@/data/constants";
 import { formatMoney } from "@/lib/trip-math";
+import { useTheme, type ThemePreference } from "@/lib/theme";
 import { useTrips } from "@/context/trip-context";
 import type { CurrencyCode } from "@/types/trip";
 
@@ -39,6 +44,7 @@ export function YouPage() {
     pendingSyncCount,
     isSyncingQueue,
   } = useTrips();
+  const { theme, resolvedTheme, isDark, setTheme } = useTheme();
 
   const totalDays = React.useMemo(
     () => trips.reduce((acc, t) => acc + t.days.length, 0),
@@ -133,6 +139,35 @@ export function YouPage() {
             style={{ "--stagger": 2 } as React.CSSProperties}
           >
             <h3 className="font-heading text-[18px] font-bold">Preferences</h3>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
+                  <LiveThemeIcon size={16} active={isDark} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[13.5px] font-semibold">Theme</div>
+                  <div className="text-[11.5px] text-muted-foreground">
+                    {theme === "system"
+                      ? `Matches device (${resolvedTheme})`
+                      : theme === "dark"
+                        ? "Always dark"
+                        : "Always light"}
+                  </div>
+                </div>
+              </div>
+              <SegmentedControl
+                label="Theme"
+                size="sm"
+                value={theme}
+                onValueChange={(v) => setTheme(v as ThemePreference)}
+                options={[
+                  { value: "system", label: "System" },
+                  { value: "light", label: "Light", icon: <SunIcon size={14} /> },
+                  { value: "dark", label: "Dark", icon: <MoonIcon size={14} /> },
+                ]}
+              />
+            </div>
 
             <div className="flex items-center justify-between gap-4 border-b border-border pb-4">
               <div className="flex items-center gap-3 min-w-0">

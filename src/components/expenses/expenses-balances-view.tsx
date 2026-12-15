@@ -120,7 +120,7 @@ export function ExpensesBalancesView({
               Tap any member card to inspect shared expenses and bilateral repayment history.
             </p>
           </div>
-          <Badge tone={allSettled ? "success" : "primary"} size="sm">
+          <Badge tone={allSettled ? "neutral" : "primary"} size="sm">
             {allSettled
               ? "Group settled up"
               : `${transfers.length} suggested transfer${transfers.length === 1 ? "" : "s"}`}
@@ -522,7 +522,7 @@ export function ExpensesBalancesView({
                   const canReverse = isConfirmed && (isReceiver || isOwner || !isCloudAccount);
 
                   const statusTone = isConfirmed
-                    ? "success"
+                    ? "neutral"
                     : isPending
                       ? "warning"
                       : "neutral";
@@ -624,7 +624,7 @@ export function ExpensesBalancesView({
                               type="button"
                               size="xs"
                               variant="ghost"
-                              className="text-destructive hover:bg-destructive/10"
+                              className="text-destructive hover:bg-card"
                               icon={<XCircle size={11} />}
                               onClick={() => onRejectSettlement(st.id, "Not received")}
                             >
@@ -729,7 +729,7 @@ export function ExpensesBalancesView({
                       : "Settled directly"}
                 </div>
                 {bilateralDetail.pendingSettlementMinor > 0 && (
-                  <div className="mt-1 text-[11.5px] text-amber-700 font-medium tabular-nums">
+                  <div className="mt-1 text-[11.5px] text-pending font-medium tabular-nums">
                     {formatTripMoneyMinor(
                       bilateralDetail.pendingSettlementMinor,
                       baseCurrency,

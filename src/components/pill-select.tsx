@@ -365,7 +365,7 @@ export function PillSelect({
                   }}
                   className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left ${INTERACTION_PRESS} ${
                     on
-                      ? "border-primary/40 bg-primary/10 text-foreground"
+                      ? "border-primary/40 bg-selected text-foreground"
                       : "border-border/70 bg-[var(--surface-field)] text-foreground hover:bg-accent"
                   }`}
                 >

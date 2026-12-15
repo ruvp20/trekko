@@ -10,9 +10,22 @@
 @import "@fontsource/inter/600.css";
 @import "@fontsource/inter/700.css";
 
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark {
+  &:where(.dark, .dark *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not(.light), :root:not(.light) *) { @slot; }
+  }
+}
 
 @theme inline {
+    --color-positive: var(--positive);
+    --color-negative: var(--negative);
+    --color-pending: var(--pending);
+    --color-settled: var(--settled);
+    --color-subdued: var(--text-muted);
+    --color-selected: var(--selected);
+    --color-selected-foreground: var(--selected-foreground);
+    --color-navigation: var(--navigation);
     --font-heading: 'Comic Neue', serif;
     --font-sans: 'Inter', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -165,47 +178,67 @@
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-    --background: #151817;
-    --foreground: #f0f2ed;
-    --card: #202522;
-    --card-foreground: #f0f2ed;
-    --popover: #202522;
-    --popover-foreground: #f0f2ed;
-    --primary: #c9edaa;
-    --primary-foreground: #1b2919;
-    --secondary: #29322b;
-    --secondary-foreground: #e6ede5;
-    --muted: #262d28;
-    --muted-foreground: #a8b4aa;
-    --accent: #29322b;
-    --accent-foreground: #f0f2ed;
-    --destructive: #f0a491;
-    --destructive-foreground: #211713;
-    --border: #353f37;
-    --input: #465047;
-    --ring: #c9edaa;
-    --chart-1: #c9edaa;
-    --chart-2: #81bf9a;
-    --chart-3: #e4b974;
-    --chart-4: #91a8c5;
-    --chart-5: #f0a491;
+    color-scheme: light dark;
+    --background: light-dark(#F5F5F5, #191919);
+    --card: light-dark(#FFFFFF, #262626);
+    --elevated: light-dark(#EBEBEB, #333333);
+    --hover: light-dark(#E5E5E5, #3B3B3B);
+    --border: light-dark(#D6D6D6, #494949);
+    --surface-field: light-dark(#FAFAFA, #191919);
+    --input: light-dark(#858585, #757575);
+    --foreground: light-dark(#171717, #F5F5F5);
+    --text-secondary: light-dark(#626262, #B3B3B3);
+    --text-muted: light-dark(#737373, #999999);
+    --primary: light-dark(#205C43, #6CCB98);
+    --primary-foreground: light-dark(#FFFFFF, #102014);
+    --selected: light-dark(#E1EDE3, #333333);
+    --navigation: light-dark(#FFFFFF, #262626);
+    --positive: light-dark(#21643F, #6CCB98);
+    --negative: light-dark(#B5473D, #F2A49B);
+    --pending: light-dark(#805B16, #EBC77C);
+    --balance-card: light-dark(#205C43, #303030);
+    --balance-card-foreground: light-dark(#FFFFFF, #F5F5F5);
+    --card-foreground: var(--foreground);
+    --popover: var(--elevated);
+    --popover-foreground: var(--foreground);
+    --secondary: var(--elevated);
+    --secondary-foreground: var(--foreground);
+    --muted: var(--elevated);
+    --muted-foreground: var(--text-secondary);
+    --accent: var(--hover);
+    --accent-foreground: var(--foreground);
+    --destructive: var(--negative);
+    --destructive-foreground: var(--background);
+    --ring: var(--primary);
+    --selected-foreground: var(--primary);
+    --settled: var(--text-secondary);
+    --sidebar: var(--navigation);
+    --sidebar-foreground: var(--foreground);
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
+    --sidebar-accent: var(--selected);
+    --sidebar-accent-foreground: var(--selected-foreground);
+    --sidebar-border: var(--border);
+    --sidebar-ring: var(--ring);
+    --surface-dialog: var(--elevated);
+    --border-field: var(--input);
+    --border-field-hover: var(--input);
+    --border-overlay: var(--border);
+    --chart-1: var(--primary);
+    --chart-2: var(--text-muted);
+    --chart-3: var(--input);
+    --chart-4: var(--text-secondary);
+    --chart-5: var(--foreground);
+    --balance-card-secondary: #DEDEDE;
+    --balance-card-positive: #9CE0B5;
+    --balance-card-negative: #FFC1B8;
     --radius: 0.875rem;
-    --sidebar: #191e1b;
-    --sidebar-foreground: #f0f2ed;
-    --sidebar-primary: #c9edaa;
-    --sidebar-primary-foreground: #1b2919;
-    --sidebar-accent: #29322b;
-    --sidebar-accent-foreground: #c9edaa;
-    --sidebar-border: #353f37;
-    --sidebar-ring: #c9edaa;
-    --surface-dialog: var(--card);
-    --surface-field: var(--background);
-    --border-field: color-mix(in oklab, var(--foreground) 16%, var(--border));
-    --border-field-hover: color-mix(in oklab, var(--foreground) 30%, var(--border));
-    --border-overlay: color-mix(in oklab, var(--foreground) 15%, var(--border));
-    --shadow-dialog: 0 1px 2px rgba(12, 33, 24, 0.05), 0 8px 24px -4px rgba(12, 33, 24, 0.08), 0 20px 48px -12px rgba(12, 33, 24, 0.08);
-    --shadow-popover: 0 1px 2px rgba(12, 33, 24, 0.04), 0 6px 16px -4px rgba(12, 33, 24, 0.08);
+    --shadow-dialog: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px -4px rgb(0 0 0 / 0.08), 0 20px 48px -12px rgb(0 0 0 / 0.08);
+    --shadow-popover: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 16px -4px rgb(0 0 0 / 0.08);
 }
+
+:root.dark { color-scheme: dark; }
+:root.light { color-scheme: light; }
 
 @layer base {
   * {
@@ -213,7 +246,6 @@
   }
   html {
     @apply font-sans antialiased;
-    color-scheme: dark;
     scroll-behavior: smooth;
     overflow-x: clip;
     transition: background-color 420ms var(--ease-drawer);

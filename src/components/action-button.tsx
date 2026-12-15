@@ -77,7 +77,7 @@ const variantStyles = {
   outline:
     "bg-transparent text-foreground shadow-[inset_0_0_0_1px_var(--border)] hover:bg-accent",
   destructive:
-    "bg-red-500/10 text-red-600 dark:text-red-400 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-red-500)_30%,transparent)] hover:bg-red-500/15",
+    "bg-card text-negative shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--negative)_30%,transparent)] hover:bg-card",
   ghost:
     "bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
 };
@@ -195,9 +195,9 @@ export function ActionButton({
   // Tone resolution for error/success overrides
   const toneClass =
     status === "error"
-      ? "bg-red-500/10 text-red-600 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-red-500)_30%,transparent)] dark:text-red-400"
+      ? "bg-card text-negative shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--negative)_30%,transparent)]"
       : status === "success" && variant === "destructive"
-        ? "bg-emerald-500/10 text-emerald-600 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-emerald-500)_30%,transparent)] dark:text-emerald-400"
+        ? "bg-card text-positive shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--positive)_30%,transparent)]"
         : variantStyles[variant];
 
   // Current status icon

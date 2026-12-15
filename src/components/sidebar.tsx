@@ -932,8 +932,8 @@ export function Sidebar({
         className={`@container relative flex w-full min-w-0 overflow-clip bg-background text-foreground ${SIZED.test(className) ? "" : "h-full"} ${resizing ? "cursor-ew-resize select-none" : ""} ${className}`}
         style={{
           "--ui-sb-bg": "var(--sidebar, color-mix(in oklab, var(--muted) 42%, var(--background)))",
-          "--ui-sb-active": "color-mix(in oklab, var(--foreground) 10%, var(--ui-sb-bg))",
-          "--ui-sb-hover": "color-mix(in oklab, var(--foreground) 3.2%, transparent)",
+          "--ui-sb-active": "var(--sidebar-accent)",
+          "--ui-sb-hover": "var(--hover)",
           "--ui-sb-badge": "color-mix(in oklab, var(--foreground) 8%, transparent)",
           "--ui-sb-badge-fg": "var(--muted-foreground)",
         } as React.CSSProperties}

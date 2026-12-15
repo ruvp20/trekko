@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#151817" />
+    <meta name="theme-color" content="#F5F5F5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)" />
     <meta name="description" content="trekko — Plan trips, coordinate daily itineraries, and split group expenses together." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -12,6 +13,21 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>trekko — Trip planner</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("trekko-theme-v1");
+          var r = document.documentElement;
+          if (t === "light" || t === "dark") {
+            r.classList.remove("light", "dark");
+            r.classList.add(t);
+            var c = t === "dark" ? "#191919" : "#F5F5F5";
+            var ms = document.querySelectorAll('meta[name="theme-color"]');
+            for (var i = 0; i < ms.length; i++) ms[i].setAttribute("content", c);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

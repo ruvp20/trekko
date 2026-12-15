@@ -302,21 +302,21 @@ export function buildPrintableExpenseHtml(trip: Trip): string {
       <meta charset="utf-8" />
       <title>${esc(trip.name)} · Expense Report</title>
       <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; color: #0f2419; margin: 32px; background: #fff; }
-        h1, h2 { color: #06402B; margin: 0 0 8px; }
-        .meta { color: #4b6156; font-size: 13px; margin-bottom: 20px; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; color: #171717; margin: 32px; background: #fff; }
+        h1, h2 { color: #205C43; margin: 0 0 8px; }
+        .meta { color: #626262; font-size: 13px; margin-bottom: 20px; }
         .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
-        .kpi { border: 1px solid #d5e0da; border-radius: 10px; padding: 12px; }
-        .kpi label { font-size: 11px; text-transform: uppercase; color: #5c7065; display: block; }
-        .kpi strong { font-size: 18px; color: #06402B; }
+        .kpi { border: 1px solid #D6D6D6; border-radius: 10px; padding: 12px; }
+        .kpi label { font-size: 11px; text-transform: uppercase; color: #626262; display: block; }
+        .kpi strong { font-size: 18px; color: #205C43; }
         table { width: 100%; border-collapse: collapse; margin: 12px 0 24px; font-size: 12.5px; }
-        th, td { border-bottom: 1px solid #e4ebe7; padding: 8px 6px; text-align: left; vertical-align: top; }
-        th { background: #f6f7f4; color: #06402B; font-weight: 600; }
+        th, td { border-bottom: 1px solid #D6D6D6; padding: 8px 6px; text-align: left; vertical-align: top; }
+        th { background: #EBEBEB; color: #205C43; font-weight: 600; }
         @media print { button { display: none; } body { margin: 12px; } }
       </style>
     </head>
     <body>
-      <button onclick="window.print()" style="float:right;background:#06402B;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;">Print / Save PDF</button>
+      <button onclick="window.print()" style="float:right;background:#205C43;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;">Print / Save PDF</button>
       <h1>trekko · ${esc(trip.name)}</h1>
       <div class="meta">${esc(trip.destination)} · ${esc(formatTripDateSpan(trip.startDate, trip.endDate))} · Invite code ${esc(trip.joinCode)} · Generated ${esc(new Date().toLocaleDateString())}</div>
       <div class="kpis">

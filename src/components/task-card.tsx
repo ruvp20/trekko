@@ -564,7 +564,7 @@ function Meta({ task, faded, reduced }: { task: TaskItem; faded: boolean; reduce
       style={{ opacity: faded ? 0.4 : 1, transition: reduced ? "none" : `opacity ${STRIKE}ms ease ${faded ? 300 : 0}ms` }}
     >
       {task.due && (
-        <span className={`text-[11.5px] tabular-nums ${task.late && !faded ? "font-medium text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>{task.due}</span>
+        <span className={`text-[11.5px] tabular-nums ${task.late && !faded ? "font-medium text-negative" : "text-muted-foreground"}`}>{task.due}</span>
       )}
       {task.assignee &&
         (task.assignee.src ? (

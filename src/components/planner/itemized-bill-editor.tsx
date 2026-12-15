@@ -257,7 +257,7 @@ export function ItemizedBillEditor({
                       type="button"
                       aria-label="Remove item"
                       onClick={() => removeItem(item.id)}
-                      className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                      className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-card hover:text-destructive cursor-pointer"
                     >
                       <Trash2 size={13} />
                     </button>
@@ -288,7 +288,7 @@ export function ItemizedBillEditor({
                         <Avatar name={m.name} size="xs" />
                         <span>{m.isSelf ? "You" : m.name.split(" ")[0]}</span>
                         {selected && wt !== undefined && wt !== 1 && (
-                          <span className="rounded bg-white/20 px-1 text-[9.5px] tabular-nums">
+                          <span className="rounded bg-elevated px-1 text-[9.5px] tabular-nums">
                             {wt}×
                           </span>
                         )}
@@ -318,7 +318,7 @@ export function ItemizedBillEditor({
                       className={cn(
                         "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium cursor-pointer",
                         customWeightsOpen
-                          ? "bg-primary/15 text-primary"
+                          ? "bg-selected text-primary"
                           : "text-muted-foreground hover:bg-muted hover:text-foreground"
                       )}
                     >

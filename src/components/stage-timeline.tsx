@@ -92,7 +92,7 @@ function DotClock({ text, cells, reduced }: { text: string; cells: number; reduc
                   key={`${r}-${x}`}
                   className="block size-[3px] rounded-full"
                   style={{
-                    background: bit === "1" ? "rgb(255 255 255 / 0.96)" : "rgb(255 255 255 / 0.09)",
+                    background: bit === "1" ? "color-mix(in srgb, var(--foreground) 96%, transparent)" : "color-mix(in srgb, var(--foreground) 9%, transparent)",
                     transition: reduced ? "none" : `background-color 200ms ease-out ${(c * 5 + x) * 9}ms`,
                   }}
                 />
@@ -114,7 +114,7 @@ export function StageTimeline({
   icon,
   ticks,
   tone = "midnight",
-  accent = "#dcfc4e",
+  accent = "var(--primary)",
   className = "",
   style,
   ...props
@@ -127,7 +127,7 @@ export function StageTimeline({
   const [cursor, setCursor] = React.useState<number | null>(null);
   const [active, setActive] = React.useState(false);
   const [dragging, setDragging] = React.useState(false);
-  const color = (id: string) => stages.find((s) => s.id === id)?.color ?? "#fff";
+  const color = (id: string) => stages.find((s) => s.id === id)?.color ?? "var(--foreground)";
   const stageOf = (id: string) => stages.find((s) => s.id === id)?.label ?? id;
 
   React.useLayoutEffect(() => {
@@ -180,7 +180,7 @@ export function StageTimeline({
   return (
     <div className={`relative flex w-full flex-col overflow-clip rounded-[22px] px-5 py-4 select-none ${className}`} style={{ ...lacquer(tone), ...style }} {...props}>
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-white/85">
+        <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-muted-foreground">
           {icon}
           <span>{title}</span>
         </div>
@@ -193,7 +193,7 @@ export function StageTimeline({
 
       <div className="mt-3 flex flex-wrap items-end gap-x-2.5 gap-y-1.5">
         <DotClock text={live && point ? point.time : total} cells={cells} reduced={reduced} />
-        <span className="whitespace-nowrap pb-px text-[12px] tabular-nums text-white/70">
+        <span className="whitespace-nowrap pb-px text-[12px] tabular-nums text-muted-foreground">
           <TextMorph>{live && point ? `${stageOf(point.stage)}${point.detail ? ` · ${point.detail}` : ""}` : (caption ?? "")}</TextMorph>
         </span>
       </div>
@@ -237,7 +237,7 @@ export function StageTimeline({
             setCursor(null);
             setIndex(Math.max(0, Math.min(n - 1, to)));
           }}
-          className="relative h-[72px] w-full cursor-ew-resize touch-none rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-white/50"
+          className="relative h-[72px] w-full cursor-ew-resize touch-none rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           {width > 0 && (
             <svg aria-hidden width={width} height={H} viewBox={`0 0 ${width} ${H}`} className="absolute inset-0 overflow-visible">
@@ -248,7 +248,7 @@ export function StageTimeline({
                   <stop offset="100%" stopColor={accent} stopOpacity="0.2" />
                 </linearGradient>
               </defs>
-              <path d={path} fill="none" stroke="rgb(255 255 255 / 0.3)" strokeWidth="1.2" strokeLinejoin="round" />
+              <path d={path} fill="none" stroke="color-mix(in srgb, var(--foreground) 30%, transparent)" strokeWidth="1.2" strokeLinejoin="round" />
               {segs.map((s, i) => {
                 const on = i === index;
                 const c = color(s.p.stage);
@@ -267,7 +267,7 @@ export function StageTimeline({
             </svg>
           )}
         </div>
-        <div className="mt-1 flex items-center justify-between font-mono text-[10px] tabular-nums text-white/55">
+        <div className="mt-1 flex items-center justify-between font-mono text-[10px] tabular-nums text-muted-foreground">
           {tickLabels.map((t, i) => (
             <span key={`${t}-${i}`}>{t}</span>
           ))}
