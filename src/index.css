@@ -185,10 +185,13 @@
     --sidebar-accent-foreground: #06402b;
     --sidebar-border: #e2e8e1;
     --sidebar-ring: #06402b;
-    --surface-dialog: #e7ede5;
+    --surface-dialog: var(--card);
     --surface-field: var(--background);
     --border-field: color-mix(in oklab, var(--foreground) 16%, var(--border));
     --border-field-hover: color-mix(in oklab, var(--foreground) 30%, var(--border));
+    --border-overlay: color-mix(in oklab, var(--foreground) 15%, var(--border));
+    --shadow-dialog: 0 1px 2px rgba(12, 33, 24, 0.05), 0 8px 24px -4px rgba(12, 33, 24, 0.08), 0 20px 48px -12px rgba(12, 33, 24, 0.08);
+    --shadow-popover: 0 1px 2px rgba(12, 33, 24, 0.04), 0 6px 16px -4px rgba(12, 33, 24, 0.08);
 }
 
 @layer base {
@@ -242,10 +245,9 @@
 }
 
 [data-modal-panel] {
-  --surface-field: var(--card);
-  --border-field: color-mix(in oklab, var(--foreground) 26%, #d2dbd0);
-  --border-field-hover: color-mix(in oklab, var(--foreground) 40%, #c8d3c5);
-  --border: color-mix(in oklab, var(--foreground) 20%, #dde4db);
+  --surface-field: var(--background);
+  --border-field: color-mix(in oklab, var(--foreground) 18%, var(--border));
+  --border-field-hover: color-mix(in oklab, var(--foreground) 32%, var(--border));
 }
 
 @keyframes trekko-enter-rtl {

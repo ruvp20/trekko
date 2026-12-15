@@ -631,7 +631,7 @@ export function ExpenseCard({
                             type="text"
                             value={editingCommentText}
                             onChange={(e) => setEditingCommentText(e.target.value)}
-                            className="h-7 flex-1 rounded border border-[var(--border-field)] bg-card px-2 text-[11.5px] outline-none focus:border-primary"
+                            className="h-7 flex-1 rounded border border-[var(--border-field)] bg-[var(--surface-field)] px-2 text-[11.5px] outline-none focus:border-primary"
                             autoFocus
                           />
                           <Button type="submit" size="xs" variant="primary">

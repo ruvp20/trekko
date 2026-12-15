@@ -301,7 +301,7 @@ export function TimePicker({
             ref={surface}
             role="dialog"
             aria-label="Choose a time"
-            className="fixed left-0 top-0 z-[80] w-[284px] max-w-[calc(100vw-16px)] rounded-[18px] bg-popover p-3 text-popover-foreground shadow-[0_12px_36px_rgba(6,64,43,0.16),0_0_0_1px_var(--border)]"
+            className="fixed left-0 top-0 z-[80] w-[284px] max-w-[calc(100vw-16px)] rounded-[18px] border border-[var(--border-overlay)] bg-popover p-3 text-popover-foreground shadow-[var(--shadow-popover)]"
             style={{
               ...vars,
               left: place.x,

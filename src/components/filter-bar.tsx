@@ -878,7 +878,7 @@ export function FilterBar({
       {/* The panel grows out from under whatever opened it, and folds back there. */}
       {mounted && (
         <div
-          className="absolute z-[70] overflow-hidden bg-popover text-popover-foreground"
+          className="absolute z-[70] overflow-hidden border border-[var(--border-overlay)] bg-popover text-popover-foreground"
           style={{
             top,
             left: expanded ? left : box.left,
@@ -886,7 +886,7 @@ export function FilterBar({
             height: expanded ? panelH : box.height,
             borderRadius: expanded ? 14 : box.height / 2,
             opacity: expanded ? 1 : 0,
-            boxShadow: "0 0 0 1px var(--border)",
+            boxShadow: expanded ? "var(--shadow-popover)" : "none",
             transition: reduced
               ? "none"
               : phase === "closing"

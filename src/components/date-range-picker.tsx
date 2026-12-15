@@ -480,7 +480,7 @@ export function DateRangePicker({
             id={`${id}-panel`}
             role="dialog"
             aria-label="Choose dates"
-            className={`@container fixed left-0 top-0 z-[80] rounded-[20px] border border-border bg-popover text-popover-foreground shadow-[0_14px_40px_rgba(6,64,43,0.16)] ${
+            className={`@container fixed left-0 top-0 z-[80] rounded-[20px] border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--shadow-popover)] ${
               presets.length ? "w-[min(400px,calc(100vw-24px))]" : "w-[min(292px,calc(100vw-24px))]"
             }`}
             style={{

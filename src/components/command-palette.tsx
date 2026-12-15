@@ -585,18 +585,18 @@ export function CommandPalette({
         className="trekko-popover-reset fixed inset-0 z-[100] h-dvh max-h-none w-screen max-w-none"
         onKeyDown={onKeyDown}
       >
-        {/* A faint veil over the page; clicking it closes. */}
+        {/* Transparent click-catcher over the page; clicking outside closes. */}
         <div
           aria-hidden="true"
           onPointerDown={() => setOpen(false)}
-          className="absolute inset-0 bg-background/55"
+          className="absolute inset-0 bg-transparent"
           style={{ opacity: isOpen ? 1 : 0, transition: reduced ? "none" : `opacity ${DURATION}ms ${EASE}` }}
         />
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Command palette"
-          className="absolute overflow-hidden bg-popover text-popover-foreground"
+          className="absolute overflow-hidden border border-[var(--border-overlay)] bg-popover text-popover-foreground"
           style={{
             left: shape.left,
             top: shape.top,
@@ -604,7 +604,7 @@ export function CommandPalette({
             height: isOpen || !from ? panelHeight : from.height,
             borderRadius: shape.radius,
             backgroundColor: !isOpen && from ? "var(--background)" : "var(--popover)",
-            boxShadow: "inset 0 0 0 1px var(--border)",
+            boxShadow: isOpen ? "var(--shadow-dialog)" : "none",
             opacity: !from && !isOpen ? 0 : 1,
             transform: !from && !isOpen ? "scale(0.97) translateY(-6px)" : "none",
             transition: reduced

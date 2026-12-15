@@ -371,7 +371,7 @@ export function ItemizedBillEditor({
                           onChange={(e) =>
                             updateItemWeight(item, memberId, Number(e.target.value) || 0)
                           }
-                          className="h-6 w-12 rounded border border-[var(--border-field)] bg-card px-1 text-right tabular-nums outline-none focus:border-primary"
+                          className="h-6 w-12 rounded border border-[var(--border-field)] bg-[var(--surface-field)] px-1 text-right tabular-nums outline-none focus:border-primary"
                         />
                       </label>
                     );

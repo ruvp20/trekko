@@ -94,7 +94,7 @@ export function DropdownMenu({ trigger, items, side = "bottom", align = "start",
           <div
             ref={surface}
             id={id}
-            className="fixed left-0 top-0 z-[70] overflow-hidden rounded-[14px] bg-popover text-popover-foreground shadow-[0_0_0_1px_var(--border)]"
+            className="fixed left-0 top-0 z-[70] overflow-hidden rounded-[14px] border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--shadow-popover)]"
             style={{ ...vars, left: place.x, top: place.y, minWidth: width, transformOrigin: place.origin, ...enterStyle(shown, place.side, reduced) }}
           >
             <MenuList items={items} label={label} autoFocus={focusOn} onClose={() => setOpen(false, true)} />

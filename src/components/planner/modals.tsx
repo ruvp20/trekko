@@ -455,7 +455,7 @@ export function JoinTripDialog() {
             clearable
           />
 
-          <div className="rounded-2xl border border-[var(--border-field)] bg-card/70 p-4">
+          <div className="rounded-2xl border border-[var(--border-field)] bg-card p-4">
             <CodeInput
               label="6-character trip code"
               length={6}
@@ -521,7 +521,7 @@ export function ShareInviteDialog({
     >
       {({ close }) => (
         <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between rounded-2xl border border-[var(--border-field)] bg-card px-4 py-3.5">
+          <div className="flex items-center justify-between rounded-2xl border border-primary/20 bg-secondary/40 px-4 py-3.5">
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                 6-character join code

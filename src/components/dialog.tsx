@@ -87,7 +87,7 @@ export function Dialog({
             <div
               data-modal-panel=""
               tabIndex={-1}
-              className={`pointer-events-auto relative flex max-h-[min(85dvh,760px)] w-full flex-col rounded-[22px] bg-[var(--surface-dialog)] shadow-[0_24px_60px_rgba(6,33,22,0.22),0_0_0_1px_color-mix(in_oklab,var(--foreground)_18%,var(--border))] outline-none ${className}`}
+              className={`pointer-events-auto relative flex max-h-[min(85dvh,760px)] w-full flex-col rounded-[22px] border border-[var(--border-overlay)] bg-[var(--surface-dialog)] shadow-[var(--shadow-dialog)] outline-none ${className}`}
               style={{
                 maxWidth: WIDTH[size],
                 opacity: shown ? 1 : 0,

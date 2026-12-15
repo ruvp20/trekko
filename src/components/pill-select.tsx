@@ -366,7 +366,7 @@ export function PillSelect({
                   className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left ${INTERACTION_PRESS} ${
                     on
                       ? "border-primary/40 bg-primary/10 text-foreground"
-                      : "border-transparent bg-card/70 text-foreground hover:bg-accent"
+                      : "border-border/70 bg-[var(--surface-field)] text-foreground hover:bg-accent"
                   }`}
                 >
                   {o.icon && <span className="shrink-0">{o.icon}</span>}
@@ -420,7 +420,7 @@ export function PillSelect({
             if (!(e.target as HTMLElement).closest("[data-scroll]")) e.preventDefault();
             setQuiet(true);
           }}
-          className="fixed z-[70] overflow-hidden bg-popover text-popover-foreground"
+          className="fixed z-[70] overflow-hidden border border-[var(--border-overlay)] bg-popover text-popover-foreground"
           style={{
             ...fit.theme,
             [fit.up ? "bottom" : "top"]: fit.y,
@@ -428,8 +428,7 @@ export function PillSelect({
             width: w,
             height: h,
             borderRadius: expanded ? 16 : pill.height / 2,
-            // The pill's own hairline, the whole way: it is the same surface.
-            boxShadow: "inset 0 0 0 1px var(--border)",
+            boxShadow: expanded ? "var(--shadow-popover)" : "none",
             transition: reduced ? "none" : `width ${expanded ? DURATION : CLOSE_DURATION}ms ${EASE}, height ${expanded ? DURATION : CLOSE_DURATION}ms ${EASE}, left ${expanded ? DURATION : CLOSE_DURATION}ms ${EASE}, right ${expanded ? DURATION : CLOSE_DURATION}ms ${EASE}, border-radius ${expanded ? DURATION : CLOSE_DURATION}ms ${EASE}`,
           }}
         >

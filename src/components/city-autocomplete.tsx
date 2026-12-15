@@ -269,7 +269,7 @@ export function CityAutocomplete({
               visibility: place.ready ? "visible" : "hidden",
               ...enterStyle(shown && place.ready, place.side, reduced),
             }}
-            className="z-[80] overflow-hidden rounded-[18px] border border-border bg-popover text-popover-foreground shadow-[0_18px_48px_-14px_rgba(12,33,24,0.22)]"
+            className="z-[80] overflow-hidden rounded-[18px] border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--shadow-popover)]"
           >
             <div className="flex items-center justify-between border-b border-border/70 px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
               <span>{value.trim().length < 2 ? "Popular destinations" : "Matching cities worldwide"}</span>
