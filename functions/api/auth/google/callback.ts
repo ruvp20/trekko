@@ -7,6 +7,7 @@ import {
 } from "../../_db";
 import {
   googleConfig,
+  googleNonce,
   googleNow,
   GOOGLE_FLOW_KEY,
   readGoogleFlow,
@@ -16,8 +17,51 @@ import {
 } from "../_google";
 
 interface GoogleProfile {
-  sub?: string;
-  name?: string;
+  sub: string;
+  name?: unknown;
+}
+
+// The input comes only from Google's HTTPS token endpoints. Redirects are
+// disabled, and the callback never accepts ID tokens supplied by the browser.
+function profileFromToken(
+  token: string,
+  clientId: string,
+  nonce: string
+): GoogleProfile | null {
+  const parts = token.split(".");
+  if (
+    parts.length !== 3 ||
+    parts.some((part) => !/^[a-zA-Z0-9_-]+$/.test(part))
+  )
+    return null;
+  try {
+    const payload = atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"));
+    const claims = JSON.parse(
+      new TextDecoder().decode(
+        Uint8Array.from(payload, (character) => character.charCodeAt(0))
+      )
+    );
+    const now = googleNow();
+    if (
+      (claims.iss !== "https://accounts.google.com" &&
+        claims.iss !== "accounts.google.com") ||
+      claims.aud !== clientId ||
+      (claims.azp !== undefined && claims.azp !== clientId) ||
+      typeof claims.exp !== "number" ||
+      claims.exp <= now ||
+      typeof claims.iat !== "number" ||
+      claims.iat > now + 60 ||
+      typeof claims.nonce !== "string" ||
+      !timingSafeEqualHex(claims.nonce, nonce) ||
+      typeof claims.sub !== "string" ||
+      !claims.sub ||
+      claims.sub.length > 255
+    )
+      return null;
+    return { sub: claims.sub, name: claims.name };
+  } catch {
+    return null;
+  }
 }
 
 interface SignInFlow {
@@ -51,7 +95,7 @@ const tokenEndpoints = [
 ];
 
 type TokenResponse = {
-  access_token?: string;
+  id_token?: string;
   error?: string;
   error_description?: string;
 };
@@ -66,7 +110,8 @@ function grantFailureDetail(description: unknown): string | undefined {
 }
 
 async function exchangeCode(body: URLSearchParams): Promise<{
-  token?: string;
+  accepted?: true;
+  idToken?: string;
   error?: string;
   diagnostic: string;
 }> {
@@ -94,11 +139,16 @@ async function exchangeCode(body: URLSearchParams): Promise<{
         error === "invalid_grant"
           ? grantFailureDetail(decoded?.error_description)
           : undefined;
-      attempts.push(
-        [response.status, error, detail].filter(Boolean).join("-")
-      );
+      attempts.push([response.status, error, detail].filter(Boolean).join("-"));
       if (response.ok) {
-        return { token: decoded?.access_token, diagnostic: attempts.join(",") };
+        return {
+          accepted: true,
+          idToken:
+            typeof decoded?.id_token === "string"
+              ? decoded.id_token
+              : undefined,
+          diagnostic: attempts.join(","),
+        };
       }
       // An OAuth rejection is definitive. Try Google's alternate endpoint only
       // if the connection or the provider itself failed to return an OAuth answer.
@@ -203,7 +253,7 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
         redirect_uri: config.redirectUri,
       })
     );
-    if (!exchange.token) {
+    if (!exchange.accepted) {
       const reason = exchangeFailure(exchange.error);
       if (reason === "grant" && flow) {
         // Android browser handoffs can repeat the callback. If another request
@@ -219,7 +269,6 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
       }
       return await returnWithOutcome(reason, exchange.diagnostic);
     }
-    const accessToken = exchange.token;
     await recordGoogleOutcome(
       env.DB,
       state,
@@ -227,25 +276,15 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
       exchange.diagnostic
     );
 
-    // Fetch the identity directly from Google's authenticated OIDC endpoint.
-    // Google sub is stable even if the account's name or email changes.
     failure = "profile";
-    const profileResponse = await fetch(
-      "https://openidconnect.googleapis.com/v1/userinfo",
-      {
-        redirect: "error",
-        headers: { Authorization: `Bearer ${accessToken}` },
-      }
+    if (!exchange.idToken)
+      return await returnWithOutcome(failure, "missing_id_token");
+    const profile = profileFromToken(
+      exchange.idToken,
+      config.id,
+      await googleNonce(verifier)
     );
-    if (!profileResponse.ok) return await returnWithOutcome(failure);
-    const profile = (await profileResponse.json()) as GoogleProfile;
-    if (
-      typeof profile.sub !== "string" ||
-      !profile.sub ||
-      profile.sub.length > 255
-    ) {
-      return await returnWithOutcome(failure);
-    }
+    if (!profile) return await returnWithOutcome(failure, "invalid_id_token");
 
     failure = "storage";
     await ensureSchema(env.DB);

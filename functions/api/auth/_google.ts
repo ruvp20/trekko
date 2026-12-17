@@ -11,6 +11,10 @@ export async function hashGoogleProof(proof: string) {
   );
 }
 
+export function googleNonce(verifier: string) {
+  return hashGoogleProof(`trekko-google-oidc:${verifier}`);
+}
+
 export function googleConfig({ request, env }: PagesContext) {
   const origin = new URL(request.url);
   const secure = origin.protocol === "https:";

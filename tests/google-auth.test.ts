@@ -22,6 +22,20 @@ import { onRequestGet as finishSignIn } from "../functions/api/auth/google/callb
 const origin = "https://trekko1.pages.dev";
 const callback = `${origin}/api/auth/google/callback`;
 
+function googleIdToken(claims: Record<string, unknown>) {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(
+    JSON.stringify({
+      iss: "https://accounts.google.com",
+      aud: "fake-client-id",
+      iat: now,
+      exp: now + 3600,
+      ...claims,
+    })
+  ).toString("base64url");
+  return `eyJhbGciOiJSUzI1NiJ9.${payload}.mock-signature`;
+}
+
 function localDatabase(sqlite: DatabaseSync): D1Database {
   return {
     prepare(query) {
@@ -58,19 +72,20 @@ test("Google sign-in validates its state and keeps one workspace per verified su
     GOOGLE_CLIENT_SECRET: "fake-client-secret",
     TREKKO_SESSION_SECRET: "test-only-session-key",
   };
+  let claims: Record<string, unknown> = {};
   const mockFetch = t.mock.method(globalThis, "fetch", async (url, init) => {
-    if (url === "https://oauth2.googleapis.com/token") {
-      const body = new URLSearchParams(String(init?.body));
-      assert.equal(body.get("redirect_uri"), callback);
-      assert.equal(body.get("grant_type"), "authorization_code");
-      assert.match(body.get("code_verifier") ?? "", /^[a-f0-9]{64}$/);
-      return Response.json({ access_token: "mock-access-token" });
-    }
-    assert.equal(url, "https://openidconnect.googleapis.com/v1/userinfo");
-    assert.equal(init?.headers?.Authorization, "Bearer mock-access-token");
+    assert.equal(url, "https://oauth2.googleapis.com/token");
+    assert.equal(init?.redirect, "manual");
+    const body = new URLSearchParams(String(init?.body));
+    assert.equal(body.get("redirect_uri"), callback);
+    assert.equal(body.get("grant_type"), "authorization_code");
+    assert.match(body.get("code_verifier") ?? "", /^[a-f0-9]{64}$/);
     return Response.json({
-      sub: "opaque-google-account-id",
-      name: "Goa Traveler",
+      id_token: googleIdToken({
+        sub: "opaque-google-account-id",
+        name: "Goa Traveler",
+        ...claims,
+      }),
     });
   });
 
@@ -85,11 +100,14 @@ test("Google sign-in validates its state and keeps one workspace per verified su
     assert.equal(target.origin, "https://accounts.google.com");
     assert.equal(target.searchParams.get("redirect_uri"), callback);
     assert.equal(target.searchParams.get("code_challenge_method"), "S256");
+    const nonce = target.searchParams.get("nonce");
+    assert.match(nonce ?? "", /^[a-f0-9]{64}$/);
     const setCookie = res.headers.get("Set-Cookie")!;
     assert.match(setCookie, /HttpOnly/);
     assert.match(setCookie, /Secure/);
     return {
       state: target.searchParams.get("state"),
+      nonce,
       cookie: setCookie.split(";")[0],
     };
   }
@@ -106,6 +124,7 @@ test("Google sign-in validates its state and keeps one workspace per verified su
   assert.equal(mockFetch.mock.callCount(), 0);
 
   async function finish(flow: Awaited<ReturnType<typeof start>>) {
+    claims = { nonce: flow.nonce };
     const result = await finishSignIn({
       env,
       params: {},
@@ -134,6 +153,32 @@ test("Google sign-in validates its state and keeps one workspace per verified su
   const nextUser = await finish(await start());
   assert.equal(firstUser.displayName, "Goa Traveler");
   assert.equal(firstUser.username, nextUser.username);
+  assert.equal(mockFetch.mock.callCount(), 2);
+
+  const invalid = await start();
+  for (const invalidClaims of [
+    { nonce: "f".repeat(64) },
+    { aud: "other-client" },
+    { iss: "https://untrusted.example" },
+    { exp: 1 },
+  ]) {
+    claims = { nonce: invalid.nonce, ...invalidClaims };
+    const result = await finishSignIn({
+      env,
+      params: {},
+      request: new Request(`${callback}?state=${invalid.state}&code=example`, {
+        headers: { Cookie: invalid.cookie },
+      }),
+    });
+    assert.equal(
+      result.headers.get("Location"),
+      "/?google=profile&join=ABC123"
+    );
+    assert.doesNotMatch(
+      result.headers.get("Set-Cookie") ?? "",
+      /trekko_session=/
+    );
+  }
 });
 
 test("Google can return without cookies and only the original window can claim the session", async (t) => {
@@ -146,12 +191,6 @@ test("Google can return without cookies and only the original window can claim t
     GOOGLE_CLIENT_SECRET: "fake-client-secret",
     TREKKO_SESSION_SECRET: "test-only-session-key",
   };
-  t.mock.method(globalThis, "fetch", async (url) =>
-    url === "https://oauth2.googleapis.com/token"
-      ? Response.json({ access_token: "test-access-token" })
-      : Response.json({ sub: "separate-browser-subject", name: "Traveler" })
-  );
-
   const prepared = await prepareSignIn({
     request: new Request(`${origin}/api/auth/google?join=ABC123`, {
       method: "POST",
@@ -161,8 +200,19 @@ test("Google can return without cookies and only the original window can claim t
   });
   assert.equal(prepared.status, 200);
   const { state, proof, authorizationUrl } = await prepared.json();
-  assert.equal(new URL(authorizationUrl).searchParams.get("state"), state);
+  const googleParams = new URL(authorizationUrl).searchParams;
+  assert.equal(googleParams.get("state"), state);
   assert.ok(!authorizationUrl.includes(proof));
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(url, "https://oauth2.googleapis.com/token");
+    return Response.json({
+      id_token: googleIdToken({
+        sub: "separate-browser-subject",
+        nonce: googleParams.get("nonce"),
+        name: "Traveler",
+      }),
+    });
+  });
 
   const claim = (value: string) =>
     claimSignIn({

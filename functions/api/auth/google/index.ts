@@ -8,6 +8,7 @@ import {
 } from "../../_db";
 import {
   googleConfig,
+  googleNonce,
   googleNow,
   GOOGLE_FLOW_MAX_AGE,
   hashGoogleProof,
@@ -51,6 +52,7 @@ async function start(
     scope: "openid profile",
     prompt: "select_account",
     state: flow.state,
+    nonce: await googleNonce(flow.verifier),
     code_challenge: challenge,
     code_challenge_method: "S256",
   }).toString();
