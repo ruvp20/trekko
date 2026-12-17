@@ -35,21 +35,16 @@ export function SettleUpDialog() {
 
   if (!activeTrip) return null;
 
-  const instanceKey = settleModalOpen
-    ? `${activeTrip.id}-${settlePreset?.fromMemberId ?? ""}-${settlePreset?.toMemberId ?? ""}-${settlePreset?.amountMinor ?? ""}`
-    : "closed";
-
   return (
     <Dialog
       open={settleModalOpen}
       onOpenChange={setSettleModalOpen}
       title="Settle up"
-      description="Record repayments cleanly without increasing trip spending totals."
+      description={activeTrip.name}
       size="md"
     >
       {({ close }) => (
         <SettleUpFormBody
-          key={instanceKey}
           trip={activeTrip}
           preset={settlePreset}
           isCloudAccount={authSession?.mode === "account"}
@@ -232,15 +227,15 @@ function SettleUpFormBody({
 
   const memberOptions = trip.members.map((m) => ({
     value: m.id,
-    label: m.isSelf ? `${m.name} (You)` : m.name,
+    label: m.isSelf && m.name !== "You" ? `${m.name} (You)` : m.name,
     description: m.status === "left" ? "Left trip (historical balance)" : undefined,
   }));
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+    <form onSubmit={handleSubmit} className="settle-editor flex flex-col gap-4">
       {/* Live Splitwise-style Summary Card */}
       {fromMemberId && toMemberId && fromMemberId !== toMemberId && (
-        <div className="rounded-2xl border border-border bg-secondary/35 px-3.5 py-2.5 text-[12.5px] tabular-nums">
+        <div className="repay-summary">
           <div className="font-semibold text-foreground">
             {fromMember?.isSelf ? "You pay" : `${fromMember?.name ?? "Member"} pays`}{" "}
             {toMember?.isSelf ? "you" : toMember?.name ?? "Member"}{" "}
@@ -251,8 +246,8 @@ function SettleUpFormBody({
           <div className="mt-0.5 text-[11.5px] text-muted-foreground">
             {outstandingBaseMinor > 0 ? (
               <>
-                Outstanding owed: {formatMinorMoney(outstandingBaseMinor, tripBaseCurrency)} ·{" "}
-                Remaining after confirmation:{" "}
+                Outstanding {formatMinorMoney(outstandingBaseMinor, tripBaseCurrency)} ·{" "}
+                Remaining{" "}
                 <strong className="text-foreground">
                   {formatMinorMoney(remainingAfterConfirm, tripBaseCurrency)}
                 </strong>
@@ -264,15 +259,15 @@ function SettleUpFormBody({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-3">
         <Select
-          label="From (payer)"
+          label="From"
           value={fromMemberId}
           onValueChange={setFromMemberId}
           options={memberOptions}
         />
         <Select
-          label="To (recipient)"
+          label="To"
           value={toMemberId}
           onValueChange={(nextId) => {
             setToMemberId(nextId);
@@ -284,8 +279,8 @@ function SettleUpFormBody({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="sm:col-span-2">
+      <div className="grid amount-fields gap-3">
+        <div className="min-w-0">
           <CurrencyInput
             label={`Amount (${cfg.symbol})`}
             currency={cfg.code}
@@ -350,7 +345,7 @@ function SettleUpFormBody({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
+      <div className="payment-fields">
         <div className="sm:col-span-4">
           <Select
             label="Payment method"
@@ -387,6 +382,7 @@ function SettleUpFormBody({
         </div>
       </div>
 
+      <details className="pay-options"><summary>{method==="upi"?"UPI, reference, proof & notes":"Reference, proof & notes"}</summary>
       {method === "upi" && (
         <div className="flex flex-col gap-2 rounded-xl border border-border bg-secondary/25 p-3">
           <div className="flex flex-wrap items-end gap-2">
@@ -473,7 +469,8 @@ function SettleUpFormBody({
         onValueChange={setNotes}
       />
 
-      <div className="rounded-xl border border-border bg-muted/35 p-3">
+      </details>
+      <div className="text-sm">
         {canConfirmDirectly ? (
           <>
             <Checkbox
@@ -496,14 +493,14 @@ function SettleUpFormBody({
 
       {error && <p className="text-[12px] font-medium text-destructive">{error}</p>}
 
-      <div className="mt-1 flex items-center justify-end gap-2">
+      <div className="money-footer flex items-center justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" disabled={amountMinor <= 0}>
           {canConfirmDirectly && confirmImmediately
-            ? "Save confirmed settlement"
-            : "Record pending settlement"}
+            ? "Confirm payment"
+            : "Save as pending"}
         </Button>
       </div>
     </form>

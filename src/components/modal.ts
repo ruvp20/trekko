@@ -106,7 +106,7 @@ export function useModal(
       el.showModal()
       panel.focus({ preventScroll: true })
     }
-    const duration = reduced ? 140 : open ? 480 : 360
+    const duration = reduced ? 140 : open ? 320 : 240
     if (surface.animate) {
       const previous = motion.current
       if (!open && previous?.playState === "running") {
@@ -121,7 +121,7 @@ export function useModal(
         motion.current = surface.animate(frames, {
           duration,
           direction: open ? "normal" : "reverse",
-          easing: reduced ? "linear" : "cubic-bezier(.24,.72,.24,1)",
+          easing: reduced ? "linear" : "cubic-bezier(.23,.6,.28,1)",
           fill: open ? "none" : "both",
         })
       }

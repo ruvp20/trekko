@@ -2,11 +2,18 @@ import { useState } from "react"
 import {
   ArrowRight,
   ArrowDown,
+  MapPin,
+  Wallet,
+  Users,
+  CalendarDays,
+  CheckCircle2,
+  ReceiptText,
   Check,
   Coffee,
   Plane,
   TrainFront,
 } from "lucide-react"
+import { AvatarGroup } from "@/components/avatar"
 import { SegmentedControl } from "@/components/segmented-control"
 import { Button } from "@/components/button"
 import { ThemeToggle } from "@/components/theme-toggle"
@@ -21,7 +28,14 @@ import "./landing.css"
 
 const crew = ["You", "Riya", "Dev", "Sam"]
 
+const stops = [
+  ["10:00", "Train to Goa"],
+  ["14:00", "Check in at Panjim"],
+  ["17:30", "Miramar Beach"],
+  ["20:00", "Dinner by the sea"],
+]
 function SplitDemo() {
+  const [visited, setVisited] = useState(["Train to Goa"])
   const [preview, setPreview] = useState("split")
   const [paid, setPaid] = useState<string[]>([])
   const [amount, setAmount] = useState("2400")
@@ -51,34 +65,75 @@ function SplitDemo() {
     0
   )
   return (
-    <section id="demo" className="split-demo" aria-labelledby="demo-title">
-      <div>
-        <span className="text-sm font-semibold text-primary">Live demo</span>
-        <h2 id="demo-title">
-          {settling ? "Who’s paid you back?" : "Who’s in for dinner?"}
-        </h2>
-        <p>
-          {settling
-            ? "Mark repayments as they arrive to see what’s left to collect."
-            : "You paid for dinner in Goa. Change the bill or tap a name to see how much each friend owes you."}
-        </p>
-        <SegmentedControl
-          label="Demo preview"
-          className="mt-5"
-          size="lg"
-          value={preview}
-          onValueChange={setPreview}
-          options={[
-            { label: "Split a bill", value: "split" },
-            { label: "Settle up", value: "settle" },
-          ]}
-        />
+    <section
+      id="demo"
+      className="product-demo"
+      aria-label="Interactive trip demo"
+    >
+      <div className="demo-title">
+        <span>
+          <MapPin size={16} /> Goa weekend
+        </span>
+        <small>Live demo</small>
       </div>
+      <div className="demo-summary trekko-balance">
+        <div>
+          <small>
+            {preview === "plan" ? "Today’s itinerary" : "You’re owed"}
+          </small>
+          <strong aria-live="polite">
+            {preview === "plan"
+              ? `${visited.length} of ${stops.length} stops`
+              : valid
+                ? formatMinorMoney(remaining)
+                : "—"}
+          </strong>
+        </div>
+        <AvatarGroup people={crew.map((name) => ({ name }))} size="sm" />
+      </div>
+      <SegmentedControl
+        label="Demo preview"
+        block
+        size="md"
+        value={preview}
+        onValueChange={setPreview}
+        options={[
+          { label: "Split a bill", value: "split" },
+          { label: "Settle up", value: "settle" },
+          { label: "Plan", value: "plan" },
+        ]}
+      />
       <div
         className="demo-receipt motion-safe:animate-[ui-fade-up_250ms_ease-out]"
         key={preview}
       >
-        {settling ? (
+        {preview === "plan" ? (
+          <>
+            <h3>Day 1 · Arrival in Goa</h3>
+            {stops.map(([time, name]) => (
+              <button
+                key={name}
+                aria-pressed={visited.includes(name)}
+                onClick={() =>
+                  setVisited(
+                    visited.includes(name)
+                      ? visited.filter((stop) => stop !== name)
+                      : [...visited, name]
+                  )
+                }
+              >
+                <span>{visited.includes(name) && <Check size={14} />}</span>
+                {name}
+                <time className="ml-auto text-muted-foreground">{time}</time>
+              </button>
+            ))}
+            <output>
+              {visited.length === stops.length
+                ? "Day complete"
+                : "Check off a stop to update your plan."}
+            </output>
+          </>
+        ) : settling ? (
           <>
             <h3 className="mb-3 text-xl font-bold">
               Dinner in Goa · {valid ? formatMinorMoney(total) : "—"}
@@ -119,7 +174,9 @@ function SplitDemo() {
         ) : (
           <>
             <label>
-              Dinner total
+              <span>
+                <ReceiptText size={16} /> Dinner total
+              </span>
               <span className="flex items-center gap-2 text-2xl font-semibold">
                 ₹
                 <input
@@ -166,12 +223,10 @@ function SplitDemo() {
               )
             })}
             <output aria-live="polite">
-              You get back{" "}
+              Your share{" "}
               <b>
                 {split
-                  ? formatMinorMoney(
-                      total - (split.allocatedOriginalByMember.You ?? 0)
-                    )
+                  ? formatMinorMoney(split.allocatedOriginalByMember.You ?? 0)
                   : "—"}
               </b>
             </output>
@@ -220,56 +275,89 @@ export function LandingPage({ preview = false }: { preview?: boolean }) {
         </nav>
       </header>
       <main>
-        <section className="travel-hero">
-          {pendingJoinCode && (
-            <button
-              className="mb-4 cursor-pointer text-primary"
-              onClick={() => setLoginModalOpen(true)}
-            >
-              Sign in to join {pendingJoinCode} →
-            </button>
-          )}
-          <h1>
-            Travel together.
-            <br />
-            <em>
-              Split the bill.
-              <svg viewBox="0 0 360 18" aria-hidden>
-                <path
-                  d="M3 15 Q157 -4 353 10 Q287 9 228 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </em>
-          </h1>
-          <p>
-            Plan your trip, track shared expenses, and see who owes what. Even
-            when you’re offline.
-          </p>
-          <div className="flex justify-center gap-3">
-            <Button
-              size="lg"
-              trailingIcon={<ArrowRight size={17} />}
-              onClick={preview ? returnToApp : continueLocalOffline}
-            >
-              {preview ? "Open app" : "Start offline"}
-            </Button>
-            <Button
-              size="lg"
-              variant="secondary"
-              trailingIcon={<ArrowDown size={16} />}
-              onClick={() =>
-                document
-                  .getElementById("demo")
-                  ?.scrollIntoView({ block: "center" })
-              }
-            >
-              Try the demo
-            </Button>
-          </div>
+        <div className="product-hero">
+          <section className="travel-hero">
+            <div className="hero-note">
+              <CheckCircle2 size={16} /> Free to use · Works offline
+            </div>
+            {pendingJoinCode && (
+              <button
+                className="mb-4 cursor-pointer text-primary"
+                onClick={() => setLoginModalOpen(true)}
+              >
+                Sign in to join {pendingJoinCode} →
+              </button>
+            )}
+            <h1>
+              One trip.
+              <br />
+              One shared <em>tab.</em>
+            </h1>
+            <p>
+              Plan each day, split expenses and track who owes what. Trekko
+              keeps the whole group on the same page, even offline.
+            </p>
+            <div className="hero-actions">
+              <Button
+                size="lg"
+                trailingIcon={<ArrowRight size={17} />}
+                onClick={preview ? returnToApp : continueLocalOffline}
+              >
+                {preview ? "Open app" : "Start offline"}
+              </Button>
+              <Button
+                size="lg"
+                variant="secondary"
+                trailingIcon={<ArrowDown size={16} />}
+                onClick={() => {
+                  const demo = document.getElementById("demo")
+                  const field = demo?.querySelector("input")
+                  const target =
+                    field ??
+                    demo?.querySelector<HTMLButtonElement>(
+                      "button[aria-pressed]"
+                    )
+                  target?.focus({ preventScroll: true })
+                  field?.select()
+                  demo?.scrollIntoView({
+                    block: "center",
+                    behavior: window.matchMedia(
+                      "(prefers-reduced-motion: reduce)"
+                    ).matches
+                      ? "instant"
+                      : "smooth",
+                  })
+                }}
+              >
+                Try live demo
+              </Button>
+            </div>
+          </section>
+          <SplitDemo />
+        </div>
+        <section className="product-features" aria-label="What Trekko does">
+          <article>
+            <Wallet />
+            <h2>Split your way</h2>
+            <p>
+              Divide a bill equally, by shares, by percentage or item by item.
+            </p>
+          </article>
+          <article>
+            <Users />
+            <h2>Settle up</h2>
+            <p>
+              See who owes whom and record partial payments as they come in.
+            </p>
+          </article>
+          <article>
+            <CalendarDays />
+            <h2>Plan each day</h2>
+            <p>
+              Order your stops, share packing lists and link spending to the
+              itinerary.
+            </p>
+          </article>
         </section>
         <div className="travel-map">
           <Globe className="travel-globe" />
@@ -304,7 +392,6 @@ export function LandingPage({ preview = false }: { preview?: boolean }) {
             </div>
           </div>
         </div>
-        <SplitDemo />
       </main>
       <footer>
         <span>trekko.</span>

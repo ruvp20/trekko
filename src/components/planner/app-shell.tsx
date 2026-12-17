@@ -461,8 +461,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onValueChange={navigateItem}
           tabs={NAV_ITEMS.map(({ id, label, Icon }) => ({
             value: id,
-            color: "var(--selected)",
-            foreground: "var(--selected-foreground)",
+            color: "var(--dock-active)",
+            foreground: "var(--dock-ink)",
             label,
             icon: <Icon active={currentNav === id} />,
             panelId: "workspace-view",

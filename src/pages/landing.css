@@ -22,43 +22,6 @@
   margin-right: auto;
   font: 700 26px var(--font-heading);
 }
-.travel-hero {
-  position: relative;
-  text-align: center;
-  padding: clamp(38px, 6vh, 90px) 14px 0;
-  z-index: 1;
-}
-.travel-hero h1,
-.split-demo h2 {
-  font:
-    700 clamp(38px, 7vw, 96px)/1.03 Inter,
-    sans-serif;
-  letter-spacing: -0.063em;
-}
-.travel-hero em {
-  position: relative;
-  color: var(--primary);
-  font-family: var(--font-heading);
-  letter-spacing: -0.055em;
-  font-style: normal;
-}
-.travel-hero em svg {
-  position: absolute;
-  width: 92%;
-  bottom: 0;
-  left: 5%;
-}
-.travel-hero p,
-.split-demo p {
-  font-size: clamp(15px, 1.4vw, 18px);
-  line-height: 1.6;
-  color: var(--text-secondary);
-  text-wrap: balance;
-}
-.travel-hero p {
-  max-width: 540px;
-  margin: 28px auto 24px;
-}
 .travel-map {
   position: relative;
   width: min(1000px, 104vw);
@@ -144,42 +107,6 @@
     }
   }
 }
-.split-demo {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 9%;
-  align-items: center;
-  width: min(900px, 90%);
-  margin: 64px auto 100px;
-}
-.split-demo h2 {
-  font-size: clamp(38px, 5vw, 62px);
-  margin: 16px 0;
-}
-.demo-receipt {
-  background: var(--card);
-  padding: 24px;
-  border-radius: 24px;
-  box-shadow: var(--shadow-dialog);
-  border: 1px solid var(--border);
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-.demo-receipt label {
-  display: grid;
-  gap: 7px;
-  margin-bottom: 12px;
-}
-.demo-receipt label span {
-  background: var(--surface-field);
-  border: 1px solid var(--input);
-  border-radius: 12px;
-  padding: 8px 12px;
-}
-.demo-receipt input {
-  min-width: 0;
-  width: 100%;
-}
 .demo-receipt button,
 .demo-receipt output {
   display: flex;
@@ -230,15 +157,6 @@
   .trekko-landing .trekko-brand-mark {
     margin-right: 5px;
   }
-  .travel-hero h1 {
-    font-size: 11.7vw;
-  }
-  .travel-hero p {
-    max-width: 360px;
-  }
-  .travel-hero button {
-    padding-inline: 14px;
-  }
   .travel-map {
     width: 115vw;
     height: 66vw;
@@ -258,14 +176,6 @@
     transform-origin: right;
     right: 10%;
     top: 53%;
-  }
-  .split-demo {
-    grid-template-columns: 100%;
-    gap: 28px;
-    margin: 42px auto 64px;
-  }
-  .demo-receipt {
-    padding: 18px;
   }
 }
 @media (max-width: 360px) {
@@ -288,5 +198,197 @@
   }
   html {
     scroll-behavior: auto !important;
+  }
+}
+.product-hero,
+.product-features {
+  width: min(1140px, 92%);
+  margin: 48px auto 86px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 5%;
+}
+.travel-hero h1 {
+  font:
+    700 clamp(44px, 5.3vw, 69px)/1.06 Inter,
+    sans-serif;
+  letter-spacing: -0.068em;
+}
+.travel-hero em {
+  color: var(--primary);
+  font-family: var(--font-heading);
+}
+.hero-note,
+.hero-actions,
+.demo-title,
+.demo-summary,
+.demo-title span,
+.demo-receipt label,
+.demo-receipt label span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.hero-note,
+.demo-title small {
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+.hero-note {
+  margin-bottom: 22px;
+}
+.travel-hero p,
+.product-features p {
+  color: var(--text-secondary);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.travel-hero p {
+  max-width: 465px;
+  margin: 24px 0 30px;
+  font-size: 18px;
+}
+.product-demo {
+  position: relative;
+  isolation: isolate;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-dialog);
+  border-radius: 26px;
+  padding: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.demo-title,
+.demo-summary,
+.demo-receipt label {
+  justify-content: space-between;
+}
+.demo-title {
+  font-weight: 700;
+  font-size: 18px;
+}
+.demo-title small {
+  background: var(--selected);
+  color: var(--selected-foreground);
+  border-radius: 100px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.demo-summary {
+  padding: 16px 20px;
+  color: var(--balance-card-foreground);
+  flex-wrap: wrap;
+}
+.demo-summary small {
+  font-size: 14px;
+  color: var(--balance-card-secondary);
+}
+.demo-summary strong {
+  display: block;
+  font-size: clamp(23px, 3vw, 32px);
+  letter-spacing: -0.04em;
+}
+.demo-receipt {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  min-height: 300px;
+}
+.demo-receipt label,
+.demo-receipt h3 {
+  min-height: 44px;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.demo-receipt label span:last-child {
+  background: var(--surface-field);
+  border: 1px solid var(--input);
+  border-radius: 11px;
+  padding: 7px 10px;
+  font-size: 17px;
+}
+.demo-receipt label span:focus-within {
+  outline: 2px solid var(--primary);
+}
+.demo-receipt input {
+  width: clamp(84px, 21vw, 126px);
+  outline: none;
+}
+.demo-receipt button {
+  border-top: 1px solid var(--border);
+}
+.demo-receipt button:hover {
+  background: var(--hover);
+}
+.product-features {
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--border);
+  padding-top: 36px;
+  align-items: start;
+}
+.product-features svg {
+  color: var(--primary);
+}
+.product-features h2 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  margin: 14px 0 5px;
+}
+@media (max-width: 850px) {
+  .product-hero,
+  .product-features {
+    max-width: 530px;
+    grid-template-columns: 100%;
+    gap: 36px;
+    margin: 36px auto 52px;
+  }
+  .travel-hero h1 {
+    font-size: clamp(38px, 10.9vw, 64px);
+  }
+  .travel-hero p {
+    font-size: 16px;
+    margin: 16px 0 22px;
+  }
+  .hero-note {
+    margin-bottom: 14px;
+  }
+  .hero-actions button {
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+  .product-demo {
+    padding: 15px;
+    gap: 12px;
+  }
+  .demo-summary {
+    padding: 14px;
+  }
+  .product-features article {
+    padding-left: 40px;
+    position: relative;
+  }
+  .product-features svg {
+    position: absolute;
+    left: 0;
+    top: 3px;
+  }
+  .product-features h2 {
+    margin-top: 0;
+  }
+}
+@media (max-width: 365px) {
+  .hero-actions button {
+    padding-inline: 9px;
+    font-size: 13px;
+  }
+  .demo-receipt label span:first-child svg {
+    display: none;
+  }
+  .demo-summary {
+    padding: 10px;
   }
 }

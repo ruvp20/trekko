@@ -90,7 +90,7 @@ const SPLIT_METHOD_META: {
   {
     value: "equal",
     label: "Equal",
-    shortDesc: "Divide evenly across selected people (=).",
+    shortDesc: "Select who shares this bill equally.",
     icon: <Equal size={13} />,
   },
   {
@@ -413,7 +413,7 @@ export function ExpenseEditorDialog() {
       }}
       title={expense ? `Edit “${expense.title}”` : "Add expense"}
       description={activeTrip.name}
-      size="lg"
+      size="md"
     >
       {({ close }) => (
         <ExpenseEditorBody
@@ -1024,7 +1024,7 @@ function ExpenseEditorBody({
       : 0;
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+    <form onSubmit={handleSubmit} className="money-editor flex flex-col gap-4">
       {hasVersionConflict && liveRemoteExpense && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-pending/40 bg-elevated px-3 py-2 text-[12px] text-pending">
           <span>
@@ -1051,7 +1051,7 @@ function ExpenseEditorBody({
         </div>
       )}
       {/* 1. Primary Quick-Add Section */}
-      <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3">
+      <div className="amount-fields grid gap-3">
         <div className="col-span-2">
           <Input
             label="Description"
@@ -1132,8 +1132,8 @@ function ExpenseEditorBody({
       )}
 
       {/* 2. Splitwise Natural-Language Pill Bar */}
-      <div className="rounded-2xl border border-border bg-secondary/35 p-3.5 flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center gap-1.5 text-[13.5px] leading-relaxed text-foreground">
+      <div className="split-settings">
+        <div className="split-choices">
           <span>Paid by</span>
           <button
             type="button"
@@ -1143,7 +1143,7 @@ function ExpenseEditorBody({
             <Users size={12} />
             {payerButtonText}
           </button>
-          <span>and split</span>
+          <span>Split</span>
           <button
             type="button"
             onClick={() => setSplitPickerOpen(true)}
@@ -1220,7 +1220,7 @@ function ExpenseEditorBody({
             )}
           </span>
           <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-primary shrink-0">
-            {showExtras ? "Hide" : "Receipt, date, notes"}
+            {showExtras ? "Hide" : "Receipt & notes"}
             {showExtras ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </span>
         </button>
@@ -1556,7 +1556,7 @@ function ExpenseEditorBody({
       </div>
 
       {/* 4. Sticky Bottom Summary & Primary Save Action */}
-      <div className="sticky bottom-0 z-20 -mx-6 -mb-2 mt-1 flex flex-col gap-3 border-t border-border bg-[color-mix(in_oklab,var(--surface-dialog)_96%,transparent)] px-6 py-3.5 backdrop-blur-md">
+      <div className="money-footer expense-actions">
         {effectiveTotalOrigMinor > 0 && !splitCalc.valid && (
           <p role="status" className="text-xs font-medium text-destructive">{splitCalc.error}</p>
         )}
@@ -1567,9 +1567,10 @@ function ExpenseEditorBody({
             variant="ghost"
             size="sm"
             icon={<Copy size={13} />}
+            aria-label="Copy split"
             onClick={() => void handleCopySplitPreview()}
           >
-            Copy preview
+            Copy split
           </Button>
 
           <div className="flex items-center gap-2">
@@ -1636,7 +1637,7 @@ function ExpenseEditorBody({
                     <div className="flex items-center gap-2.5">
                       <Avatar name={m.name} size="sm" />
                       <span className="text-[13.5px] font-semibold text-foreground">
-                        {m.isSelf ? `${m.name} (You)` : m.name}
+                        {m.isSelf && m.name !== "You" ? `${m.name} (You)` : m.name}
                       </span>
                     </div>
                     {active && (
@@ -1683,7 +1684,7 @@ function ExpenseEditorBody({
                       <div className="flex items-center gap-2 min-w-0">
                         <Avatar name={m.name} size="xs" />
                         <span className="truncate text-[13px] font-medium">
-                          {m.isSelf ? `${m.name} (You)` : m.name}
+                          {m.isSelf && m.name !== "You" ? `${m.name} (You)` : m.name}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -1778,11 +1779,11 @@ function ExpenseEditorBody({
         open={splitPickerOpen}
         onOpenChange={setSplitPickerOpen}
         title="Adjust split"
-        description={methodMeta.shortDesc}
+        description={formatMinorMoney(effectiveTotalOrigMinor, originalCurrency)}
         size="lg"
       >
         <div className="flex flex-col gap-4">
-          <div aria-label="Split method" role="group" className="flex flex-wrap gap-1.5">
+          <div aria-label="Split method" role="group" className="split-methods">
             {SPLIT_METHOD_META.map((tab) => {
               const active = splitMethod === tab.value;
               return (
@@ -1805,6 +1806,7 @@ function ExpenseEditorBody({
             })}
           </div>
 
+          <p className="text-xs text-muted-foreground">{methodMeta.shortDesc}</p>
           {pendingMethodSwitch && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-pending/35 bg-elevated px-3 py-2 text-[11.5px] text-pending">
               <span>
@@ -1897,7 +1899,7 @@ function ExpenseEditorBody({
                 placeholder="Preset name (e.g. Couples 2:1)"
                 value={presetNameInput}
                 onChange={(e) => setPresetNameInput(e.target.value)}
-                className="h-8 flex-1 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2.5 text-[12px] outline-none focus:border-primary"
+                className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--border-field)] bg-[var(--surface-field)] px-2.5 text-[12px] outline-none focus:border-primary"
               />
               <Button
                 type="button"
@@ -2007,7 +2009,7 @@ function ExpenseEditorBody({
                   <div
                     key={m.id}
                     className={cn(
-                      "flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3 py-2 transition-colors",
+                      "split-person flex flex-wrap items-center justify-between gap-2 py-2 transition-colors",
                       checked
                         ? "border-border bg-card"
                         : "border-border/50 bg-muted/20 opacity-65"
@@ -2022,7 +2024,7 @@ function ExpenseEditorBody({
                       <Avatar name={m.name} size="sm" />
                       <div className="min-w-0">
                         <div className="truncate text-[13px] font-medium text-foreground">
-                          {m.isSelf ? `${m.name} (You)` : m.name}
+                          {m.isSelf && m.name !== "You" ? `${m.name} (You)` : m.name}
                         </div>
                       </div>
                     </div>
@@ -2209,7 +2211,7 @@ function ExpenseEditorBody({
           )}
 
           {/* Split Sub-Modal Sticky Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[12px] tabular-nums">
+          <div className="money-footer flex flex-wrap items-center justify-between gap-2 text-[12px] tabular-nums">
             <div>
               {splitCalc.valid ? (
                 <Badge tone="success" size="sm" icon={<CheckCircle2 size={11} />}>
