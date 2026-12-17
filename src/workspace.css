@@ -1610,26 +1610,26 @@
   place-items: center;
   border-radius: 50%;
   opacity: 0;
-  transform: scale(0.35);
+  transform: scale(0.78);
   cursor: pointer;
   touch-action: manipulation;
 }
 
 .quick-add-orbit[data-action="group"] {
-  --fan-x: -105px;
-  --fan-y: -47px;
+  --fan-x: -90px;
+  --fan-y: -39px;
 }
 .quick-add-orbit[data-action="friend"] {
-  --fan-x: -43px;
-  --fan-y: -105px;
+  --fan-x: -39px;
+  --fan-y: -88px;
 }
 .quick-add-orbit[data-action="expense"] {
-  --fan-x: 43px;
-  --fan-y: -105px;
+  --fan-x: 39px;
+  --fan-y: -88px;
 }
 .quick-add-orbit[data-action="stop"] {
-  --fan-x: 105px;
-  --fan-y: -47px;
+  --fan-x: 90px;
+  --fan-y: -39px;
 }
 
 .quick-add-circle {
@@ -1667,7 +1667,7 @@
 }
 
 .quick-add-fan[data-expanded="true"] .quick-add-cluster {
-  transform: translateY(-64px);
+  transform: translateY(-44px);
 }
 
 .quick-add-fan[data-expanded="true"] .quick-add-center svg {
@@ -1689,17 +1689,24 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .quick-add-backdrop {
-    transition: opacity 210ms ease;
+    transition: opacity 290ms ease;
   }
   .quick-add-cluster {
-    transition: transform 220ms var(--ease-out);
+    transition: transform 350ms var(--ease-in-out);
   }
   .quick-add-center svg {
-    transition: rotate 220ms var(--ease-out);
+    transition: rotate 315ms var(--ease-in-out);
   }
   .quick-add-orbit {
     transition:
-      transform 220ms var(--ease-out),
-      opacity 170ms ease;
+      transform 350ms var(--ease-in-out),
+      opacity 280ms ease;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .quick-add-fan[data-expanded="false"]
+    :is(.quick-add-cluster, .quick-add-orbit, .quick-add-center svg) {
+    transition-duration: 285ms;
   }
 }

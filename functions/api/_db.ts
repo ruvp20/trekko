@@ -91,6 +91,8 @@ const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, display_name TEXT NOT NULL, salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS password_attempts (bucket TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_password_attempts_window ON password_attempts (window_start)",
+  "CREATE TABLE IF NOT EXISTS google_signin_flows (state TEXT PRIMARY KEY, verifier TEXT NOT NULL, proof_hash TEXT NOT NULL, join_code TEXT, expires_at INTEGER NOT NULL, username TEXT, display_name TEXT)",
+  "CREATE INDEX IF NOT EXISTS idx_google_signin_flows_expiry ON google_signin_flows (expires_at)",
   "CREATE TABLE IF NOT EXISTS google_accounts (subject TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE)",
   "CREATE TABLE IF NOT EXISTS app_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS trip_members (trip_id TEXT NOT NULL, member_id TEXT NOT NULL, username TEXT, display_name TEXT NOT NULL, initials TEXT NOT NULL, avatar TEXT, is_self INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', joined_at TEXT NOT NULL, left_at TEXT, PRIMARY KEY (trip_id, member_id))",

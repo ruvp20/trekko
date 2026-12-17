@@ -1,3 +1,4 @@
+import { prepareGoogleSignIn } from "@/lib/google-sign-in";
 import * as React from "react";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
@@ -728,8 +729,11 @@ export function LoginDialog() {
     loginWithPassword,
     pendingJoinCode,
     isOnline,
+    isStandalonePWA,
   } = useTrips();
   const [starting, setStarting] = React.useState(false);
+  const [googleUrl, setGoogleUrl] = React.useState("");
+  const [googleError, setGoogleError] = React.useState("");
   const redirecting = React.useRef(false);
   const passwordLock = React.useRef(false);
   const [showPasswordForm, setShowPasswordForm] = React.useState(false);
@@ -766,13 +770,24 @@ export function LoginDialog() {
     return () => window.removeEventListener("pageshow", resetRedirect);
   }, []);
 
-  function startGoogleSignIn() {
+  async function startGoogleSignIn() {
     if (redirecting.current || passwordLock.current || !isOnline) return;
     redirecting.current = true;
     setStarting(true);
-    const url = new URL("/api/auth/google", window.location.origin);
-    if (pendingJoinCode) url.searchParams.set("join", pendingJoinCode);
-    window.location.assign(url);
+    setGoogleError("");
+    const useBrowserWindow = isStandalonePWA || import.meta.env.DEV;
+    try {
+      const url = await prepareGoogleSignIn(pendingJoinCode, useBrowserWindow);
+      if (!useBrowserWindow) {
+        window.location.assign(url);
+        return;
+      }
+      setGoogleUrl(url);
+    } catch (error) {
+      setGoogleError(error instanceof Error ? error.message : "Could not open Google sign-in. Try again.");
+    }
+    redirecting.current = false;
+    setStarting(false);
   }
 
   return (
@@ -784,6 +799,8 @@ export function LoginDialog() {
       }}
       onAfterClose={() => {
         setShowPasswordForm(false);
+        setGoogleUrl("");
+        setGoogleError("");
         setMode("signin");
         setUsername("");
         setPassword("");
@@ -797,7 +814,15 @@ export function LoginDialog() {
     >
       {({ close }) => (
         <div className="grid gap-3 py-2">
-          <Button
+          {googleUrl ? (
+            <div className="grid gap-2">
+              <a href={googleUrl} target="_blank" rel="noopener noreferrer"
+                className="flex min-h-10 items-center justify-center rounded-full bg-[var(--button-plate)] px-4 text-sm font-semibold text-white">
+                Open Google in browser
+              </a>
+              <p className="text-center text-xs text-muted-foreground">Return to this Trekko window after signing in.</p>
+            </div>
+          ) : <Button
             variant="primary"
             size="lg"
             className="w-full"
@@ -807,7 +832,8 @@ export function LoginDialog() {
             onClick={startGoogleSignIn}
           >
             Sign in with Google
-          </Button>
+          </Button>}
+          {googleError && <p role="alert" className="text-sm text-negative">{googleError}</p>}
           <Button
             variant="outline"
             aria-expanded={showPasswordForm}

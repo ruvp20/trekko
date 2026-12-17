@@ -12,6 +12,12 @@ import {
   getStableLocalDeviceId,
 } from "@/lib/cloud-api";
 import {
+  claimGoogleSignIn,
+  clearPendingGoogleSignIn,
+  GOOGLE_SIGN_IN_STARTED,
+  readPendingGoogleSignIn,
+} from "@/lib/google-sign-in";
+import {
   clearSyncQueue,
   discardFailedSyncOp,
   enqueueSyncOperation,
@@ -2874,30 +2880,85 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     const url = new URL(window.location.href);
     const result = url.searchParams.get("google");
-    if (!result) return;
+    let timer: number | undefined;
+    let inFlight = false;
+    let active = true;
+    const controller = new AbortController();
+
     const clearMarker = () => {
       url.searchParams.delete("google");
       window.history.replaceState(window.history.state, "", url);
     };
-    if (result !== "ok") {
+
+    const tryClaim = async () => {
+      if (inFlight || !active || document.hidden) return;
+      const pending = readPendingGoogleSignIn();
+      if (!pending) return;
+      inFlight = true;
+      const claim = await claimGoogleSignIn(pending);
+      inFlight = false;
+      if (!active || readPendingGoogleSignIn()?.state !== pending.state) return;
+      if (claim === "expired") {
+        clearPendingGoogleSignIn();
+        toast.error("Google sign-in expired. Start it again from Trekko.");
+      } else if (claim) {
+        clearPendingGoogleSignIn();
+        activateAccount(claim);
+      }
+    };
+
+    const scheduleClaim = () => {
+      if (!active || timer !== undefined || !readPendingGoogleSignIn()) return;
+      timer = window.setTimeout(async () => {
+        timer = undefined;
+        await tryClaim();
+        scheduleClaim();
+      }, 1800);
+    };
+
+    if (result === "ok") {
+      void cloudReadSession(controller.signal).then((user) => {
+        if (controller.signal.aborted) return;
+        clearMarker();
+        if (user) {
+          clearPendingGoogleSignIn();
+          activateAccount(user);
+        } else {
+          toast.error("Google returned successfully, but this browser could not start a session. Try again.");
+          scheduleClaim();
+        }
+      });
+    } else if (result === "handoff") {
       clearMarker();
+      if (!readPendingGoogleSignIn()) toast("Google sign-in is ready. Return to the Trekko window where you started.");
+    } else if (result) {
+      clearMarker();
+      clearPendingGoogleSignIn();
       if (result === "cancelled") toast("Google sign-in cancelled");
-      else toast.error(result === "unavailable" ? "Google sign-in is not configured on this site." : "Google sign-in failed. Try again.");
-      return;
+      else {
+        const messages: Record<string, string> = {
+          unavailable: "Google sign-in is not configured on this site.",
+          expired: "Google sign-in expired or opened in a different browser. Start it again from Trekko.",
+          provider: "Google could not verify this sign-in. Start again and choose your Google account.",
+          profile: "Google signed in but did not return your profile. Try another Google account.",
+          storage: "Trekko could not save your Google account. Try again in a moment.",
+        };
+        toast.error(messages[result] ?? "Google sign-in failed. Try again.");
+      }
     }
 
-    const controller = new AbortController();
-    void cloudReadSession(controller.signal).then((user) => {
-      if (controller.signal.aborted) return;
-      clearMarker();
-      if (!user) {
-        toast.error("Could not start your Google session. Try signing in again.");
-        return;
-      }
-
-      activateAccount(user);
-    });
-    return () => controller.abort();
+    if (result !== "ok") scheduleClaim();
+    window.addEventListener(GOOGLE_SIGN_IN_STARTED, scheduleClaim);
+    window.addEventListener("focus", scheduleClaim);
+    document.addEventListener("visibilitychange", scheduleClaim);
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearTimeout(timer);
+      window.removeEventListener(GOOGLE_SIGN_IN_STARTED, scheduleClaim);
+      window.removeEventListener("focus", scheduleClaim);
+      document.removeEventListener("visibilitychange", scheduleClaim);
+    };
   }, [activateAccount]);
 
   const continueLocalOffline = React.useCallback(() => {

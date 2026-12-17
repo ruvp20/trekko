@@ -12,7 +12,11 @@ import {
   onRequestGet as sessionGet,
   onRequestPost as passwordSignIn,
 } from "../functions/api/auth.ts";
-import { onRequestGet as startSignIn } from "../functions/api/auth/google/index.ts";
+import {
+  onRequestGet as startSignIn,
+  onRequestPost as prepareSignIn,
+} from "../functions/api/auth/google/index.ts";
+import { onRequestPost as claimSignIn } from "../functions/api/auth/google/claim.ts";
 import { onRequestGet as finishSignIn } from "../functions/api/auth/google/callback.ts";
 
 const origin = "https://trekko1.pages.dev";
@@ -97,7 +101,7 @@ test("Google sign-in validates its state and keeps one workspace per verified su
       headers: { Cookie: firstFlow.cookie },
     }),
   });
-  assert.equal(badResult.headers.get("Location"), "/?google=failed");
+  assert.equal(badResult.headers.get("Location"), "/?google=expired");
   assert.equal(mockFetch.mock.callCount(), 0);
 
   async function finish(flow: Awaited<ReturnType<typeof start>>) {
@@ -129,6 +133,65 @@ test("Google sign-in validates its state and keeps one workspace per verified su
   const nextUser = await finish(await start());
   assert.equal(firstUser.displayName, "Goa Traveler");
   assert.equal(firstUser.username, nextUser.username);
+});
+
+test("Google can return without cookies and only the original window can claim the session", async (t) => {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  resetSchemaCacheForTests();
+  const env: Env = {
+    DB: localDatabase(sqlite),
+    GOOGLE_CLIENT_ID: "fake-client-id",
+    GOOGLE_CLIENT_SECRET: "fake-client-secret",
+    TREKKO_SESSION_SECRET: "test-only-session-key",
+  };
+  t.mock.method(globalThis, "fetch", async (url) =>
+    url === "https://oauth2.googleapis.com/token"
+      ? Response.json({ access_token: "test-access-token" })
+      : Response.json({ sub: "separate-browser-subject", name: "Traveler" })
+  );
+
+  const prepared = await prepareSignIn({
+    request: new Request(`${origin}/api/auth/google?join=ABC123`, {
+      method: "POST",
+    }),
+    env,
+    params: {},
+  });
+  assert.equal(prepared.status, 200);
+  const { state, proof, authorizationUrl } = await prepared.json();
+  assert.equal(new URL(authorizationUrl).searchParams.get("state"), state);
+  assert.ok(!authorizationUrl.includes(proof));
+
+  const claim = (value: string) =>
+    claimSignIn({
+      request: new Request(`${origin}/api/auth/google/claim`, {
+        method: "POST",
+        body: JSON.stringify({ state, proof: value }),
+      }),
+      env,
+      params: {},
+    });
+  assert.equal((await claim(proof)).status, 202);
+  const finished = await finishSignIn({
+    request: new Request(`${callback}?state=${state}&code=example`),
+    env,
+    params: {},
+  });
+  assert.equal(finished.headers.get("Location"), "/?google=handoff");
+  assert.ok(
+    !finished.headers
+      .getSetCookie()
+      .some((cookie) => cookie.startsWith("trekko_session="))
+  );
+  assert.equal((await claim("f".repeat(64))).status, 410);
+  const signedIn = await claim(proof);
+  assert.equal(signedIn.status, 200);
+  assert.match(
+    signedIn.headers.get("Set-Cookie") ?? "",
+    /trekko_session=.*HttpOnly/
+  );
+  assert.equal((await claim(proof)).status, 410);
 });
 
 test("password accounts can register and sign in without opening a Google account", async (t) => {

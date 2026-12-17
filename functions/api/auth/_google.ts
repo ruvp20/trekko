@@ -1,7 +1,15 @@
-import { type PagesContext } from "../_db";
+import { toHex, type PagesContext } from "../_db";
 
 const CALLBACK = "/api/auth/google/callback";
-const MAX_AGE = 600;
+export const GOOGLE_FLOW_MAX_AGE = 600;
+export const GOOGLE_FLOW_KEY = /^[a-f0-9]{64}$/;
+export const googleNow = () => Math.floor(Date.now() / 1000);
+
+export async function hashGoogleProof(proof: string) {
+  return toHex(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof))
+  );
+}
 
 export function googleConfig({ request, env }: PagesContext) {
   const origin = new URL(request.url);
@@ -23,7 +31,7 @@ function flowCookieName(request: Request) {
 export function googleFlowCookie(
   request: Request,
   value: string,
-  age = MAX_AGE
+  age = GOOGLE_FLOW_MAX_AGE
 ) {
   const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
   return `${flowCookieName(request)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure}`;
@@ -49,8 +57,8 @@ export function readGoogleFlow(request: Request): GoogleFlow | null {
       decodeURIComponent(cookie.slice(prefix.length))
     ) as GoogleFlow;
     if (
-      !/^[a-f0-9]{64}$/.test(flow.state) ||
-      !/^[a-f0-9]{64}$/.test(flow.verifier)
+      !GOOGLE_FLOW_KEY.test(flow.state) ||
+      !GOOGLE_FLOW_KEY.test(flow.verifier)
     )
       return null;
     return flow;
@@ -61,7 +69,16 @@ export function readGoogleFlow(request: Request): GoogleFlow | null {
 
 export function signInReturn(
   request: Request,
-  result: "ok" | "cancelled" | "failed" | "unavailable",
+  result:
+    | "ok"
+    | "cancelled"
+    | "failed"
+    | "unavailable"
+    | "handoff"
+    | "expired"
+    | "provider"
+    | "profile"
+    | "storage",
   join?: string,
   sessionCookie?: string
 ) {

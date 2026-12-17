@@ -76,7 +76,7 @@ function QuickAddFan({
         opener.current?.focus({ preventScroll: true });
         afterClose.current();
       },
-      reduced ? 0 : 230
+      reduced ? 0 : 300
     );
     return () => window.clearTimeout(timer);
   }, [open, opener, reduced]);
