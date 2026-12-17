@@ -126,6 +126,10 @@ function AppContent() {
     };
   }, []);
 
+  if (isAuthenticated && new URLSearchParams(window.location.search).get("preview") === "landing") {
+    return <LandingPage preview />;
+  }
+
   const resumeClass = resuming ? "trekko-app-resume" : "";
 
   return (

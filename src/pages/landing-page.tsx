@@ -7,6 +7,7 @@ import {
   Plane,
   TrainFront,
 } from "lucide-react"
+import { SegmentedControl } from "@/components/segmented-control"
 import { Button } from "@/components/button"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { CompassIcon } from "@/components/icons/compass"
@@ -21,6 +22,8 @@ import "./landing.css"
 const crew = ["You", "Riya", "Dev", "Sam"]
 
 function SplitDemo() {
+  const [preview, setPreview] = useState("split")
+  const [paid, setPaid] = useState<string[]>([])
   const [amount, setAmount] = useState("2400")
   const [included, setIncluded] = useState(crew)
   const total = Math.round(Number(amount) * 100)
@@ -36,76 +39,151 @@ function SplitDemo() {
         participantIds: included,
       })
     : null
+  const settling = preview === "settle"
+  const debtors = included.filter(
+    (person) =>
+      person !== "You" && (split?.allocatedOriginalByMember[person] ?? 0) > 0
+  )
+  const remaining = debtors.reduce(
+    (sum, name) =>
+      sum +
+      (paid.includes(name) ? 0 : (split?.allocatedOriginalByMember[name] ?? 0)),
+    0
+  )
   return (
     <section id="demo" className="split-demo" aria-labelledby="demo-title">
       <div>
         <span className="text-sm font-semibold text-primary">Live demo</span>
-        <h2 id="demo-title">Who’s in for dinner?</h2>
+        <h2 id="demo-title">
+          {settling ? "Who’s paid you back?" : "Who’s in for dinner?"}
+        </h2>
         <p>
-          You paid for dinner in Goa. Change the bill or tap a name to see how
-          much each friend owes you.
+          {settling
+            ? "Mark repayments as they arrive to see what’s left to collect."
+            : "You paid for dinner in Goa. Change the bill or tap a name to see how much each friend owes you."}
         </p>
+        <SegmentedControl
+          label="Demo preview"
+          className="mt-5"
+          size="lg"
+          value={preview}
+          onValueChange={setPreview}
+          options={[
+            { label: "Split a bill", value: "split" },
+            { label: "Settle up", value: "settle" },
+          ]}
+        />
       </div>
-      <div className="demo-receipt">
-        <label>
-          Dinner total
-          <span className="flex items-center gap-2 text-2xl font-semibold">
-            ₹
-            <input
-              inputMode="decimal"
-              aria-invalid={!valid}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-            />
-          </span>
-        </label>
-        {!valid && (
-          <p role="alert">
-            Enter a positive amount under ₹1 crore with up to two decimal
-            places.
-          </p>
-        )}
-        {crew.map((name) => {
-          const checked = included.includes(name)
-          return (
-            <button
-              key={name}
-              aria-pressed={checked}
-              disabled={checked && included.length === 1}
-              onClick={() =>
-                setIncluded(
-                  crew.filter((person) =>
-                    person === name ? !checked : included.includes(person)
-                  )
-                )
-              }
-            >
-              <span>{checked && <Check size={14} />}</span>
-              {name}
-              <strong className="ml-auto">
-                {checked && split
-                  ? formatMinorMoney(split.allocatedOriginalByMember[name])
+      <div
+        className="demo-receipt motion-safe:animate-[ui-fade-up_250ms_ease-out]"
+        key={preview}
+      >
+        {settling ? (
+          <>
+            <h3 className="mb-3 text-xl font-bold">
+              Dinner in Goa · {valid ? formatMinorMoney(total) : "—"}
+            </h3>
+            {!valid ? (
+              <p>Enter a valid bill in Split a bill.</p>
+            ) : !debtors.length ? (
+              <p>You covered your own share. No repayments are due.</p>
+            ) : (
+              debtors.map((name) => (
+                <button
+                  key={name}
+                  aria-pressed={paid.includes(name)}
+                  onClick={() =>
+                    setPaid(
+                      paid.includes(name)
+                        ? paid.filter((person) => person !== name)
+                        : [...paid, name]
+                    )
+                  }
+                >
+                  <span>{paid.includes(name) && <Check size={14} />}</span>
+                  {name}
+                  <strong className="ml-auto">
+                    {paid.includes(name)
+                      ? "Paid"
+                      : formatMinorMoney(
+                          split!.allocatedOriginalByMember[name]
+                        )}
+                  </strong>
+                </button>
+              ))
+            )}
+            <output aria-live="polite">
+              Still owed <b>{valid ? formatMinorMoney(remaining) : "—"}</b>
+            </output>
+          </>
+        ) : (
+          <>
+            <label>
+              Dinner total
+              <span className="flex items-center gap-2 text-2xl font-semibold">
+                ₹
+                <input
+                  inputMode="decimal"
+                  aria-invalid={!valid}
+                  value={amount}
+                  onChange={(e) => {
+                    setPaid([])
+                    setAmount(e.target.value)
+                  }}
+                />
+              </span>
+            </label>
+            {!valid && (
+              <p role="alert">
+                Enter a positive amount under ₹1 crore with up to two decimal
+                places.
+              </p>
+            )}
+            {crew.map((name) => {
+              const checked = included.includes(name)
+              return (
+                <button
+                  key={name}
+                  aria-pressed={checked}
+                  disabled={checked && included.length === 1}
+                  onClick={() => {
+                    setPaid([])
+                    setIncluded(
+                      crew.filter((person) =>
+                        person === name ? !checked : included.includes(person)
+                      )
+                    )
+                  }}
+                >
+                  <span>{checked && <Check size={14} />}</span>
+                  {name}
+                  <strong className="ml-auto">
+                    {checked && split
+                      ? formatMinorMoney(split.allocatedOriginalByMember[name])
+                      : "—"}
+                  </strong>
+                </button>
+              )
+            })}
+            <output aria-live="polite">
+              You get back{" "}
+              <b>
+                {split
+                  ? formatMinorMoney(
+                      total - (split.allocatedOriginalByMember.You ?? 0)
+                    )
                   : "—"}
-              </strong>
-            </button>
-          )
-        })}
-        <output aria-live="polite">
-          You get back{" "}
-          <b>
-            {split
-              ? formatMinorMoney(
-                  total - (split.allocatedOriginalByMember.You ?? 0)
-                )
-              : "—"}
-          </b>
-        </output>
+              </b>
+            </output>
+          </>
+        )}
       </div>
     </section>
   )
 }
 
-export function LandingPage() {
+export function LandingPage({ preview = false }: { preview?: boolean }) {
+  const returnToApp = () => window.location.assign("/")
   const {
     setLoginModalOpen,
     setJoinModalOpen,
@@ -125,12 +203,20 @@ export function LandingPage() {
         </span>
         <nav aria-label="Get started">
           <ThemeToggle />
-          <Button variant="ghost" onClick={() => setJoinModalOpen(true)}>
-            Join by code
-          </Button>
-          <Button variant="outline" onClick={() => setLoginModalOpen(true)}>
-            Sign in
-          </Button>
+          {preview ? (
+            <Button variant="outline" onClick={returnToApp}>
+              Open app
+            </Button>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={() => setJoinModalOpen(true)}>
+                Join by code
+              </Button>
+              <Button variant="outline" onClick={() => setLoginModalOpen(true)}>
+                Sign in
+              </Button>
+            </>
+          )}
         </nav>
       </header>
       <main>
@@ -167,9 +253,9 @@ export function LandingPage() {
             <Button
               size="lg"
               trailingIcon={<ArrowRight size={17} />}
-              onClick={continueLocalOffline}
+              onClick={preview ? returnToApp : continueLocalOffline}
             >
-              Start offline
+              {preview ? "Open app" : "Start offline"}
             </Button>
             <Button
               size="lg"
@@ -227,8 +313,11 @@ export function LandingPage() {
             Install app
           </Button>
         )}
-        <Button variant="primary" onClick={continueLocalOffline}>
-          Start offline
+        <Button
+          variant="primary"
+          onClick={preview ? returnToApp : continueLocalOffline}
+        >
+          {preview ? "Open app" : "Start offline"}
         </Button>
       </footer>
     </div>
