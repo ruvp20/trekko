@@ -520,72 +520,56 @@
   will-change: transform, opacity, filter;
 }
 
-/* Keep buttons and surfaces strictly locked to the swoosh gradient level during theme transitions. */
+/* Keep buttons and surfaces strictly locked to the active palette during theme transitions. */
 :root[data-theme-vt],
 :root[data-theme-vt] *:not(.hl-live):not(.hl-live *) {
   transition-property: transform, translate, scale, rotate, opacity, filter, width, height, left, top, right, bottom, border-radius, margin, padding, grid-template-rows, grid-template-columns !important;
 }
 
-@keyframes trekko-theme-swoosh {
-  from {
-    -webkit-mask-position: 0% 36%;
-    mask-position: 0% 36%;
-  }
-  to {
-    -webkit-mask-position: 0% 100%;
-    mask-position: 0% 100%;
-  }
-}
 
-::view-transition-image-pair(root) {
-  isolation: auto;
+button.theme-switch {
+  width: 56px;
+  height: 32px;
+  background: var(--elevated);
+  box-shadow: inset 0 0 0 1px var(--border);
+  flex-shrink: 0;
 }
-
-::view-transition-old(root),
-::view-transition-new(root) {
+.theme-thumb {
+  position: absolute;
+  inset: 3px auto auto 3px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 1px 4px #0003;
+  transition: transform 320ms var(--ease-drawer);
+}
+.theme-switch[aria-pressed=true] .theme-thumb {
+  transform: translateX(24px);
+  color: var(--primary);
+}
+:root[data-theme-vt] .theme-thumb { view-transition-name: theme-thumb; transition-duration: 0s; }
+::view-transition-group(theme-thumb) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--ease-drawer);
+}
+@keyframes trekko-theme-splash {
+  from { mask-size: 0 0; mask-position: var(--splash-x) var(--splash-y); }
+  to { mask-size: 450vmax 450vmax; mask-position: calc(var(--splash-x) - 225vmax) calc(var(--splash-y) - 225vmax); }
+}
+::view-transition-old(root), ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
-
-::view-transition-old(root) {
-  z-index: 1;
+:root[data-theme-vt]::view-transition-new(root) {
+  mask: url("./assets/theme-splash.svg?inline") no-repeat;
+  animation: trekko-theme-splash 700ms cubic-bezier(.42,0,.22,1) both;
 }
-
-::view-transition-new(root) {
-  z-index: 2;
-  -webkit-mask-image: radial-gradient(
-    175% 55% at 40% 100%,
-    #000 0%,
-    #000 58%,
-    rgb(0 0 0 / 0.88) 65%,
-    rgb(0 0 0 / 0.42) 75%,
-    transparent 86%,
-    transparent 100%
-  );
-  mask-image: radial-gradient(
-    175% 55% at 40% 100%,
-    #000 0%,
-    #000 58%,
-    rgb(0 0 0 / 0.88) 65%,
-    rgb(0 0 0 / 0.42) 75%,
-    transparent 86%,
-    transparent 100%
-  );
-  -webkit-mask-size: 100% 400%;
-  mask-size: 100% 400%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: 0% 36%;
-  mask-position: 0% 36%;
-  animation: trekko-theme-swoosh 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-new(root) {
-    -webkit-mask-image: none;
-    mask-image: none;
-    animation: trekko-fade-only 180ms ease-out both;
-  }
+  .theme-thumb { transition: none; }
   html,
   body {
     transition-duration: 180ms;

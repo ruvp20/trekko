@@ -184,8 +184,8 @@ function commitPreferenceUpdate(normalized: ThemePreference): void {
   notifyListeners();
 }
 
-/** Updates and persists the user's theme preference with a bottom-to-top swoosh view transition when supported. */
-export function setThemePreference(next: ThemePreference): void {
+/** Updates and persists the user's theme preference with a reveal from the active control when supported. */
+export function setThemePreference(next: ThemePreference, origin?: Element): void {
   const previous = getCurrentPreference();
   const normalized = normalizeThemePreference(next);
   const systemDark = getSystemPrefersDark();
@@ -195,13 +195,19 @@ export function setThemePreference(next: ThemePreference): void {
   const doc = typeof document !== "undefined" ? (document as Document & Partial<ThemeDocumentLike>) : undefined;
   const startTransition = doc?.startViewTransition;
 
-  if (resolvedBefore === resolvedAfter || typeof startTransition !== "function") {
+  if (resolvedBefore === resolvedAfter || typeof startTransition !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
     commitPreferenceUpdate(normalized);
     return;
   }
 
   const epoch = ++transitionEpoch;
   const root = doc?.documentElement;
+  const source = origin ?? doc?.activeElement;
+  const rect = source?.getBoundingClientRect?.();
+  if (root?.style) {
+    root.style.setProperty("--splash-x", rect?.width ? `${rect.left + rect.width / 2}px` : "50vw");
+    root.style.setProperty("--splash-y", rect?.height ? `${rect.top + rect.height / 2}px` : "50vh");
+  }
   root?.setAttribute?.("data-theme-vt", "");
 
   try {
@@ -227,11 +233,11 @@ export function setThemePreference(next: ThemePreference): void {
 }
 
 /** Flips between explicit light and dark based on the currently visible appearance. */
-export function toggleThemePreference(): ResolvedTheme {
+export function toggleThemePreference(origin?: Element): ResolvedTheme {
   const current = getCurrentPreference();
   const resolved = resolveThemePreference(current, getSystemPrefersDark());
   const next = getNextToggledTheme(resolved);
-  setThemePreference(next);
+  setThemePreference(next, origin);
   return next;
 }
 

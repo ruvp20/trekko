@@ -58,14 +58,14 @@
   backdrop-filter: blur(12px);
 }
 .trekko-topbar-inner {
-  max-width: 1200px;
+  max-width: 1180px;
   margin-inline: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
   min-height: 70px;
-  padding-inline: clamp(24px, 4vw, 60px);
+  padding-inline: clamp(22px, 3vw, 48px);
 }
 .trekko-breadcrumb {
   display: flex;
@@ -106,14 +106,14 @@
   display: none !important;
 }
 .trekko-main {
-  max-width: 1200px;
+  max-width: 1180px;
   margin-inline: auto;
-  padding: 38px clamp(24px, 4vw, 60px) 58px;
+  padding: 30px clamp(22px, 3vw, 48px) 58px;
   outline: none;
 }
 .trekko-page {
   display: grid;
-  gap: 25px;
+  gap: 22px;
   min-width: 0;
 }
 .trekko-page-narrow {
@@ -165,14 +165,6 @@
   border: 1px solid var(--border);
   background: var(--balance-card);
 }
-.trekko-landing-photo::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: url("./assets/misty-ridges.webp") center 49% / cover no-repeat;
-  filter: grayscale(1);
-}
 .trekko-balance-content {
   padding: clamp(22px, 4vw, 37px);
   min-height: 218px;
@@ -220,6 +212,7 @@
   gap: 22px;
 }
 .trekko-list-surface {
+  box-shadow: 0 1px 2px #00000008, 0 8px 24px -14px #00000020;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -469,73 +462,6 @@
   outline-offset: 2px;
 }
 
-.trekko-landing {
-  display: flex;
-  min-height: 100dvh;
-  flex-direction: column;
-  background: var(--background);
-  color: var(--foreground);
-  transition: background-color 420ms var(--ease-drawer);
-}
-.trekko-landing-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: min(100% - 40px, 1260px);
-  min-height: 78px;
-  margin-inline: auto;
-  padding-top: env(safe-area-inset-top);
-}
-.trekko-landing-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  width: min(100% - 40px, 1260px);
-  gap: clamp(24px, 5vw, 74px);
-  flex: 1;
-  margin-inline: auto;
-  padding-block: 30px 54px;
-}
-.trekko-landing-copy h1 {
-  font-size: clamp(45px, 6.1vw, 91px);
-  font-weight: 700;
-  letter-spacing: -0.075em;
-  line-height: 0.99;
-  text-wrap: balance;
-}
-.trekko-landing-copy p {
-  margin-top: 19px;
-  max-width: 36ch;
-  color: var(--muted-foreground);
-  font-size: clamp(15px, 1.4vw, 17px);
-  line-height: 1.65;
-}
-.trekko-landing-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 26px;
-}
-.trekko-landing-photo {
-  position: relative;
-  isolation: isolate;
-  min-height: clamp(460px, 69vh, 690px);
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 23px;
-  background-color: var(--elevated);
-}
-.trekko-landing-photo::before {
-  background-position: 57% center;
-  filter: grayscale(1);
-}
-.trekko-landing-photo::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-  background: linear-gradient(165deg, #0001, transparent 68%, #0005);
-}
-
 @keyframes trekko-route-in {
   from {
     opacity: 0;
@@ -581,8 +507,9 @@
     width: 31px;
     height: 31px;
   }
+  .trekko-list-row { min-height: 64px; padding: 11px 12px; }
   .trekko-main {
-    padding: 25px 16px calc(130px + env(safe-area-inset-bottom));
+    padding: 21px 16px calc(130px + env(safe-area-inset-bottom));
   }
   .trekko-page {
     gap: 20px;
@@ -610,15 +537,6 @@
   }
   .trekko-balance-content {
     min-height: 179px;
-  }
-  .trekko-landing-main {
-    grid-template-columns: 1fr;
-    align-content: start;
-    padding-top: 32px;
-  }
-  .trekko-landing-photo {
-    min-height: 230px;
-    aspect-ratio: 1.55;
   }
 }
 @media (max-width: 400px) {
@@ -663,7 +581,7 @@
   padding: 0;
 }
 .trekko-hairline-heading h1 {
-  font-size: clamp(34px, 5vw, 52px);
+  font-size: clamp(30px, 3.6vw, 42px);
   line-height: 1.08;
   font-weight: 700;
   letter-spacing: -0.035em;
