@@ -363,6 +363,8 @@ interface TripContextValue {
   setSettleModalOpen: (open: boolean) => void;
   settlePreset: SettlePreset | null;
   openSettleUp: (preset?: SettlePreset) => void;
+  deleteGroupId: string | null;
+  setDeleteGroupId: (id: string | null) => void;
   tripModalOpen: boolean;
   setTripModalOpen: (open: boolean) => void;
   joinModalOpen: boolean;
@@ -454,6 +456,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const [expenseDraftPreset, setExpenseDraftPreset] = React.useState<ExpenseDraftPreset | null>(null);
   const [settleModalOpen, setSettleModalOpen] = React.useState(false);
   const [settlePreset, setSettlePreset] = React.useState<SettlePreset | null>(null);
+  const [deleteGroupId, setDeleteGroupId] = React.useState<string | null>(null);
   const [tripModalOpen, setTripModalOpen] = React.useState(false);
   const [initialInvite] = React.useState(() =>
     typeof window !== "undefined" ? decodeInviteFromUrl(window.location.search) : null
@@ -1808,7 +1811,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       return newTrip;
     },
-    [authSession?.displayName, authSession?.mode, authSession?.username, broadcastTrip, drainSyncQueue, isCloudAccount, requesterIdentity, state.currency, state.trips, state.userName]
+    [authSession, broadcastTrip, drainSyncQueue, isCloudAccount, requesterIdentity, state.currency, state.trips, state.userName]
   );
 
   const deleteTrip = React.useCallback(
@@ -2947,6 +2950,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     setSettleModalOpen,
     settlePreset,
     openSettleUp,
+    deleteGroupId,
+    setDeleteGroupId,
     tripModalOpen,
     setTripModalOpen,
     joinModalOpen,

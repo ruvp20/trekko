@@ -7,7 +7,7 @@ export type ResolvedTheme = "light" | "dark";
 export const THEME_STORAGE_KEY = "trekko-theme-v1";
 export const THEME_COLORS: Record<ResolvedTheme, string> = {
   light: "#F5F5F5",
-  dark: "#191919",
+  dark: "#191C1D",
 };
 
 const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
@@ -205,8 +205,14 @@ export function setThemePreference(next: ThemePreference, origin?: Element): voi
   const source = origin ?? doc?.activeElement;
   const rect = source?.getBoundingClientRect?.();
   if (root?.style) {
-    root.style.setProperty("--splash-x", rect?.width ? `${rect.left + rect.width / 2}px` : "50vw");
-    root.style.setProperty("--splash-y", rect?.height ? `${rect.top + rect.height / 2}px` : "50vh");
+    const x = rect?.width ? rect.left + rect.width / 2 : window.innerWidth / 2;
+    const y = rect?.height ? rect.top + rect.height / 2 : window.innerHeight / 2;
+    // Size the irregular mask to the farthest corner, so a small screen
+    // gets the same reveal duration as a laptop.
+    const distance = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    root.style.setProperty("--splash-x", `${x}px`);
+    root.style.setProperty("--splash-y", `${y}px`);
+    root.style.setProperty("--splash-size", `${Math.ceil(distance * 3.2)}px`);
   }
   root?.setAttribute?.("data-theme-vt", "");
 

@@ -144,6 +144,7 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
     const m = motion.current;
     const rest = s.rest.get();
     const height = m.bottom - m.top;
+    if (height <= 0) return; // Dock is hidden at desktop widths.
     const most = rest + height * REACH;
     let left = s.left.get();
     let right = s.right.get();
@@ -304,8 +305,8 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
   const sizes =
     layout === "dock"
       ? {
-          row: "h-[58px] p-1.5",
-          tab: "flex-col px-1 py-1 text-[10.5px] font-semibold leading-none gap-1 [&_svg]:size-[17px]",
+          row: "h-[64px] p-1.5",
+          tab: "flex-col px-0.5 py-1 text-[11px] max-[370px]:text-[10px] font-semibold leading-none gap-1.5 [&_svg]:size-[20px]",
         }
       : SIZES[size];
   const isDock = layout === "dock";

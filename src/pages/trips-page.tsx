@@ -16,7 +16,7 @@ import { UsersIcon } from "@/components/icons/users";
 import { LiveMap, type MapPing } from "@/components/live-map";
 import { Progress } from "@/components/progress";
 import { SegmentedControl } from "@/components/segmented-control";
-import { DeleteTripDialog, ShareInviteDialog } from "@/components/planner/modals";
+import { ShareInviteDialog } from "@/components/planner/modals";
 import { toast } from "@/components/toast-stack";
 import { compressCoverPhoto } from "@/lib/image-utils";
 import {
@@ -40,12 +40,13 @@ export function TripsPage() {
     updateTripCover,
     toggleTripArchived,
     isOwner,
+    setDeleteGroupId,
     currency,
   } = useTrips();
 
   const [statusFilter, setStatusFilter] = React.useState<"all" | TripStatus>("all");
+  const [shareOpen, setShareOpen] = React.useState(false);
   const [shareTrip, setShareTrip] = React.useState<Trip | null>(null);
-  const [deleteTarget, setDeleteTarget] = React.useState<Trip | null>(null);
   const [coverTargetId, setCoverTargetId] = React.useState<string | null>(null);
   const cardCoverInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -262,7 +263,7 @@ export function TripsPage() {
                         <div className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-secondary/50 pl-2.5 pr-1 py-0.5">
                           <button
                             type="button"
-                            onClick={() => setShareTrip(trip)}
+                            onClick={() => { setShareTrip(trip); setShareOpen(true); }}
                             className="whitespace-nowrap text-[11px] font-semibold text-primary tabular-nums cursor-pointer hover:underline"
                           >
                             Code {trip.joinCode}
@@ -308,7 +309,7 @@ export function TripsPage() {
                                 variant="ghost"
                                 size="icon"
                                 aria-label={`Delete ${trip.name}`}
-                                onClick={() => setDeleteTarget(trip)}
+                                onClick={() => setDeleteGroupId(trip.id)}
                                 icon={<TrashIcon size={14} className="text-destructive" />}
                               />
                             </>
@@ -352,6 +353,7 @@ export function TripsPage() {
                           onClick={(e) => {
                             e.stopPropagation();
                             setShareTrip(trip);
+                            setShareOpen(true);
                           }}
                         >
                           Invite
@@ -380,18 +382,9 @@ export function TripsPage() {
 
       <ShareInviteDialog
         trip={shareTrip}
-        open={Boolean(shareTrip)}
-        onOpenChange={(open) => {
-          if (!open) setShareTrip(null);
-        }}
-      />
-
-      <DeleteTripDialog
-        trip={deleteTarget}
-        open={Boolean(deleteTarget)}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
-        }}
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        onAfterClose={() => setShareTrip(null)}
       />
 
       <input

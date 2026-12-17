@@ -57,15 +57,13 @@ export function Sheet({
     onOpenChange?.(next);
   };
   const close = () => setOpen(false);
-  const { dialog, mounted, shown } = useModal(open, close, 400);
+  const { dialog, mounted, shown } = useModal(open, close, reduced);
   const panel = React.useRef<HTMLDivElement>(null);
   const drag = React.useRef<{ start: number; last: number; t: number; v: number; d: number; size: number; moved: boolean } | null>(null);
   const titleId = React.useId();
   const bottom = side === "bottom";
   // +1 when moving toward the edge closes it.
   const sign = side === "left" ? -1 : 1;
-  const hidden = bottom ? "translate3d(0,100%,0)" : `translate3d(${sign * 100}%,0,0)`;
-
   const write = (d: number, animate: boolean) => {
     const el = panel.current;
     if (!el) return;
@@ -128,12 +126,8 @@ export function Sheet({
             style={{ width: bottom ? undefined : `min(${width}px, 100vw)` }}
           >
             <div
-              className="pointer-events-auto flex size-full will-change-transform"
-              style={{
-                transform: shown || reduced ? "none" : hidden,
-                opacity: reduced ? (shown ? 1 : 0) : 1,
-                transition: reduced ? "opacity 200ms ease-out" : `transform ${shown ? 580 : 400}ms ${DRAWER}`,
-              }}
+              data-modal-motion=""
+              className="pointer-events-auto flex size-full"
             >
               <div
                 ref={panel}

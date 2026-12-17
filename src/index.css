@@ -179,25 +179,25 @@
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
     color-scheme: light dark;
-    --background: light-dark(#F5F5F5, #191919);
-    --card: light-dark(#FFFFFF, #262626);
-    --elevated: light-dark(#EBEBEB, #333333);
-    --hover: light-dark(#E5E5E5, #3B3B3B);
-    --border: light-dark(#D6D6D6, #494949);
-    --surface-field: light-dark(#FAFAFA, #191919);
-    --input: light-dark(#858585, #757575);
-    --foreground: light-dark(#171717, #F5F5F5);
-    --text-secondary: light-dark(#626262, #B3B3B3);
-    --text-muted: light-dark(#737373, #999999);
-    --primary: light-dark(#205C43, #6CCB98);
-    --primary-foreground: light-dark(#FFFFFF, #102014);
-    --selected: light-dark(#E1EDE3, #333333);
-    --navigation: light-dark(#FFFFFF, #262626);
-    --positive: light-dark(#21643F, #6CCB98);
+    --background: light-dark(#F5F5F5, #191C1D);
+    --card: light-dark(#FFFFFF, #242829);
+    --elevated: light-dark(#EBEBEB, #2D3233);
+    --hover: light-dark(#E5E5E5, #373E3E);
+    --border: light-dark(#D6D6D6, #3A4141);
+    --surface-field: light-dark(#FAFAFA, #191C1D);
+    --input: light-dark(#858585, #7C8885);
+    --foreground: light-dark(#171717, #E2E9E5);
+    --text-secondary: light-dark(#626262, #B1BCB7);
+    --text-muted: light-dark(#737373, #A2AEA9);
+    --primary: light-dark(#205C43, #81CDA5);
+    --primary-foreground: light-dark(#FFFFFF, #10281D);
+    --selected: light-dark(#E1EDE3, #284538);
+    --navigation: light-dark(#FFFFFF, #242829);
+    --positive: light-dark(#21643F, #81CDA5);
     --negative: light-dark(#B5473D, #F2A49B);
     --pending: light-dark(#805B16, #EBC77C);
-    --balance-card: light-dark(#205C43, #303030);
-    --balance-card-foreground: light-dark(#FFFFFF, #F5F5F5);
+    --balance-card: light-dark(#205C43, #203D32);
+    --balance-card-foreground: light-dark(#FFFFFF, #E2E9E5);
     --card-foreground: var(--foreground);
     --popover: var(--elevated);
     --popover-foreground: var(--foreground);
@@ -298,7 +298,7 @@
 @keyframes trekko-enter-rtl {
   from {
     opacity: 0;
-    transform: translate3d(24px, 0, 0);
+    transform: translate3d(min(14vw, 110px), 0, 0);
   }
   to {
     opacity: 1;
@@ -309,7 +309,7 @@
 @keyframes trekko-enter-ltr {
   from {
     opacity: 0;
-    transform: translate3d(-24px, 0, 0);
+    transform: translate3d(max(-14vw, -110px), 0, 0);
   }
   to {
     opacity: 1;
@@ -437,11 +437,11 @@
 }
 
 .trekko-page-enter {
-  animation: trekko-route-in 240ms var(--ease-out) backwards;
+  animation: trekko-enter-rtl 410ms var(--ease-out) backwards;
 }
 
 .trekko-page-enter-back {
-  animation: trekko-route-in 240ms var(--ease-out) backwards;
+  animation: trekko-enter-ltr 410ms var(--ease-out) backwards;
 }
 
 .trekko-app-enter {
@@ -545,7 +545,7 @@ button.theme-switch {
   background: var(--card);
   color: var(--foreground);
   box-shadow: 0 1px 4px #0003;
-  transition: transform 320ms var(--ease-drawer);
+  transition: transform 620ms var(--ease-drawer);
 }
 .theme-switch[aria-pressed=true] .theme-thumb {
   transform: translateX(24px);
@@ -553,12 +553,12 @@ button.theme-switch {
 }
 :root[data-theme-vt] .theme-thumb { view-transition-name: theme-thumb; transition-duration: 0s; }
 ::view-transition-group(theme-thumb) {
-  animation-duration: 320ms;
+  animation-duration: 620ms;
   animation-timing-function: var(--ease-drawer);
 }
 @keyframes trekko-theme-splash {
   from { mask-size: 0 0; mask-position: var(--splash-x) var(--splash-y); }
-  to { mask-size: 450vmax 450vmax; mask-position: calc(var(--splash-x) - 225vmax) calc(var(--splash-y) - 225vmax); }
+  to { mask-size: var(--splash-size) var(--splash-size); mask-position: calc(var(--splash-x) - var(--splash-size) / 2) calc(var(--splash-y) - var(--splash-size) / 2); }
 }
 ::view-transition-old(root), ::view-transition-new(root) {
   animation: none;
@@ -566,7 +566,7 @@ button.theme-switch {
 }
 :root[data-theme-vt]::view-transition-new(root) {
   mask: url("./assets/theme-splash.svg?inline") no-repeat;
-  animation: trekko-theme-splash 700ms cubic-bezier(.42,0,.22,1) both;
+  animation: trekko-theme-splash 1500ms cubic-bezier(.36,.04,.46,1) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .theme-thumb { transition: none; }

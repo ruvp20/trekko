@@ -77,20 +77,8 @@ export function CreateTripDialog() {
 
   React.useEffect(() => {
     const trimmed = destination.trim();
-    if (!trimmed) {
-      setDestPreview(null);
-      setLocatingDest(false);
-      return;
-    }
-    const sync = resolvePlaceSync(trimmed);
-    if (sync) setDestPreview(sync);
-    if (sync?.precision === "exact") {
-      setLocatingDest(false);
-      return;
-    }
-
+    if (!trimmed || resolvePlaceSync(trimmed)?.precision === "exact") return;
     const controller = new AbortController();
-    setLocatingDest(true);
     const timer = window.setTimeout(() => {
       void resolvePlaceAsync(trimmed, controller.signal)
         .then((res) => {
@@ -112,14 +100,7 @@ export function CreateTripDialog() {
 
   React.useEffect(() => {
     const trimmed = originCity.trim();
-    if (!trimmed || trimmed.toLowerCase() === "home") {
-      setOriginPreview(null);
-      return;
-    }
-    const sync = resolvePlaceSync(trimmed);
-    if (sync) setOriginPreview(sync);
-    if (sync?.precision === "exact") return;
-
+    if (!trimmed || trimmed.toLowerCase() === "home" || resolvePlaceSync(trimmed)?.precision === "exact") return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void resolvePlaceAsync(trimmed, controller.signal).then((res) => {
@@ -192,33 +173,24 @@ export function CreateTripDialog() {
       originCoords: finalOrigin ? { lat: finalOrigin.lat, lon: finalOrigin.lon } : undefined,
       country: finalDest?.country || undefined,
     });
-    setName("");
-    setDestination("");
-    setOriginCity("");
-    setCoTravelers("");
-    setHeroImage(undefined);
-    setDestPreview(null);
-    setOriginPreview(null);
     setSubmitting(false);
-    setError(null);
     close();
   };
 
   return (
     <Dialog
       open={tripModalOpen}
-      onOpenChange={(open) => {
-        setTripModalOpen(open);
-        if (!open) {
-          setName("");
-          setDestination("");
-          setOriginCity("");
-          setCoTravelers("");
-          setHeroImage(undefined);
-          setDestPreview(null);
-          setOriginPreview(null);
-          setError(null);
-        }
+      onOpenChange={setTripModalOpen}
+      onAfterClose={() => {
+        setName("");
+        setDestination("");
+        setOriginCity("");
+        setCoTravelers("");
+        setHeroImage(undefined);
+        setDestPreview(null);
+        setLocatingDest(false);
+        setOriginPreview(null);
+        setError(null);
       }}
       title="Create a trip"
       description="A randomized 6-character code (letters & numbers) is generated so friends can join."
@@ -246,6 +218,9 @@ export function CreateTripDialog() {
                 value={destination}
                 onValueChange={(v) => {
                   setDestination(v);
+                  const match = v.trim() ? resolvePlaceSync(v.trim()) : null;
+                  setDestPreview(match);
+                  setLocatingDest(Boolean(v.trim()) && match?.precision !== "exact");
                   if (error) setError(null);
                 }}
                 onSelectPlace={(p) => {
@@ -259,7 +234,11 @@ export function CreateTripDialog() {
                 label="Starting from (optional)"
                 placeholder="Search departure city…"
                 value={originCity}
-                onValueChange={setOriginCity}
+                onValueChange={(value) => {
+                  setOriginCity(value);
+                  const city = value.trim();
+                  setOriginPreview(city && city.toLowerCase() !== "home" ? resolvePlaceSync(city) : null);
+                }}
                 onSelectPlace={(p) => {
                   if (p) setOriginPreview(p);
                 }}
@@ -402,6 +381,12 @@ export function JoinTripDialog() {
   const [joinError, setJoinError] = React.useState<string | null>(null);
   const [wasJoinOpen, setWasJoinOpen] = React.useState(joinModalOpen);
 
+  const [lastCode, setLastCode] = React.useState(pendingJoinCode);
+  if (lastCode !== pendingJoinCode) {
+    setLastCode(pendingJoinCode);
+    if (pendingJoinCode) setCodeValue(normalizeJoinCode(pendingJoinCode));
+  }
+
   if (joinModalOpen !== wasJoinOpen) {
     setWasJoinOpen(joinModalOpen);
     if (joinModalOpen) {
@@ -411,12 +396,6 @@ export function JoinTripDialog() {
       }
     }
   }
-
-  React.useEffect(() => {
-    if (pendingJoinCode) {
-      setCodeValue(normalizeJoinCode(pendingJoinCode));
-    }
-  }, [pendingJoinCode]);
 
   const handleJoin = async (code: string): Promise<boolean> => {
     setJoinError(null);
@@ -498,7 +477,9 @@ export function ShareInviteDialog({
   trip,
   open,
   onOpenChange,
+  onAfterClose,
 }: {
+  onAfterClose?: () => void;
   trip: Trip | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -515,6 +496,7 @@ export function ShareInviteDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
+      onAfterClose={onAfterClose}
       title={`Invite to ${trip.name}`}
       description="Share this randomized 6-character code or invite link so friends can join your trip."
       size="sm"
@@ -580,23 +562,20 @@ export function ShareInviteDialog({
   );
 }
 
-export function DeleteTripDialog({
-  trip,
-  open,
-  onOpenChange,
-}: {
-  trip: Trip | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const { deleteTrip, isOwner } = useTrips();
-
-  if (!trip || !isOwner(trip)) return null;
+export function DeleteTripDialog() {
+  const { trips, isOwner, deleteTrip, deleteGroupId, setDeleteGroupId, activeTab, setActiveTab } = useTrips();
+  const target = trips.find((item) => item.id === deleteGroupId);
+  // Retain the visible copy while the panel returns to its trigger.
+  const [previous, setPrevious] = React.useState<Trip>();
+  if (target && target !== previous) setPrevious(target);
+  const trip = target ?? previous;
+  if (!trip) return null;
 
   return (
     <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
+      open={Boolean(target && isOwner(target))}
+      onOpenChange={(open) => { if (!open) setDeleteGroupId(null); }}
+      onAfterClose={() => setPrevious(undefined)}
       title={`Delete “${trip.name}”?`}
       description={`This permanently removes its itinerary (${trip.days.length} days) and ${trip.expenses.length} logged expenses.`}
       size="sm"
@@ -618,11 +597,13 @@ export function DeleteTripDialog({
               variant="destructive"
               icon={<TrashIcon size={14} />}
               onClick={() => {
-                deleteTrip(trip.id);
+                if (!target || !isOwner(target)) return;
+                deleteTrip(target.id);
+                if (activeTab === "expenses") setActiveTab("home");
                 close();
               }}
             >
-              Delete trip
+              Delete group
             </Button>
           </div>
         </div>

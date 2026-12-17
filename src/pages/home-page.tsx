@@ -2,6 +2,7 @@ import * as React from "react"
 import { ArrowDownLeftIcon } from "@/components/icons/arrow-down-left"
 import { ArrowUpRightIcon } from "@/components/icons/arrow-up-right"
 import { ChevronRightIcon } from "@/components/icons/chevron-right"
+import { TrashIcon } from "@/components/icons/trash"
 import { KeyIcon } from "@/components/icons/key"
 import { Button } from "@/components/button"
 import { EmptyState } from "@/components/empty-state"
@@ -32,6 +33,8 @@ import type { Trip } from "@/types/trip"
 export function HomePage() {
   const {
     trips,
+    isOwner,
+    setDeleteGroupId,
     currency,
     setActiveTripId,
     setActiveTab,
@@ -78,7 +81,6 @@ export function HomePage() {
     <div className="trekko-page">
       <PageHeader
         title="Groups"
-        description="See where you stand and keep trip expenses together."
         condense={false}
         className="trekko-hairline-heading"
         actions={[
@@ -127,7 +129,9 @@ export function HomePage() {
       <div className="trekko-home-columns">
         <section aria-labelledby="trip-groups">
           <div className="trekko-section-heading">
-            <h2 id="trip-groups">Trip groups</h2>
+            <h2 id="trip-groups">
+              Trip groups <span className="group-count">{groups.length}</span>
+            </h2>
             {groups.length > 0 && (
               <Button
                 variant="ghost"
@@ -160,47 +164,63 @@ export function HomePage() {
             ) : (
               <>
                 {groups.map(({ trip, ledger }) => (
-                  <Button
-                    variant="ghost"
-                    key={trip.id}
-                    type="button"
-                    className="trekko-list-row"
-                    onClick={() => openGroup(trip)}
-                  >
-                    <span className="trekko-tile-icon">
-                      {trip.heroImage ? (
-                        <img src={trip.heroImage} alt="" loading="lazy" />
-                      ) : (
-                        <CompassIcon />
-                      )}
-                    </span>
-                    <span className="trekko-row-copy">
-                      <strong>{trip.name}</strong>
-                      <small>
-                        {formatTripDateSpan(trip.startDate, trip.endDate)} ·{" "}
-                        {getActiveTripMembers(trip).length} members
-                        {trip.archived ? " · Archived" : ""}
-                      </small>
-                    </span>
-                    <span
-                      className={`trekko-row-amount ${ledger.selfNetBaseMinor > 0 ? "money-positive" : ledger.selfNetBaseMinor < 0 ? "money-negative" : ""}`}
+                  <div className="group-row" key={trip.id}>
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      className="trekko-list-row"
+                      onClick={() => openGroup(trip)}
                     >
-                      {ledger.selfNetBaseMinor ? (
-                        formatTripMoneyMinor(
-                          ledger.selfNetBaseMinor,
-                          ledger.baseCurrency,
-                          currency,
-                          { signed: true }
-                        )
-                      ) : (
-                        <small className="text-settled">Settled up</small>
+                      <span className="trekko-tile-icon">
+                        {trip.heroImage ? (
+                          <img src={trip.heroImage} alt="" loading="lazy" />
+                        ) : (
+                          <CompassIcon />
+                        )}
+                      </span>
+                      <span className="trekko-row-copy">
+                        <strong>{trip.name}</strong>
+                        <small>
+                          {formatTripDateSpan(trip.startDate, trip.endDate)}
+                          <span className="group-members">
+                            {getActiveTripMembers(trip).length} members
+                          </span>
+                          {trip.archived ? " · Archived" : ""}
+                        </small>
+                      </span>
+                      <span
+                        className={`trekko-row-amount ${ledger.selfNetBaseMinor > 0 ? "money-positive" : ledger.selfNetBaseMinor < 0 ? "money-negative" : ""}`}
+                      >
+                        {ledger.selfNetBaseMinor ? (
+                          formatTripMoneyMinor(
+                            ledger.selfNetBaseMinor,
+                            ledger.baseCurrency,
+                            currency,
+                            { signed: true }
+                          )
+                        ) : (
+                          <small className="text-settled">Settled up</small>
+                        )}
+                      </span>
+                      {!isOwner(trip) && (
+                        <ChevronRightIcon
+                          size={17}
+                          className="trekko-row-chevron"
+                        />
                       )}
-                    </span>
-                    <ChevronRightIcon
-                      size={17}
-                      className="trekko-row-chevron"
-                    />
-                  </Button>
+                    </Button>
+                    {isOwner(trip) && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="group-delete"
+                        aria-label={`Delete group ${trip.name}`}
+                        title="Delete group"
+                        icon={<TrashIcon size={16} />}
+                        onClick={() => setDeleteGroupId(trip.id)}
+                      />
+                    )}
+                  </div>
                 ))}
                 <Button
                   variant="ghost"

@@ -452,17 +452,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </main>
         </div>
       </Sidebar>
-      {activeTrip && (
-        <Button
-          variant="primary"
-          size="md"
-          className="trekko-mobile-add"
-          icon={<PlusIcon size={17} />}
-          onClick={addExpense}
-        >
-          Add expense
-        </Button>
-      )}
       <nav aria-label="Mobile navigation" className="trekko-mobile-nav">
         <LiquidTabs
           label="Workspace pages"
@@ -480,6 +469,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }))}
           className="bg-navigation"
         />
+        {activeTrip && (
+          <Button
+            variant="primary"
+            size="icon"
+            title="Add expense"
+            aria-label="Add expense"
+            className="trekko-mobile-add"
+            icon={<PlusIcon size={22} />}
+            onClick={addExpense}
+          />
+        )}
       </nav>
       <ShareInviteDialog
         trip={activeTrip}

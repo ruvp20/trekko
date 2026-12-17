@@ -4,24 +4,10 @@ import * as React from "react";
 import { MODAL_ROOT, SCRIM, useModal } from "./modal";
 import { EASE_DRAWER, INTERACTION_FOCUS, INTERACTION_PRESS, useInteractionReducedMotion } from "./ui-interaction-motion";
 
-/* ─────────────────────────────────────────────────────────
- * DIALOG: a decision that needs the whole screen
- *
- *   open     the page fades back under a veil of its own
- *            background (no blur); the panel rises 8px, out of a
- *            4px blur, from 0.96
- *   close    Escape, the ✕ or a press on the veil; it sinks back
- *            the way it came and focus returns to what opened it
- *   long     the body scrolls inside the panel; the page behind
- *            never moves
- *
- * The native <dialog>: focus stays inside, the page is inert,
- * and it sits above everything without z-index games.
- * ───────────────────────────────────────────────────────── */
-
 export interface DialogProps {
   open?: boolean;
   defaultOpen?: boolean;
+  onAfterClose?: () => void;
   onOpenChange?: (open: boolean) => void;
   /** A button that opens it. */
   trigger?: React.ReactElement<React.HTMLAttributes<HTMLElement>>;
@@ -44,6 +30,7 @@ export function Dialog({
   open: controlled,
   defaultOpen = false,
   onOpenChange,
+  onAfterClose,
   trigger,
   title,
   description,
@@ -61,7 +48,7 @@ export function Dialog({
     onOpenChange?.(next);
   };
   const close = () => setOpen(false);
-  const { dialog, mounted, shown } = useModal(open, close, 260);
+  const { dialog, mounted, shown } = useModal(open, close, reduced, onAfterClose);
   const titleId = React.useId();
   const descId = React.useId();
   const ease = EASE_DRAWER;
@@ -90,15 +77,6 @@ export function Dialog({
               className={`pointer-events-auto relative flex max-h-[min(85dvh,760px)] w-full flex-col rounded-[22px] border border-[var(--border-overlay)] bg-[var(--surface-dialog)] shadow-[var(--shadow-dialog)] outline-none ${className}`}
               style={{
                 maxWidth: WIDTH[size],
-                opacity: shown ? 1 : 0,
-                translate: shown || reduced ? "0 0" : "0 10px",
-                scale: shown || reduced ? "1" : "0.96",
-                filter: shown || reduced ? "blur(0px)" : "blur(4px)",
-                transition: reduced
-                  ? "opacity 180ms ease-out"
-                  : shown
-                    ? `opacity 260ms ${ease}, translate 440ms ${ease}, scale 440ms ${ease}, filter 260ms ${ease}`
-                    : `opacity 200ms ${ease}, translate 260ms ${ease}, scale 260ms ${ease}, filter 200ms ${ease}`,
               }}
             >
               <div className="flex items-start gap-4 px-6 pb-2 pt-5">

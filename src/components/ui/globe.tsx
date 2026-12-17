@@ -72,7 +72,7 @@ export function Globe({
             (dark.current ? [0.13, 0.13, 0.13] : [0.96, 0.96, 0.96])
           state.markerColor =
             config?.markerColor ??
-            (dark.current ? [0.42, 0.8, 0.6] : [0.125, 0.36, 0.26])
+            (dark.current ? [129 / 255, 205 / 255, 165 / 255] : [0.125, 0.36, 0.26])
           config?.onRender?.(state)
         },
       })

@@ -4,6 +4,7 @@ import { AppShell } from "@/components/planner/app-shell";
 import {
   AddExpenseDialog,
   CreateTripDialog,
+  DeleteTripDialog,
   JoinTripDialog,
   LoginDialog,
 } from "@/components/planner/modals";
@@ -37,18 +38,15 @@ class RenderErrorBoundary extends React.Component<
   }
 }
 
-const TAB_ORDER = ["home", "expenses", "trips", "people", "activity", "plan", "you"] as const;
-
 function ActiveScreen() {
   const { activeTab, activeTrip } = useTrips();
   const [prevTab, setPrevTab] = React.useState(activeTab);
   const [dir, setDir] = React.useState<"fwd" | "back">("fwd");
 
   if (activeTab !== prevTab) {
-    const prevIdx = TAB_ORDER.indexOf(prevTab);
-    const nextIdx = TAB_ORDER.indexOf(activeTab);
+    const returningToGroups = activeTab === "home" && (prevTab === "expenses" || prevTab === "trips");
     setPrevTab(activeTab);
-    setDir(nextIdx >= prevIdx ? "fwd" : "back");
+    setDir(returningToGroups ? "back" : "fwd");
   }
 
   React.useLayoutEffect(() => {
@@ -179,9 +177,10 @@ function AppContent() {
       )}
       <AddExpenseDialog />
       <CreateTripDialog />
+      <DeleteTripDialog />
       <JoinTripDialog />
       <LoginDialog />
-      <Toaster position="bottom-right" className="max-md:!bottom-[130px]" />
+      <Toaster position="bottom-right" className="max-md:!bottom-[calc(90px+env(safe-area-inset-bottom))]" />
     </>
   );
 }

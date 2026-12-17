@@ -76,7 +76,6 @@ export function ExpensesPage() {
     sessionNeedsReauth,
     setLoginModalOpen,
     currency: displayCurrency,
-    openAddExpense,
     setEditingExpense,
     setExpenseModalOpen,
     openSettleUp,
@@ -104,6 +103,7 @@ export function ExpensesPage() {
     setSimplifyDebtsPref,
     setCategoryBudget,
     isOwner,
+    setDeleteGroupId,
   } = useTrips()
 
   const [section, setSection] = React.useState<ExpenseSection>("expenses")
@@ -143,6 +143,7 @@ export function ExpensesPage() {
   const [activityMemberFilter, setActivityMemberFilter] = React.useState("all")
   const [activityDateFilter, setActivityDateFilter] = React.useState("all")
   const [activityLimit, setActivityLimit] = React.useState(50)
+  const [deleteOpen, setDeleteOpen] = React.useState(false)
   const [deleteTarget, setDeleteTarget] = React.useState<TripExpense | null>(
     null
   )
@@ -536,6 +537,14 @@ export function ExpensesPage() {
             onSelect: () =>
               toggleTripArchived(activeTrip.id, !activeTrip.archived),
           } as MenuEntry,
+          {
+            type: "item",
+            id: "delete-group",
+            label: "Delete group",
+            icon: <TrashIcon size={14} />,
+            destructive: true,
+            onSelect: () => setDeleteGroupId(activeTrip.id),
+          } as MenuEntry,
         ]
       : []),
   ]
@@ -585,7 +594,7 @@ export function ExpensesPage() {
         pendingSyncCount > 0) && (
         <div className="flex flex-col gap-2">
           {sessionNeedsReauth && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-pending/40 bg-elevated px-4 py-2.5 text-[12.5px]">
+            <div className="bg-elevated flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-pending/40 px-4 py-2.5 text-[12.5px]">
               <span className="font-medium text-pending">
                 Session token expired — sign in to resume syncing with
                 Cloudflare D1.
@@ -648,121 +657,126 @@ export function ExpensesPage() {
         </div>
       )}
 
-      <section className="trekko-group-hero">
-        {activeTrip.heroImage && (
-          <img
-            src={activeTrip.heroImage}
-            alt=""
-            className="trekko-group-cover"
-          />
-        )}
-        <div className="trekko-group-hero-inner">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="trekko-text-action"
-            icon={<ChevronLeftIcon size={16} />}
-            onClick={() => setActiveTab("home")}
-          >
-            All groups
-          </Button>
-          <div className="trekko-page-heading">
-            <div>
-              <h1>{activeTrip.name}</h1>
-              <div className="trekko-group-meta">
-                <span>
-                  <CalendarDaysIcon size={16} />
-                  {formatTripDateSpan(activeTrip.startDate, activeTrip.endDate)}
-                </span>
-                <span>
-                  <UsersIcon size={16} />
-                  {members.length} {members.length === 1 ? "member" : "members"}
-                </span>
-                {activeTrip.archived && (
-                  <Badge tone="neutral" size="sm">
-                    Archived
-                  </Badge>
-                )}
-              </div>
-            </div>
-            <DropdownMenu
-              label="Group settings"
-              align="end"
-              items={headerSettingsItems}
-              trigger={
-                <Button
-                  variant="outline"
-                  size="md"
-                  icon={<Settings2Icon size={17} />}
-                  aria-label="Group settings"
-                >
-                  Settings
-                </Button>
-              }
+      <div className="group-overview">
+        <section className="trekko-group-hero">
+          {activeTrip.heroImage && (
+            <img
+              src={activeTrip.heroImage}
+              alt=""
+              className="trekko-group-cover"
             />
-          </div>
-        </div>
-      </section>
-
-      <section className="trekko-group-summary" aria-label="Group balance">
-        <div>
-          <h2>Your balance</h2>
-          <p
-            className={`trekko-group-amount ${ledger.selfNetBaseMinor > 0 ? "money-positive" : ledger.selfNetBaseMinor < 0 ? "money-negative" : ""}`}
-          >
-            {ledger.selfNetBaseMinor === 0
-              ? firstTransfer
-                ? "Net balance is zero"
-                : "Settled up"
-              : `${ledger.selfNetBaseMinor > 0 ? "You’re owed" : "You owe"} ${formatTripMoneyMinor(Math.abs(ledger.selfNetBaseMinor), baseCurrency, displayCurrency)}`}
-          </p>
-          {selfTransfers.length > 0 && (
-            <details className="trekko-balance-details">
-              <summary>Who owes whom</summary>
-              <ul>
-                {selfTransfers.map((transfer) => {
-                  const outgoing = transfer.from.id === selfId
-                  return (
-                    <li key={`${transfer.from.id}:${transfer.to.id}`}>
-                      {outgoing
-                        ? `You owe ${transfer.to.name}`
-                        : `${transfer.from.name} owes you`}{" "}
-                      <strong>
-                        {formatTripMoneyMinor(
-                          transfer.amountMinor,
-                          baseCurrency,
-                          displayCurrency
-                        )}
-                      </strong>
-                    </li>
-                  )
-                })}
-              </ul>
-            </details>
           )}
-        </div>
-        <Button
-          variant="outline"
-          size="md"
-          icon={<ScaleIcon size={16} />}
-          disabled={activeTrip.members.length < 2}
-          onClick={() =>
-            openSettleUp(
-              firstTransfer
-                ? {
-                    fromMemberId: firstTransfer.from.id,
-                    toMemberId: firstTransfer.to.id,
-                    amountMinor: firstTransfer.amountMinor,
-                  }
-                : {}
-            )
-          }
-        >
-          Settle up
-        </Button>
-      </section>
+          <div className="trekko-group-hero-inner">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="trekko-text-action"
+              icon={<ChevronLeftIcon size={16} />}
+              onClick={() => setActiveTab("home")}
+            >
+              All groups
+            </Button>
+            <div className="trekko-page-heading">
+              <div>
+                <h1>{activeTrip.name}</h1>
+                <div className="trekko-group-meta">
+                  <span>
+                    <CalendarDaysIcon size={16} />
+                    {formatTripDateSpan(
+                      activeTrip.startDate,
+                      activeTrip.endDate
+                    )}
+                  </span>
+                  <span>
+                    <UsersIcon size={16} />
+                    {members.length}{" "}
+                    {members.length === 1 ? "member" : "members"}
+                  </span>
+                  {activeTrip.archived && (
+                    <Badge tone="neutral" size="sm">
+                      Archived
+                    </Badge>
+                  )}
+                </div>
+              </div>
+              <DropdownMenu
+                label="Group settings"
+                align="end"
+                items={headerSettingsItems}
+                trigger={
+                  <Button
+                    variant="outline"
+                    size="md"
+                    icon={<Settings2Icon size={17} />}
+                    aria-label="Group settings"
+                  >
+                    Settings
+                  </Button>
+                }
+              />
+            </div>
+          </div>
+        </section>
 
-      <div className="flex items-center justify-between gap-2">
+        <section className="trekko-group-summary" aria-label="Group balance">
+          <div>
+            <h2>Your balance</h2>
+            <p
+              className={`trekko-group-amount ${ledger.selfNetBaseMinor > 0 ? "money-positive" : ledger.selfNetBaseMinor < 0 ? "money-negative" : ""}`}
+            >
+              {ledger.selfNetBaseMinor === 0
+                ? firstTransfer
+                  ? "Net balance is zero"
+                  : "Settled up"
+                : `${ledger.selfNetBaseMinor > 0 ? "You’re owed" : "You owe"} ${formatTripMoneyMinor(Math.abs(ledger.selfNetBaseMinor), baseCurrency, displayCurrency)}`}
+            </p>
+            {selfTransfers.length > 0 && (
+              <details className="trekko-balance-details">
+                <summary>Who owes whom</summary>
+                <ul>
+                  {selfTransfers.map((transfer) => {
+                    const outgoing = transfer.from.id === selfId
+                    return (
+                      <li key={`${transfer.from.id}:${transfer.to.id}`}>
+                        {outgoing
+                          ? `You owe ${transfer.to.name}`
+                          : `${transfer.from.name} owes you`}{" "}
+                        <strong>
+                          {formatTripMoneyMinor(
+                            transfer.amountMinor,
+                            baseCurrency,
+                            displayCurrency
+                          )}
+                        </strong>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </details>
+            )}
+          </div>
+          <Button
+            variant="outline"
+            size="md"
+            icon={<ScaleIcon size={16} />}
+            disabled={activeTrip.members.length < 2}
+            onClick={() =>
+              openSettleUp(
+                firstTransfer
+                  ? {
+                      fromMemberId: firstTransfer.from.id,
+                      toMemberId: firstTransfer.to.id,
+                      amountMinor: firstTransfer.amountMinor,
+                    }
+                  : {}
+              )
+            }
+          >
+            Settle up
+          </Button>
+        </section>
+      </div>
+      <div className="group-tabs">
         <LiquidTabs
           label="Group views"
           size="md"
@@ -784,7 +798,7 @@ export function ExpensesPage() {
         />
       </div>
 
-      <div className="min-w-0">
+      <div className="min-w-0" key={showActivityFeed ? "activity" : section}>
         {section === "expenses" && (
           <div className={`${sectionTransitionClass} flex flex-col gap-4`}>
             {!showActivityFeed &&
@@ -1088,10 +1102,7 @@ export function ExpensesPage() {
                 }
                 action={
                   activeTrip.expenses.length === 0
-                    ? {
-                        label: "Add expense",
-                        onAction: () => openAddExpense(),
-                      }
+                    ? undefined
                     : {
                         label: "Clear search and filters",
                         onAction: () => {
@@ -1111,8 +1122,8 @@ export function ExpensesPage() {
                       {month.monthLabel}
                     </div>
                     {month.days.map((dayGroup) => (
-                      <div key={dayGroup.key} className="flex flex-col gap-2">
-                        <p className="px-1 text-xs text-muted-foreground">
+                      <div key={dayGroup.key} className="expense-day">
+                        <p className="text-xs font-medium text-muted-foreground">
                           {dayGroup.label}
                         </p>
                         {dayGroup.items.map((exp) => (
@@ -1128,7 +1139,10 @@ export function ExpensesPage() {
                             onEdit={handleEditExpense}
                             onDuplicate={duplicateExpense}
                             onRefund={recordRefundExpense}
-                            onRequestDelete={setDeleteTarget}
+                            onRequestDelete={(expense) => {
+                              setDeleteTarget(expense)
+                              setDeleteOpen(true)
+                            }}
                             onAddComment={addExpenseComment}
                             onEditComment={editExpenseComment}
                             onDeleteComment={deleteExpenseComment}
@@ -1226,10 +1240,9 @@ export function ExpensesPage() {
         onOpenChange={setInviteOpen}
       />
       <Dialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null)
-        }}
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        onAfterClose={() => setDeleteTarget(null)}
         title={
           deleteTarget ? `Delete “${deleteTarget.title}”?` : "Delete expense"
         }
@@ -1262,7 +1275,6 @@ export function ExpensesPage() {
                   if (deleteTarget) {
                     deleteExpense(deleteTarget.id)
                   }
-                  setDeleteTarget(null)
                   close()
                 }}
               >
