@@ -4,56 +4,19 @@ import * as React from "react"
 
 // Capture before React dismisses a menu or replaces a button. Safari does not
 // consistently focus buttons on pointer activation.
-type Origin = { element: HTMLElement; rect: DOMRect }
-let activation: Origin | undefined
+let lastTrigger: HTMLElement | null = null
 
-export function rememberModalOrigin(event: MouseEvent) {
-  const element =
+export function rememberModalTrigger(event: MouseEvent) {
+  const trigger =
     event.target instanceof Element
       ? event.target.closest<HTMLElement>(
           'button, [role="menuitem"], [role="button"], a'
         )
       : null
-  if (!element) return
-  const source = { element, rect: element.getBoundingClientRect() }
-  activation = source
+  lastTrigger = trigger
   window.setTimeout(() => {
-    if (activation === source) activation = undefined
+    if (lastTrigger === trigger) lastTrigger = null
   }, 250)
-}
-
-function panelFrames(panel: HTMLElement, origin?: Origin): Keyframe[] {
-  const bounds = panel.getBoundingClientRect()
-  const live = origin?.element.getBoundingClientRect()
-  const rect = live?.width ? live : origin?.rect
-  if (!rect || !bounds.width || !bounds.height) {
-    return [
-      { opacity: 0, transform: "scale(.95)" },
-      { opacity: 1, transform: "none" },
-    ]
-  }
-  const dx = rect.left + rect.width / 2 - bounds.left - bounds.width / 2
-  const dy = rect.top + rect.height / 2 - bounds.top - bounds.height / 2
-  const horizontal = Math.abs(dx) > Math.abs(dy)
-  const width = Math.min(0.55, rect.width / bounds.width)
-  const height = Math.min(0.35, rect.height / bounds.height)
-  // Tip the edge nearest the trigger away while the opposite edge unfurls.
-  const tilt = horizontal
-    ? `rotateY(${Math.sign(dx) * 32}deg)`
-    : `rotateX(${-Math.sign(dy) * 32}deg)`
-  const stretch = horizontal ? "scale(.68,.39)" : "scale(.39,.68)"
-  return [
-    {
-      opacity: 0,
-      transform: `translate(${dx}px,${dy}px) scale(${width},${height})`,
-    },
-    {
-      offset: 0.38,
-      opacity: 0.92,
-      transform: `translate(${dx * 0.54}px,${dy * 0.54}px) ${stretch} perspective(720px) ${tilt}`,
-    },
-    { opacity: 1, transform: "none" },
-  ]
 }
 
 export function useModal(
@@ -67,7 +30,6 @@ export function useModal(
   const [shown, setShown] = React.useState(false)
   const [prevOpen, setPrevOpen] = React.useState(open)
   const opener = React.useRef<HTMLElement | null>(null)
-  const origin = React.useRef<Origin | undefined>(undefined)
   const motion = React.useRef<Animation | null>(null)
   const close = React.useRef(onClose)
   const afterClose = React.useRef(onAfterClose)
@@ -94,52 +56,57 @@ export function useModal(
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null
-      origin.current =
-        activation ??
-        (focused?.matches('button, [role="button"]')
-          ? { element: focused, rect: focused.getBoundingClientRect() }
-          : undefined)
-      activation = undefined
-      opener.current = origin.current?.element.isConnected
-        ? origin.current.element
-        : focused
+      opener.current = lastTrigger?.isConnected ? lastTrigger : focused
+      lastTrigger = null
       el.showModal()
       panel.focus({ preventScroll: true })
     }
-    const duration = reduced ? 140 : open ? 320 : 240
-    if (surface.animate) {
-      const previous = motion.current
-      if (!open && previous?.playState === "running") {
-        previous.effect?.updateTiming({ fill: "both" })
-        previous.reverse()
-        previous.updatePlaybackRate(-1.5)
-      } else {
-        previous?.cancel()
-        const frames = reduced
-          ? [{ opacity: 0 }, { opacity: 1 }]
-          : panelFrames(surface, origin.current)
-        motion.current = surface.animate(frames, {
-          duration,
-          direction: open ? "normal" : "reverse",
-          easing: reduced ? "linear" : "cubic-bezier(.23,.6,.28,1)",
-          fill: open ? "none" : "both",
-        })
-      }
-    }
+    // Retarget an interrupted slide from its current position. Measure the resting
+    // panel after canceling the old animation so the exit clears the viewport.
+    const previous = motion.current
+    const interrupted = previous?.playState === "running"
+    const current = getComputedStyle(surface)
+    const snapshot = { transform: current.transform, opacity: current.opacity }
+    previous?.cancel()
+
+    const rest = { transform: "none", opacity: 1 }
+    const travel = Math.max(
+      0,
+      el.getBoundingClientRect().bottom - surface.getBoundingClientRect().top
+    )
+    const hidden = reduced
+      ? { transform: "none", opacity: 0 }
+      : { transform: `translateY(${travel}px)`, opacity: 1 }
+    const from = interrupted ? snapshot : open ? hidden : rest
+    const animation = surface.animate?.([from, open ? rest : hidden], {
+      duration: reduced ? 100 : open ? 280 : 210,
+      easing: open ? "cubic-bezier(.22,.72,.2,1)" : "cubic-bezier(.4,0,.8,.4)",
+      fill: open ? "none" : "forwards",
+    })
+    motion.current = animation ?? null
+
     if (open) {
       const frame = requestAnimationFrame(() => setShown(true))
       return () => cancelAnimationFrame(frame)
     }
-    const timer = window.setTimeout(() => {
+
+    const finish = () => {
       if (el.open) el.close()
-      afterClose.current?.()
-      motion.current = null
-      origin.current = undefined
       setMounted(false)
       setShown(false)
-      opener.current?.focus?.({ preventScroll: true })
-    }, duration)
-    return () => window.clearTimeout(timer)
+      motion.current = null
+      if (opener.current?.isConnected)
+        opener.current.focus({ preventScroll: true })
+      afterClose.current?.()
+    }
+    if (!animation) {
+      finish()
+      return
+    }
+    animation.onfinish = finish
+    return () => {
+      animation.onfinish = null
+    }
   }, [open, mounted, reduced])
 
   React.useEffect(() => {

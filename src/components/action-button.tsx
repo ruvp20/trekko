@@ -215,13 +215,14 @@ export function ActionButton({
     <>
       <button
         ref={btnRef}
+        data-button-tone={status === "error" ? "destructive" : variant}
         type="button"
         disabled={disabled}
         aria-disabled={busy || undefined}
         aria-busy={busy || undefined}
         onClick={handleClick}
         style={style}
-        className={`relative inline-flex select-none items-center justify-center whitespace-nowrap rounded-full font-medium cursor-pointer disabled:cursor-default aria-disabled:cursor-default disabled:opacity-45 ${s.height} ${toneClass} ${INTERACTION_PRESS} ${INTERACTION_FOCUS} ${className}`}
+        className={`trekko-button relative inline-flex select-none items-center justify-center whitespace-nowrap rounded-full font-medium cursor-pointer disabled:cursor-default aria-disabled:cursor-default disabled:opacity-45 ${s.height} ${toneClass} ${INTERACTION_PRESS} ${INTERACTION_FOCUS} ${className}`}
         {...props}
       >
         {/* The icon slot opens and closes; icons trade places through a blur. */}

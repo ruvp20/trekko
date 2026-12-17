@@ -108,6 +108,7 @@ export function ExpensesPage() {
 
   const [section, setSection] = React.useState<ExpenseSection>("expenses")
   const [sectionDir, setSectionDir] = React.useState<"fwd" | "back">("fwd")
+  const [leaveGroupId, setLeaveGroupId] = React.useState<string | null>(null)
   const [inviteOpen, setInviteOpen] = React.useState(false)
   const [showFilters, setShowFilters] = React.useState(false)
 
@@ -466,6 +467,9 @@ export function ExpensesPage() {
   }
 
   const ownerCanManage = isOwner(activeTrip)
+  const leavingMember = ownerCanManage ? undefined : activeTrip.members.find(
+    (member) => member.isSelf && member.status !== "left"
+  )
   const headerSettingsItems: MenuEntry[] = [
     {
       type: "item",
@@ -520,6 +524,16 @@ export function ExpensesPage() {
       icon: <PrinterIcon size={13} />,
       onSelect: handlePrintPdf,
     },
+    ...(leavingMember ? [
+      { type: "separator" } as MenuEntry,
+      {
+        type: "item",
+        id: "leave-group",
+        label: "Leave group",
+        destructive: true,
+        onSelect: () => setLeaveGroupId(activeTrip.id),
+      } as MenuEntry,
+    ] : []),
     ...(ownerCanManage
       ? [
           { type: "separator" } as MenuEntry,
@@ -1205,7 +1219,10 @@ export function ExpensesPage() {
               onReverseSettlement={reverseSettlement}
               onHydrateProof={hydrateSettlementProof}
               onSendReminder={sendPaymentReminder}
-              onMarkMemberLeft={markMemberLeft}
+              onMarkMemberLeft={(memberId) => {
+                if (memberId === leavingMember?.id) setLeaveGroupId(activeTrip.id)
+                else markMemberLeft(memberId)
+              }}
               onReactivateMember={reactivateMember}
               isOwner={isOwner(activeTrip)}
               isCloudAccount={authSession?.mode === "account"}
@@ -1234,6 +1251,21 @@ export function ExpensesPage() {
         )}
       </div>
 
+      <Dialog
+        open={Boolean(leavingMember && leaveGroupId === activeTrip.id)}
+        onOpenChange={(open) => { if (!open) setLeaveGroupId(null) }}
+        title={`Leave ${activeTrip.name}?`}
+        description="You’ll lose access to the group. Past expenses and balances will stay in the group’s history."
+        size="sm"
+      >
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => setLeaveGroupId(null)}>Cancel</Button>
+          <Button variant="destructive" onClick={() => {
+            if (leavingMember && leaveGroupId === activeTrip.id) markMemberLeft(leavingMember.id)
+            setLeaveGroupId(null)
+          }}>Leave group</Button>
+        </div>
+      </Dialog>
       <ShareInviteDialog
         trip={activeTrip}
         open={inviteOpen}

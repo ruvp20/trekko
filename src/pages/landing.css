@@ -1,112 +1,301 @@
+html:has(.trekko-landing) {
+  scroll-behavior: smooth;
+}
+
 .trekko-landing {
-  overflow: clip;
   background: var(--background);
   min-height: 100dvh;
+  overflow: clip;
 }
-.trekko-landing :is(header, footer),
-.trekko-landing nav {
+
+.landing-content,
+.landing-header {
+  width: min(1160px, calc(100% - 104px));
+  margin-inline: auto;
+}
+
+.landing-header,
+.landing-header nav,
+.hero-actions {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.trekko-landing :is(header, footer) {
-  width: min(1140px, 92%);
-  margin: auto;
-  min-height: 84px;
-  justify-content: space-between;
-}
-.trekko-landing footer {
-  border-top: 1px solid var(--border);
-}
-.trekko-landing footer > span:first-child {
-  margin-right: auto;
-  font: 700 26px var(--font-heading);
-}
-.travel-map {
+
+.landing-header {
   position: relative;
-  width: min(1000px, 104vw);
-  left: 50%;
-  translate: -50%;
-  height: min(445px, 51vw);
-  margin-top: 12px;
-  mask-image: linear-gradient(black 68%, transparent);
+  z-index: 2;
+  justify-content: space-between;
+  min-height: 76px;
+  border-bottom: 1px solid var(--border);
 }
+
+.landing-header .trekko-brand {
+  text-decoration: none;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.landing-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: clamp(570px, calc(100svh - 76px), 880px);
+  overflow: clip;
+  border-bottom: 1px solid var(--border);
+}
+
+.travel-hero {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  padding-block: 55px 85px;
+}
+
+.travel-hero button {
+  pointer-events: auto;
+}
+
+.travel-hero h1,
+.chapter-copy h2,
+.landing-invite h2 {
+  font-family: Inter, sans-serif;
+  font-weight: 650;
+  line-height: 1.02;
+  letter-spacing: -0.068em;
+  text-wrap: balance;
+}
+
+.travel-hero h1 {
+  font-size: clamp(57px, 7.2vw, 104px);
+}
+
+.travel-hero em,
+.chapter-copy em {
+  color: var(--primary);
+  font-style: normal;
+}
+
+.travel-hero p,
+.chapter-copy p,
+.product-features p {
+  color: var(--text-secondary);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.travel-hero p {
+  max-width: 360px;
+  margin: 24px 0;
+  font-size: 16px;
+}
+
+.hero-actions {
+  flex-wrap: wrap;
+}
+
+.travel-hero .hero-actions + button {
+  margin-top: 14px;
+}
+
+.travel-map {
+  position: absolute;
+  right: max(3.8%, calc((100% - 1330px) / 2));
+  top: 50%;
+  translate: 0 -50%;
+  width: min(58vw, 790px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+
+.travel-globe,
+.globe-halo,
+.globe-orbit {
+  grid-area: 1 / 1;
+}
+
 .travel-globe {
   width: 88%;
-  margin: -5% auto 0;
-  clip-path: circle(46%);
-  animation: rise 900ms var(--ease-out) both;
+  opacity: 0.88;
+  mix-blend-mode: multiply;
 }
+
+:root:not(.light) .trekko-landing .travel-globe {
+  mix-blend-mode: screen;
+}
+
+:root.light .trekko-landing .travel-globe {
+  mix-blend-mode: multiply;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .trekko-landing .travel-globe {
+    mix-blend-mode: multiply;
+  }
+}
+
 .travel-globe canvas[hidden] + svg {
   display: block;
 }
-.flight-line,
-.travel-ticket {
-  position: absolute;
+
+.globe-halo {
+  width: 73%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 72% 28%,
+    color-mix(in srgb, var(--primary) 24%, var(--background)),
+    var(--background) 67%
+  );
+  box-shadow:
+    inset -1px 1px 25px color-mix(in srgb, var(--primary) 27%, transparent),
+    0 0 84px color-mix(in srgb, var(--primary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
   pointer-events: none;
+}
+
+.globe-orbit {
+  width: 97%;
+  aspect-ratio: 1.48;
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent);
+  border-radius: 50%;
+  rotate: -26deg;
+  pointer-events: none;
+}
+
+.globe-location {
+  position: absolute;
+  right: 20%;
+  bottom: 25%;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 100px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.chapter-rail {
+  position: fixed;
+  z-index: 3;
+  right: 20px;
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  justify-items: end;
+}
+
+.chapter-rail a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.chapter-rail a::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--input);
+  border-radius: 50%;
+}
+
+.chapter-rail a span {
+  opacity: 0;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.chapter-rail a:is(:hover, :focus-visible, [aria-current]) span {
+  opacity: 1;
+}
+
+.chapter-rail a[aria-current]::after {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.demo-chapter,
+.tools-chapter {
+  padding-block: clamp(55px, 9vw, 130px);
+  border-bottom: 1px solid var(--border);
+}
+
+.demo-chapter {
+  display: grid;
+  grid-template-columns: minmax(0, 0.87fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10%;
+}
+
+.chapter-copy h2,
+.landing-invite h2 {
+  font-size: clamp(34px, 5.4vw, 74px);
+}
+
+.chapter-copy p {
+  max-width: 340px;
+  margin-top: 22px;
+}
+
+.product-features {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 38px;
+}
+
+.product-features article {
+  padding: 25px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--card);
+}
+
+.product-features svg {
   color: var(--primary);
 }
-.flight-line {
-  inset: 0;
-  width: 100%;
+
+.product-features h3 {
+  margin: 26px 0 5px;
+  font-size: 18px;
+  font-weight: 650;
 }
-.travel-ticket {
-  top: 28%;
-  left: 8%;
+
+.landing-invite {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 23px;
+  min-height: max(55svh, 290px);
+  padding-block: 50px;
+  text-align: center;
+}
+
+.trekko-landing footer {
   display: flex;
-  gap: 13px;
+  justify-content: space-between;
   align-items: center;
-  rotate: -7deg;
-  background: var(--card);
-  padding: 14px 21px 14px 15px;
-  border: 1px solid var(--border);
-  border-radius: 17px;
-  box-shadow: var(--shadow-dialog);
+  min-height: 80px;
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
   font-size: 13px;
 }
-.travel-ticket:last-child {
-  left: auto;
-  right: 9%;
-  top: 45%;
-  rotate: 7deg;
-}
-.travel-ticket svg {
-  width: 42px;
-  height: 42px;
-  padding: 10px;
-  border-radius: 50%;
-  background: var(--selected);
-}
-.travel-ticket div {
-  color: var(--text-secondary);
-}
-.travel-ticket b {
-  display: block;
+
+.trekko-landing footer a:first-child {
+  font: 700 24px var(--font-heading);
   color: var(--foreground);
-  font-size: 19px;
-  letter-spacing: -0.04em;
 }
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(10%) scale(0.88);
-  }
-}
-@supports (animation-timeline: scroll()) {
-  .travel-globe {
-    animation: unfold linear both;
-    animation-timeline: scroll();
-    animation-range: 0 420px;
-  }
-  @keyframes unfold {
-    from {
-      transform: translateY(1%) scale(0.96);
-    }
-    to {
-      transform: translateY(-5%) scale(1.08);
-    }
-  }
-}
+
 .demo-receipt button,
 .demo-receipt output {
   display: flex;
@@ -139,116 +328,6 @@
 .demo-receipt output b {
   color: var(--positive);
   font-size: 23px;
-}
-@media (max-width: 700px) {
-  .trekko-landing header {
-    min-height: 68px;
-  }
-  .trekko-landing nav {
-    gap: 3px;
-  }
-  .trekko-landing nav button:not(.theme-switch) {
-    padding-inline: 9px;
-    font-size: 12px;
-  }
-  .trekko-landing .trekko-brand {
-    font-size: 22px;
-  }
-  .trekko-landing .trekko-brand-mark {
-    margin-right: 5px;
-  }
-  .travel-map {
-    width: 115vw;
-    height: 66vw;
-    margin-top: 30px;
-  }
-  .travel-globe {
-    width: 110%;
-    margin: 0 0 0 -5%;
-  }
-  .travel-ticket {
-    scale: 0.72;
-    transform-origin: left;
-    left: 10%;
-    top: 31%;
-  }
-  .travel-ticket:last-child {
-    transform-origin: right;
-    right: 10%;
-    top: 53%;
-  }
-}
-@media (max-width: 360px) {
-  .trekko-landing .trekko-brand-mark {
-    display: none;
-  }
-  .travel-hero button {
-    padding-inline: 10px;
-  }
-  .trekko-landing footer {
-    gap: 4px;
-  }
-  .trekko-landing footer button {
-    padding-inline: 9px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .travel-globe {
-    animation: none;
-  }
-  html {
-    scroll-behavior: auto !important;
-  }
-}
-.product-hero,
-.product-features {
-  width: min(1140px, 92%);
-  margin: 48px auto 86px;
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  gap: 5%;
-}
-.travel-hero h1 {
-  font:
-    700 clamp(44px, 5.3vw, 69px)/1.06 Inter,
-    sans-serif;
-  letter-spacing: -0.068em;
-}
-.travel-hero em {
-  color: var(--primary);
-  font-family: var(--font-heading);
-}
-.hero-note,
-.hero-actions,
-.demo-title,
-.demo-summary,
-.demo-title span,
-.demo-receipt label,
-.demo-receipt label span {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.hero-note,
-.demo-title small {
-  color: var(--primary);
-  font-size: 14px;
-  font-weight: 600;
-}
-.hero-note {
-  margin-bottom: 22px;
-}
-.travel-hero p,
-.product-features p {
-  color: var(--text-secondary);
-  line-height: 1.6;
-  text-wrap: pretty;
-}
-.travel-hero p {
-  max-width: 465px;
-  margin: 24px 0 30px;
-  font-size: 18px;
 }
 .product-demo {
   position: relative;
@@ -323,72 +402,109 @@
 .demo-receipt button:hover {
   background: var(--hover);
 }
-.product-features {
-  grid-template-columns: repeat(3, 1fr);
-  border-top: 1px solid var(--border);
-  padding-top: 36px;
-  align-items: start;
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .travel-map {
+      animation: globe-drift linear both;
+      animation-timeline: scroll();
+      animation-range: 0 80svh;
+    }
+  }
+
+  @keyframes globe-drift {
+    to {
+      transform: translateY(14%) scale(1.13);
+    }
+  }
+
+  .chapter-rail a span {
+    transition: opacity 160ms ease;
+  }
 }
-.product-features svg {
-  color: var(--primary);
+
+@media (max-width: 950px) {
+  .chapter-rail {
+    display: none;
+  }
+  .landing-content,
+  .landing-header {
+    width: calc(100% - 44px);
+  }
 }
-.product-features h2 {
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  margin: 14px 0 5px;
-}
-@media (max-width: 850px) {
-  .product-hero,
-  .product-features {
-    max-width: 530px;
-    grid-template-columns: 100%;
-    gap: 36px;
-    margin: 36px auto 52px;
+
+@media (max-width: 700px) {
+  .landing-content,
+  .landing-header {
+    width: calc(100% - 32px);
+  }
+  .landing-header {
+    min-height: 65px;
+  }
+  .landing-header nav {
+    gap: 4px;
+  }
+  .landing-header nav button:not(.theme-switch) {
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+  .landing-header .trekko-brand {
+    font-size: 22px;
+  }
+  .landing-header .trekko-brand-mark {
+    display: none;
+  }
+  .landing-hero {
+    display: grid;
+    min-height: auto;
+  }
+  .travel-hero {
+    grid-row: 1;
+    padding-block: 49px 0;
   }
   .travel-hero h1 {
-    font-size: clamp(38px, 10.9vw, 64px);
+    font-size: clamp(38px, 10.9vw, 76px);
   }
   .travel-hero p {
-    font-size: 16px;
-    margin: 16px 0 22px;
+    margin-block: 16px 21px;
   }
-  .hero-note {
-    margin-bottom: 14px;
-  }
-  .hero-actions button {
+  .hero-actions > button {
+    min-height: 44px;
     padding-inline: 12px;
-    font-size: 14px;
+    font-size: 13px;
+  }
+  .travel-map {
+    position: relative;
+    top: auto;
+    right: auto;
+    translate: none;
+    width: min(100%, 490px);
+    justify-self: center;
+    margin-block: -5px -15px;
+  }
+  .demo-chapter,
+  .product-features {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
   }
   .product-demo {
-    padding: 15px;
+    padding: 14px;
     gap: 12px;
   }
   .demo-summary {
-    padding: 14px;
+    padding: 12px;
   }
-  .product-features article {
-    padding-left: 40px;
-    position: relative;
+  .product-features {
+    gap: 10px;
+    margin-top: 24px;
   }
-  .product-features svg {
-    position: absolute;
-    left: 0;
-    top: 3px;
-  }
-  .product-features h2 {
-    margin-top: 0;
+  .product-features h3 {
+    margin-top: 14px;
   }
 }
-@media (max-width: 365px) {
-  .hero-actions button {
-    padding-inline: 9px;
-    font-size: 13px;
-  }
-  .demo-receipt label span:first-child svg {
-    display: none;
-  }
-  .demo-summary {
-    padding: 10px;
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.trekko-landing) {
+    scroll-behavior: auto;
   }
 }

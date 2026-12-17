@@ -18,6 +18,7 @@ import { SegmentedControl } from "@/components/segmented-control";
 import { Select } from "@/components/select";
 import { CURRENCIES } from "@/data/constants";
 import { formatMoney } from "@/lib/trip-math";
+import { APPEARANCE_ACCENTS, useAppearanceAccent } from "@/lib/appearance-accent";
 import { useTheme, type ThemePreference } from "@/lib/theme";
 import { useTrips } from "@/context/trip-context";
 import type { CurrencyCode } from "@/types/trip";
@@ -46,6 +47,7 @@ export function YouPage() {
   } = useTrips();
   const { theme, resolvedTheme, isDark, setTheme } = useTheme();
 
+  const [accent, setAccent] = useAppearanceAccent();
   const [confirmClear, setConfirmClear] = React.useState(false);
   const totalDays = React.useMemo(
     () => trips.reduce((acc, t) => acc + t.days.length, 0),
@@ -176,6 +178,20 @@ export function YouPage() {
               />
             </div>
 
+            <div className="grid gap-2 border-b border-border py-1 pb-4">
+              <span className="text-[13.5px] font-semibold">Accent color</span>
+              <SegmentedControl
+                label="Accent color"
+                size="sm"
+                value={accent}
+                onValueChange={setAccent}
+                options={APPEARANCE_ACCENTS.map(({ value, label, color }) => ({
+                  value,
+                  label,
+                  icon: <span aria-hidden="true" className="size-2.5 rounded-full" style={{ backgroundColor: color }} />,
+                }))}
+              />
+            </div>
             <div className="flex items-center justify-between gap-4 border-b border-border pb-4">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
@@ -193,6 +209,7 @@ export function YouPage() {
               <div className="w-32 shrink-0">
                 <Select
                   label="Default currency"
+                  mobileDrawer={false}
                   hideLabel
                   size="sm"
                   value={currency}

@@ -1090,6 +1090,7 @@ function ExpenseEditorBody({
         <div className="min-w-0">
           <Select
             label="Currency"
+            mobileDrawer={false}
             value={originalCurrency}
             onValueChange={(v) => handleCurrencyChange(v as CurrencyCode)}
             options={Object.values(CURRENCIES).map((c) => ({

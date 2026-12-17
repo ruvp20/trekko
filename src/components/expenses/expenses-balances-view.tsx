@@ -692,10 +692,9 @@ export function ExpensesBalancesView({
         onOpenChange={(o) => {
           if (!o) setSelectedMember(null);
         }}
-        side="right"
+        side="bottom"
         title={selectedMember ? `You & ${selectedMember.name}` : "Member relationship"}
         description="Direct shared bills, confirmed repayments, and current net standing."
-        width={440}
       >
         {selectedMember && bilateralDetail && (
           <div className="flex flex-col gap-4">

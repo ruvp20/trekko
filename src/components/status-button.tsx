@@ -136,6 +136,7 @@ export function StatusButton({
     <>
       <button
         ref={ref}
+        data-button-tone={status === "error" ? "destructive" : variant}
         type="button"
         aria-busy={busy || undefined}
         aria-disabled={busy || undefined}
@@ -143,7 +144,7 @@ export function StatusButton({
           if (busy) return e.preventDefault();
           onClick?.(e);
         }}
-        className={`cursor-pointer disabled:cursor-default aria-disabled:cursor-default inline-flex items-center justify-center whitespace-nowrap rounded-full font-medium transition-[background-color,color,box-shadow,scale,padding] duration-300 active:scale-[0.97] motion-reduce:active:scale-100 ${
+        className={`trekko-button cursor-pointer disabled:cursor-default aria-disabled:cursor-default inline-flex items-center justify-center whitespace-nowrap rounded-full font-medium transition-[background-color,color,box-shadow,scale,padding] duration-300 active:scale-[0.97] motion-reduce:active:scale-100 ${
           sm ? `h-7 text-[12px] ${variant === "ghost" ? "px-2.5" : "px-3"}` : "h-9 px-4 text-[13px]"
         } ${FOCUS} ${tone} ${className}`}
         {...props}

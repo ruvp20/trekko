@@ -353,8 +353,9 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
                 <stop ref={toStopRef} offset="1" stopColor={colorOf(activeTab)} />
               </linearGradient>
               <linearGradient id={sheenId} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0" stopColor="white" stopOpacity="0.12" />
+                <stop offset="0" stopColor="white" stopOpacity={isDock ? 0.27 : 0.12} />
                 <stop offset="0.5" stopColor="white" stopOpacity="0" />
+                {isDock && <stop offset="1" stopColor="black" stopOpacity="0.26" />}
               </linearGradient>
             </defs>
             <path ref={pathRef} fill={`url(#${flowId})`} />

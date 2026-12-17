@@ -298,6 +298,7 @@ function SettleUpFormBody({
         </div>
         <Select
           label="Currency"
+            mobileDrawer={false}
           value={payCurrency}
           onValueChange={(v) => handleCurrencyChange(v as CurrencyCode)}
           options={Object.values(CURRENCIES).map((c) => ({

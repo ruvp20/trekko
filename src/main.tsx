@@ -2,12 +2,14 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./index.css";
-import { rememberModalOrigin } from "./components/modal";
+import { rememberModalTrigger } from "./components/modal";
 import App from "./App.tsx";
+import { initializeAppearanceAccent } from "./lib/appearance-accent";
 import { initializeTheme } from "./lib/theme.ts";
 
 initializeTheme();
-document.addEventListener("click", rememberModalOrigin, true);
+initializeAppearanceAccent();
+document.addEventListener("click", rememberModalTrigger, true);
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {

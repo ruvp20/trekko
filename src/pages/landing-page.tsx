@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   ArrowRight,
   ArrowDown,
@@ -6,12 +6,8 @@ import {
   Wallet,
   Users,
   CalendarDays,
-  CheckCircle2,
   ReceiptText,
   Check,
-  Coffee,
-  Plane,
-  TrainFront,
 } from "lucide-react"
 import { AvatarGroup } from "@/components/avatar"
 import { SegmentedControl } from "@/components/segmented-control"
@@ -67,6 +63,7 @@ function SplitDemo() {
   return (
     <section
       id="demo"
+      tabIndex={-1}
       className="product-demo"
       aria-label="Interactive trip demo"
     >
@@ -237,8 +234,47 @@ function SplitDemo() {
   )
 }
 
+const chapters = [
+  { id: "welcome", label: "Overview" },
+  { id: "try-trekko", label: "Live demo" },
+  { id: "trip-tools", label: "Features" },
+  { id: "get-started", label: "Get started" },
+] as const
+
+function ChapterRail() {
+  const [active, setActive] = useState<string>(chapters[0].id)
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.find((entry) => entry.isIntersecting)
+        if (visible) setActive(visible.target.id)
+      },
+      { rootMargin: "-45% 0px -45% 0px" }
+    )
+    for (const { id } of chapters) {
+      const section = document.getElementById(id)
+      if (section) observer.observe(section)
+    }
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <nav className="chapter-rail" aria-label="On this page">
+      {chapters.map(({ id, label }) => (
+        <a
+          key={id}
+          href={`#${id}`}
+          aria-current={active === id ? "location" : undefined}
+        >
+          <span>{label}</span>
+        </a>
+      ))}
+    </nav>
+  )
+}
+
 export function LandingPage({ preview = false }: { preview?: boolean }) {
-  const returnToApp = () => window.location.assign("/")
   const {
     setLoginModalOpen,
     setJoinModalOpen,
@@ -247,165 +283,168 @@ export function LandingPage({ preview = false }: { preview?: boolean }) {
     promptInstallPWA,
     pendingJoinCode,
   } = useTrips()
+  const enterApp = preview
+    ? () => window.location.assign("/")
+    : continueLocalOffline
+  const entryLabel = preview ? "Open app" : "Start offline"
+
+  function showDemo() {
+    const demo = document.getElementById("demo")
+    demo?.focus({ preventScroll: true })
+    demo?.scrollIntoView({
+      block: "center",
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    })
+  }
+
   return (
     <div className="trekko-landing">
-      <header>
-        <span className="trekko-brand !cursor-default !self-auto">
+      <header className="landing-header">
+        <a href="#welcome" className="trekko-brand">
           <span className="trekko-brand-mark">
             <CompassIcon />
           </span>
           trekko<span>.</span>
-        </span>
-        <nav aria-label="Get started">
+        </a>
+        <nav aria-label="Account access">
           <ThemeToggle />
           {preview ? (
-            <Button variant="outline" onClick={returnToApp}>
-              Open app
+            <Button variant="outline" onClick={enterApp}>
+              {entryLabel}
             </Button>
           ) : (
             <>
-              <Button variant="ghost" onClick={() => setJoinModalOpen(true)}>
+              <Button variant="outline" onClick={() => setJoinModalOpen(true)}>
                 Join by code
               </Button>
-              <Button variant="outline" onClick={() => setLoginModalOpen(true)}>
+              <Button variant="primary" onClick={() => setLoginModalOpen(true)}>
                 Sign in
               </Button>
             </>
           )}
         </nav>
       </header>
+      <ChapterRail />
       <main>
-        <div className="product-hero">
-          <section className="travel-hero">
-            <div className="hero-note">
-              <CheckCircle2 size={16} /> Free to use · Works offline
-            </div>
-            {pendingJoinCode && (
-              <button
-                className="mb-4 cursor-pointer text-primary"
-                onClick={() => setLoginModalOpen(true)}
-              >
-                Sign in to join {pendingJoinCode} →
-              </button>
-            )}
+        <section id="welcome" className="landing-hero">
+          <div className="travel-map" aria-hidden="true">
+            <div className="globe-orbit" />
+            <div className="globe-halo" />
+            <Globe className="travel-globe" />
+            <span className="globe-location">
+              <MapPin size={13} /> Next trip: Goa
+            </span>
+          </div>
+          <div className="landing-content travel-hero">
             <h1>
-              One trip.
+              Go somewhere.
               <br />
-              One shared <em>tab.</em>
+              <em>Go together.</em>
             </h1>
             <p>
-              Plan each day, split expenses and track who owes what. Trekko
-              keeps the whole group on the same page, even offline.
+              Plan the trip, share the costs and settle up as you go. Everything
+              stays with the group, even when you’re offline.
             </p>
             <div className="hero-actions">
               <Button
                 size="lg"
                 trailingIcon={<ArrowRight size={17} />}
-                onClick={preview ? returnToApp : continueLocalOffline}
+                onClick={enterApp}
               >
-                {preview ? "Open app" : "Start offline"}
+                {entryLabel}
               </Button>
               <Button
                 size="lg"
-                variant="secondary"
+                variant="outline"
                 trailingIcon={<ArrowDown size={16} />}
-                onClick={() => {
-                  const demo = document.getElementById("demo")
-                  const field = demo?.querySelector("input")
-                  const target =
-                    field ??
-                    demo?.querySelector<HTMLButtonElement>(
-                      "button[aria-pressed]"
-                    )
-                  target?.focus({ preventScroll: true })
-                  field?.select()
-                  demo?.scrollIntoView({
-                    block: "center",
-                    behavior: window.matchMedia(
-                      "(prefers-reduced-motion: reduce)"
-                    ).matches
-                      ? "instant"
-                      : "smooth",
-                  })
-                }}
+                onClick={showDemo}
               >
                 Try live demo
               </Button>
             </div>
-          </section>
-          <SplitDemo />
-        </div>
-        <section className="product-features" aria-label="What Trekko does">
-          <article>
-            <Wallet />
-            <h2>Split your way</h2>
-            <p>
-              Divide a bill equally, by shares, by percentage or item by item.
-            </p>
-          </article>
-          <article>
-            <Users />
-            <h2>Settle up</h2>
-            <p>
-              See who owes whom and record partial payments as they come in.
-            </p>
-          </article>
-          <article>
-            <CalendarDays />
-            <h2>Plan each day</h2>
-            <p>
-              Order your stops, share packing lists and link spending to the
-              itinerary.
-            </p>
-          </article>
+            {pendingJoinCode && (
+              <Button variant="link" onClick={() => setLoginModalOpen(true)}>
+                Sign in to join {pendingJoinCode} →
+              </Button>
+            )}
+          </div>
         </section>
-        <div className="travel-map">
-          <Globe className="travel-globe" />
-          <svg className="flight-line" viewBox="0 0 960 375" aria-hidden>
-            <path
-              d="M110 170 C230 -30 380 280 685 87 S880 142 825 227"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeDasharray="6 7"
-              fill="none"
-            />
-            <Plane
-              x="661"
-              y="66"
-              width="45"
-              height="45"
-              fill="currentColor"
-              strokeWidth="1"
-              transform="rotate(12 684 88)"
-            />
-          </svg>
-          <div className="travel-ticket">
-            <TrainFront />
-            <div>
-              Train to Goa<b>₹1,800</b>
-            </div>
-          </div>
-          <div className="travel-ticket">
-            <Coffee />
-            <div>
-              Beach café<b>₹640</b>
-            </div>
-          </div>
-        </div>
-      </main>
-      <footer>
-        <span>trekko.</span>
-        {canInstallPWA && (
-          <Button variant="outline" onClick={() => void promptInstallPWA()}>
-            Install app
-          </Button>
-        )}
-        <Button
-          variant="primary"
-          onClick={preview ? returnToApp : continueLocalOffline}
+        <section
+          id="try-trekko"
+          className="landing-content demo-chapter"
+          aria-labelledby="demo-heading"
         >
-          {preview ? "Open app" : "Start offline"}
-        </Button>
+          <div className="chapter-copy">
+            <h2 id="demo-heading">
+              One weekend.
+              <br />
+              <em>One shared tab.</em>
+            </h2>
+            <p>
+              Try a sample trip to Goa. Change the dinner bill, mark a repayment
+              or check off a stop on the itinerary.
+            </p>
+          </div>
+          <SplitDemo />
+        </section>
+        <section
+          id="trip-tools"
+          className="landing-content tools-chapter"
+          aria-labelledby="tools-heading"
+        >
+          <div className="chapter-copy">
+            <h2 id="tools-heading">From the first plan to the last payment.</h2>
+          </div>
+          <div className="product-features">
+            <article>
+              <CalendarDays />
+              <h3>Plan each day</h3>
+              <p>
+                Arrange stops, share packing lists and connect spending to the
+                itinerary.
+              </p>
+            </article>
+            <article>
+              <Wallet />
+              <h3>Split your way</h3>
+              <p>
+                Divide bills equally, by shares, by percentage or item by item.
+              </p>
+            </article>
+            <article>
+              <Users />
+              <h3>Settle up</h3>
+              <p>See who owes whom and record full or partial repayments.</p>
+            </article>
+          </div>
+        </section>
+        <section id="get-started" className="landing-content landing-invite">
+          <h2>Where are you headed next?</h2>
+          <div className="hero-actions">
+            <Button
+              size="lg"
+              onClick={enterApp}
+              trailingIcon={<ArrowRight size={16} />}
+            >
+              {entryLabel}
+            </Button>
+            {canInstallPWA && (
+              <Button
+                size="lg"
+                variant="outline"
+                onClick={() => void promptInstallPWA()}
+              >
+                Install app
+              </Button>
+            )}
+          </div>
+        </section>
+      </main>
+      <footer className="landing-content">
+        <a href="#welcome">trekko.</a>
+        <a href="#welcome">Back to top ↑</a>
       </footer>
     </div>
   )

@@ -54,8 +54,7 @@
   z-index: 30;
   padding-top: env(safe-area-inset-top);
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--background) 96%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--background);
 }
 .trekko-topbar-inner {
   max-width: 1180px;
@@ -757,8 +756,7 @@
 .group-tabs {
   min-width: 0;
 }
-.group-tabs > div,
-.trekko-mobile-nav > div {
+.group-tabs > div {
   background: var(--navigation);
   box-shadow: none;
 }
@@ -1313,17 +1311,70 @@
 }
 @media (max-width: 767px) {
   .trekko-mobile-nav {
-    border-radius: 32px;
-    background: var(--card);
-    box-shadow:
-      0 6px 26px #0002,
-      0 1px 3px #0001;
+    inset-inline: 8px;
+    padding: 4px;
+    gap: 4px;
+    border-radius: 999px;
+    background: var(--navigation);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.1);
   }
-  .trekko-mobile-nav > div {
-    border-radius: 32px;
-    background: transparent;
+
+  .trekko-destinations {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
+
+  .trekko-destinations button {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 3px;
+    height: 52px;
+    border-radius: 999px;
+    font-size: clamp(10px, 2.85vw, 13px);
+    line-height: 1.15;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .trekko-destinations button[aria-current="page"] {
+    background: light-dark(#141a16, #e7ece8);
+    color: light-dark(#fff, #171b18);
+  }
+
   .trekko-mobile-add {
+    flex: 0 0 44px;
+    height: 44px;
+    margin: 0 3px 0 0;
     border-radius: 50%;
   }
+}
+
+:root:is([data-appearance-accent="forest"], :not([data-appearance-accent])) {
+  --button-plate: light-dark(var(--appearance-accent), var(--sage-plate));
+  --primary: light-dark(var(--appearance-accent), var(--sage-ink));
+}
+
+.trekko-button:is([data-button-tone="primary"], [data-button-tone="brand"]):not(
+    :disabled,
+    [aria-disabled="true"]
+  ) {
+  background: var(--button-plate);
+  color: white;
+}
+
+.trekko-button:active {
+  scale: 1;
+}
+
+.trekko-balance,
+.repay-summary {
+  background: light-dark(var(--appearance-accent), var(--accent-shade));
+}
+
+.trekko-command-field:focus-within {
+  border-bottom-color: var(--primary);
 }

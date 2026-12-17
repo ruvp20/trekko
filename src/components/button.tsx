@@ -257,7 +257,8 @@ export function Button({
         aria-disabled={isInert ? true : undefined}
         aria-busy={isBusy ? true : undefined}
         onClick={handleClick}
-        className={`relative inline-flex items-center justify-center font-medium select-none whitespace-nowrap cursor-pointer rounded-full disabled:cursor-default disabled:bg-elevated disabled:text-muted-foreground ${variant === "link" ? "transition-colors" : INTERACTION_PRESS} ${FOCUS} ${
+        data-button-tone={currentStatus === "error" ? "destructive" : variant}
+        className={`trekko-button relative inline-flex items-center justify-center font-medium select-none whitespace-nowrap cursor-pointer rounded-full disabled:cursor-default disabled:bg-elevated disabled:text-muted-foreground ${variant === "link" ? "transition-colors" : INTERACTION_PRESS} ${FOCUS} ${
           toneClass
         } ${cfg.height} ${cfg.padding} ${cfg.fontSize} ${className}`}
         {...props}

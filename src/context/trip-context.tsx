@@ -497,12 +497,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const lastCloudPollRef = React.useRef<number>(0);
   const mutationEpochRef = React.useRef<number>(0);
   const tripsRef = React.useRef(state.trips);
-  const activeTripIdRef = React.useRef(state.activeTripId);
   const activeWorkspaceKeyRef = React.useRef<string | null>(activeWorkspaceKey);
   React.useEffect(() => {
     tripsRef.current = state.trips;
-    activeTripIdRef.current = state.activeTripId;
-  }, [state.trips, state.activeTripId]);
+  }, [state.trips]);
 
   const isAuthenticated = Boolean(authSession) || isStandalonePWA;
   const isCloudAccount = authSession?.mode === "account";
@@ -887,9 +885,13 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     };
   }, [drainSyncQueue, pullCloudWorkspace, requesterIdentity, urlInviteTrip]);
 
+  const visibleTrips = React.useMemo(
+    () => state.trips.filter((trip) => !trip.members.some((member) => member.isSelf && member.status === "left")),
+    [state.trips]
+  );
   const activeTrip = React.useMemo(
-    () => state.trips.find((t) => t.id === state.activeTripId) ?? state.trips[0] ?? null,
-    [state.trips, state.activeTripId]
+    () => visibleTrips.find((trip) => trip.id === state.activeTripId) ?? visibleTrips[0] ?? null,
+    [visibleTrips, state.activeTripId]
   );
 
   const broadcastTrip = React.useCallback(
@@ -931,12 +933,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const mutateActiveTrip = React.useCallback(
     (updater: (trip: Trip) => Trip) => {
-      const targetId = activeTripIdRef.current ?? tripsRef.current[0]?.id;
+      const targetId = activeTrip?.id;
       if (!targetId) return;
       const updatedTrip = commitTripUpdate(targetId, updater);
       if (updatedTrip) broadcastTrip(updatedTrip);
     },
-    [broadcastTrip, commitTripUpdate]
+    [activeTrip?.id, broadcastTrip, commitTripUpdate]
   );
 
   const setActiveTripId = React.useCallback((id: string) => {
@@ -2557,6 +2559,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       if (!activeTrip) return;
       const target = activeTrip.members.find((m) => m.id === memberId);
       if (!target || target.status === "left") return;
+      if (target.isSelf && isOwner(activeTrip)) {
+        toast.error("The group owner must keep ownership of the group");
+        return;
+      }
       if (!isOwner(activeTrip) && !target.isSelf) {
         toast.error("Only the trip owner can remove other members");
         return;
@@ -2578,7 +2584,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         ),
         activityLogs: [log, ...(trip.activityLogs ?? [])],
       }));
-      toast(`${target.name} marked left · Past expenses & balances preserved`);
+      if (target.isSelf) {
+        setActiveTab("home");
+        toast.success(`Left “${activeTrip.name}”`);
+      } else {
+        toast(`${target.name} marked left · Past expenses & balances preserved`);
+      }
     },
     [activeTrip, isOwner, mutateActiveTrip]
   );
@@ -2931,7 +2942,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   }, [installEvent]);
 
   const value: TripContextValue = {
-    trips: state.trips,
+    trips: visibleTrips,
     activeTrip,
     activeTab,
     setActiveTab,

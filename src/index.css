@@ -179,27 +179,33 @@
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
     color-scheme: light dark;
-    --background: light-dark(#E9EBE9, #0A0E0B);
-    --card: light-dark(#FDFDFC, #172019);
-    --elevated: light-dark(#F5F6F5, #202C23);
-    --hover: light-dark(#E9EFEA, #2B392E);
-    --border: light-dark(#E3E7E4, #243029);
-    --surface-field: light-dark(#FAFAFA, #0A0E0B);
-    --input: light-dark(#858585, #83838E);
-    --foreground: light-dark(#131A15, #E7EEE9);
-    --text-secondary: light-dark(#646D67, #9BA69F);
-    --text-muted: light-dark(#737373, #8D9891);
-    --primary: light-dark(#1D7347, #86D6A8);
+    --background: light-dark(#E9EBE9, #171717);
+    --card: light-dark(#FDFDFC, #202020);
+    --elevated: light-dark(#F5F6F5, #272727);
+    --hover: light-dark(#E9EFEA, #303230);
+    --border: light-dark(#E3E7E4, #363936);
+    --surface-field: light-dark(#FAFAFA, #171717);
+    --input: light-dark(#858585, #7B847D);
+    --foreground: light-dark(#131A15, #EDF1ED);
+    --text-secondary: light-dark(#646D67, #B6BDB7);
+    --text-muted: light-dark(#737373, #9DA79E);
+    --appearance-accent: #1D7347;
+    --accent-deep: color-mix(in srgb, var(--appearance-accent) 46%, black);
+    --accent-shade: color-mix(in srgb, var(--appearance-accent) 76%, black);
+    --accent-soft: color-mix(in oklab, var(--appearance-accent) 60%, white);
+    --sage-ink: #B1D0B8;
+    --sage-plate: #38674F;
+    --button-plate: light-dark(var(--appearance-accent), var(--accent-shade));
+    --primary: light-dark(var(--appearance-accent), var(--accent-soft));
     --primary-foreground: light-dark(#FFFFFF, #142719);
-    --selected: light-dark(#CDEEDB, #284A35);
-    --dock-active: light-dark(#131A15, #CDEEDB);
-    --dock-ink: light-dark(#FDFDFC, #131A15);
-    --navigation: light-dark(#FDFDFC, #172019);
-    --positive: light-dark(#21643F, #86D6A8);
-    --negative: light-dark(#C23B3B, #F39191);
-    --pending: light-dark(#805B16, #F0B45A);
-    --balance-card: light-dark(#1D7347, #21392C);
-    --balance-card-foreground: light-dark(#FFFFFF, #E7EEE9);
+    --selected: color-mix(in oklab, var(--appearance-accent) 18%, var(--card));
+    --dock-active: var(--button-plate);
+    --navigation: light-dark(#FDFDFC, #202020);
+    --positive: light-dark(#21643F, #B1D0B8);
+    --negative: light-dark(#C23B3B, #F2A49B);
+    --pending: light-dark(#805B16, #EBC77C);
+    --balance-card: var(--accent-shade);
+    --balance-card-foreground: light-dark(#FFFFFF, #EDF1ED);
     --card-foreground: var(--foreground);
     --popover: var(--elevated);
     --popover-foreground: var(--foreground);
@@ -499,21 +505,7 @@
 }
 
 .trekko-card-hover {
-  transition:
-    transform 240ms var(--ease-drawer),
-    box-shadow 240ms var(--ease-drawer),
-    border-color 200ms ease,
-    background-color 200ms ease;
-}
-
-.trekko-card-hover:active {
-  transform: scale(0.988);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .trekko-card-hover:hover {
-    transform: translate3d(0, -1.5px, 0);
-  }
+  transition: border-color 160ms ease, background-color 160ms ease;
 }
 
 .trekko-letter {

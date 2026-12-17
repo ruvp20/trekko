@@ -42,7 +42,12 @@ export function HomePage() {
     setJoinModalOpen,
   } = useTrips()
   const groups = React.useMemo(
-    () => trips.map((trip) => ({ trip, ledger: computeFinancialLedger(trip) })),
+    () =>
+      trips.map((trip) => ({
+        trip,
+        ledger: computeFinancialLedger(trip),
+        memberCount: getActiveTripMembers(trip).length,
+      })),
     [trips]
   )
   const activity = React.useMemo(
@@ -163,7 +168,7 @@ export function HomePage() {
               />
             ) : (
               <>
-                {groups.map(({ trip, ledger }) => (
+                {groups.map(({ trip, ledger, memberCount }) => (
                   <div className="group-row" key={trip.id}>
                     <Button
                       variant="ghost"
@@ -183,7 +188,8 @@ export function HomePage() {
                         <small>
                           {formatTripDateSpan(trip.startDate, trip.endDate)}
                           <span className="group-members">
-                            {getActiveTripMembers(trip).length} members
+                            {memberCount}{" "}
+                            {memberCount === 1 ? "member" : "members"}
                           </span>
                           {trip.archived ? " · Archived" : ""}
                         </small>

@@ -632,7 +632,7 @@ export function CommandPalette({
               transition: reduced ? "none" : isOpen ? `opacity 260ms ease-out 120ms` : "opacity 100ms ease-out",
             }}
           >
-            <div className="flex h-[52px] shrink-0 items-center gap-2.5 border-b border-border px-4">
+            <div className="trekko-command-field flex h-[52px] shrink-0 items-center gap-2.5 border-b border-border px-4">
               <SearchIcon className="text-muted-foreground" />
               {/* Where you are, as a chip that opens in when you go into a list. */}
               <span
@@ -657,6 +657,7 @@ export function CommandPalette({
                   setActive(0);
                 }}
                 placeholder={page ? `Search ${page.title.toLowerCase()}…` : placeholder}
+                aria-label="Search commands"
                 role="combobox"
                 aria-expanded="true"
                 aria-controls={`${id}-list`}
@@ -750,7 +751,7 @@ export function CommandPalette({
           aria-haspopup="dialog"
           aria-expanded={isOpen}
           onClick={() => setOpen(true)}
-          className={`cursor-pointer group inline-flex h-9 items-center gap-2 rounded-full bg-background pl-3 pr-1.5 text-[13px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] transition-[box-shadow,color] duration-300 hover:text-foreground hover:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_22%,transparent)] ${FOCUS}`}
+          className={`trekko-button cursor-pointer group inline-flex h-9 items-center gap-2 rounded-full bg-background pl-3 pr-1.5 text-[13px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] transition-[box-shadow,color] duration-300 hover:text-foreground hover:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_22%,transparent)] ${FOCUS}`}
           // When the palette folded back into the pill, it already looks exactly like it: take over without a fade.
           style={{ opacity: mounted ? 0 : 1, transition: mounted || reduced || from ? "none" : "opacity 160ms ease-out" }}
         >

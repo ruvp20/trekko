@@ -41,7 +41,7 @@ export function Sheet({
   defaultOpen = false,
   onOpenChange,
   trigger,
-  side = "right",
+  side = "bottom",
   title,
   description,
   children,
@@ -106,7 +106,10 @@ export function Sheet({
   };
 
   const footerNode = typeof footer === "function" ? footer({ close }) : footer;
-  const grip = { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp };
+  const grip = { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: () => {
+    drag.current = null;
+    write(0, !reduced);
+  } };
 
   return (
     <>
@@ -127,7 +130,7 @@ export function Sheet({
           >
             <div
               data-modal-motion=""
-              className="pointer-events-auto flex size-full"
+              className="pointer-events-auto flex size-full justify-center"
             >
               <div
                 ref={panel}

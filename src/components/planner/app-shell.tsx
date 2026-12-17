@@ -3,7 +3,6 @@ import { Badge } from "@/components/badge"
 import { Button } from "@/components/button"
 import { CommandPalette, type CommandItem } from "@/components/command-palette"
 import { Popover } from "@/components/popover"
-import { LiquidTabs } from "@/components/liquid-tabs"
 import { Sidebar, SidebarTrigger } from "@/components/sidebar"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { BellIcon } from "@/components/icons/bell"
@@ -446,40 +445,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </header>
           <main id="main-content" className="trekko-main" tabIndex={-1}>
-            <div id="workspace-view" role="tabpanel" aria-label={currentLabel}>
+            <div id="workspace-view" role="region" aria-label={currentLabel}>
               {children}
             </div>
           </main>
         </div>
       </Sidebar>
       <nav aria-label="Mobile navigation" className="trekko-mobile-nav">
-        <LiquidTabs
-          label="Workspace pages"
-          layout="dock"
-          block
-          value={currentNav}
-          onValueChange={navigateItem}
-          tabs={NAV_ITEMS.map(({ id, label, Icon }) => ({
-            value: id,
-            color: "var(--dock-active)",
-            foreground: "var(--dock-ink)",
-            label,
-            icon: <Icon active={currentNav === id} />,
-            panelId: "workspace-view",
-          }))}
-          className="bg-navigation"
+        <div
+          className="trekko-destinations"
+          onKeyDown={(event) => {
+            const buttons = Array.from(
+              event.currentTarget.querySelectorAll("button")
+            )
+            const index = buttons.indexOf(event.target as HTMLButtonElement)
+            if (index < 0) return
+            const next = {
+              ArrowRight: (index + 1) % buttons.length,
+              ArrowLeft: (index + buttons.length - 1) % buttons.length,
+              Home: 0,
+              End: buttons.length - 1,
+            }[event.key]
+            if (next === undefined) return
+            event.preventDefault()
+            buttons[next].focus()
+            buttons[next].click()
+          }}
+        >
+          {NAV_ITEMS.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={currentNav === id ? "page" : undefined}
+              onClick={() => navigate(id)}
+            >
+              <Icon active={currentNav === id} size={20} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+        <Button
+          variant="primary"
+          size="icon"
+          title={activeTrip ? "Add expense" : "New group"}
+          aria-label={activeTrip ? "Add expense" : "New group"}
+          className="trekko-mobile-add"
+          icon={<PlusIcon size={22} />}
+          onClick={addExpense}
         />
-        {activeTrip && (
-          <Button
-            variant="primary"
-            size="icon"
-            title="Add expense"
-            aria-label="Add expense"
-            className="trekko-mobile-add"
-            icon={<PlusIcon size={22} />}
-            onClick={addExpense}
-          />
-        )}
       </nav>
       <ShareInviteDialog
         trip={activeTrip}
