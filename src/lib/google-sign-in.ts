@@ -36,6 +36,8 @@ export async function prepareGoogleSignIn(
   const response = await fetch(`/api/auth/google?${query}`, {
     method: "POST",
     credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
   })
   const result = (await response.json()) as {
     authorizationUrl?: string
