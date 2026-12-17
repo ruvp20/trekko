@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/button";
 import { Dialog } from "@/components/dialog";
-import { MODAL_ROOT } from "@/components/modal";
+import { MODAL_ROOT, SCRIM } from "@/components/modal";
 import { useInteractionReducedMotion } from "@/components/ui-interaction-motion";
 import { Select } from "@/components/select";
 import { AddStopDialog, ShareInviteDialog } from "@/components/planner/modals";
@@ -92,7 +92,7 @@ function QuickAddFan({
       }}
     >
       <div
-        className="quick-add-backdrop"
+        className={`${SCRIM} quick-add-backdrop`}
         aria-hidden="true"
         onClick={onClose}
       />

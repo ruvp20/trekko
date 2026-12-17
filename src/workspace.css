@@ -1564,7 +1564,7 @@
   }
 }
 
-.quick-add-backdrop {
+.trekko-modal-backdrop {
   position: absolute;
   inset: 0;
   background: linear-gradient(
@@ -1573,6 +1573,9 @@
     rgb(0 0 0 / 0.43) 42%,
     transparent 94%
   );
+}
+
+.quick-add-backdrop {
   opacity: 0;
   touch-action: none;
 }

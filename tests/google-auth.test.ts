@@ -60,9 +60,10 @@ test("Google sign-in validates its state and keeps one workspace per verified su
   };
   const mockFetch = t.mock.method(globalThis, "fetch", async (url, init) => {
     if (url === "https://oauth2.googleapis.com/token") {
-      assert.equal(init?.body?.get("redirect_uri"), callback);
-      assert.equal(init?.body?.get("grant_type"), "authorization_code");
-      assert.match(init?.body?.get("code_verifier"), /^[a-f0-9]{64}$/);
+      const body = new URLSearchParams(String(init?.body));
+      assert.equal(body.get("redirect_uri"), callback);
+      assert.equal(body.get("grant_type"), "authorization_code");
+      assert.match(body.get("code_verifier") ?? "", /^[a-f0-9]{64}$/);
       return Response.json({ access_token: "mock-access-token" });
     }
     assert.equal(url, "https://openidconnect.googleapis.com/v1/userinfo");
@@ -173,11 +174,38 @@ test("Google can return without cookies and only the original window can claim t
       params: {},
     });
   assert.equal((await claim(proof)).status, 202);
-  const finished = await finishSignIn({
-    request: new Request(`${callback}?state=${state}&code=example`),
+  const blockedBrowser = await finishSignIn({
+    request: new Request(
+      `${callback}?state=${state}&error=disallowed_useragent`
+    ),
     env,
     params: {},
   });
+  assert.equal(
+    blockedBrowser.headers.get("Location"),
+    "/?google=browser&join=ABC123"
+  );
+  const callbackUrl = `${callback}?state=${state}&code=example`;
+  const prefetch = await finishSignIn({
+    request: new Request(callbackUrl, {
+      headers: { "Sec-Purpose": "prefetch" },
+    }),
+    env,
+    params: {},
+  });
+  assert.equal(prefetch.status, 204);
+  assert.equal((await claim(proof)).status, 202);
+  const finished = await finishSignIn({
+    request: new Request(callbackUrl),
+    env,
+    params: {},
+  });
+  const repeated = await finishSignIn({
+    request: new Request(callbackUrl),
+    env,
+    params: {},
+  });
+  assert.equal(repeated.headers.get("Location"), "/?google=handoff");
   assert.equal(finished.headers.get("Location"), "/?google=handoff");
   assert.ok(
     !finished.headers

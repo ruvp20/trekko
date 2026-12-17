@@ -150,4 +150,4 @@ export const MODAL_ROOT =
   "fixed inset-0 z-[90] m-0 h-dvh max-h-none w-screen max-w-none overflow-clip bg-transparent p-0 text-foreground outline-none backdrop:bg-transparent"
 
 /** Dims the inactive surface and catches outside taps. */
-export const SCRIM = "absolute inset-0 bg-black/55"
+export const SCRIM = "trekko-modal-backdrop"

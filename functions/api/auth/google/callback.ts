@@ -11,6 +11,7 @@ import {
   GOOGLE_FLOW_KEY,
   readGoogleFlow,
   signInReturn,
+  type GoogleSignInResult,
 } from "../_google";
 
 interface GoogleProfile {
@@ -18,8 +19,47 @@ interface GoogleProfile {
   name?: string;
 }
 
+interface SignInFlow {
+  verifier: string;
+  join_code: string | null;
+  username: string | null;
+  display_name: string | null;
+}
+
+function exchangeFailure(error: unknown): GoogleSignInResult {
+  switch (error) {
+    case "invalid_client":
+    case "unauthorized_client":
+    case "redirect_uri_mismatch":
+      return "configuration";
+    case "invalid_grant":
+      return "grant";
+    case "disallowed_useragent":
+      return "browser";
+    case "org_internal":
+    case "admin_policy_enforced":
+      return "account";
+    default:
+      return "provider";
+  }
+}
+
 export async function onRequestGet(context: PagesContext): Promise<Response> {
   const { request, env } = context;
+  // An authorization code is single-use. A speculative browser request must
+  // never redeem it ahead of the actual return navigation.
+  if (
+    /\b(?:prefetch|prerender)\b/i.test(
+      [request.headers.get("Sec-Purpose"), request.headers.get("Purpose")].join(
+        " "
+      )
+    )
+  ) {
+    return new Response(null, {
+      status: 204,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
   const params = new URL(request.url).searchParams;
   const state = params.get("state") ?? "";
   const cookie = readGoogleFlow(request);
@@ -29,29 +69,61 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
   if (!config) return signInReturn(request, "unavailable");
 
   let join = matchesCookie ? cookie.join : undefined;
-  let failure: "provider" | "profile" | "storage" = "storage";
+  let failure: GoogleSignInResult = "storage";
+
+  const findFlow = async () =>
+    env.DB.prepare(
+      "SELECT verifier, join_code, username, display_name FROM google_signin_flows WHERE state = ? AND expires_at > ?"
+    )
+      .bind(state, googleNow())
+      .first<SignInFlow>();
+
+  const finish = async (username: string, name: string) => {
+    if (!matchesCookie) return signInReturn(request, "handoff");
+    const token = await issueSessionToken(env.DB, username, name, env);
+    return signInReturn(
+      request,
+      "ok",
+      join,
+      sessionCookieHeader(token, request)
+    );
+  };
 
   try {
-    const handoff = matchesCookie
-      ? null
-      : await env.DB.prepare(
-          "SELECT verifier, join_code FROM google_signin_flows WHERE state = ? AND expires_at > ? AND username IS NULL"
-        )
-          .bind(state, googleNow())
-          .first<{ verifier: string; join_code?: string }>();
-    const verifier = matchesCookie ? cookie.verifier : handoff?.verifier;
-    if (!verifier) return signInReturn(request, "expired");
-    join ??= handoff?.join_code;
+    // Old links started by GET may predate the handoff table in a fresh database.
+    const flow = await findFlow().catch((error: unknown) => {
+      if (matchesCookie) return null;
+      throw error;
+    });
+    join ??= flow?.join_code ?? undefined;
+    if (flow?.username && flow.display_name)
+      return await finish(flow.username, flow.display_name);
 
-    if (params.get("error") === "access_denied")
+    const verifier = matchesCookie ? cookie.verifier : flow?.verifier;
+    if (!verifier) return signInReturn(request, "expired");
+
+    const callbackError = params.get("error");
+    if (callbackError === "access_denied")
       return signInReturn(request, "cancelled", join);
+    if (callbackError) {
+      const reason = exchangeFailure(callbackError);
+      return signInReturn(
+        request,
+        reason === "provider" ? "callback" : reason,
+        join
+      );
+    }
     const code = params.get("code");
-    if (!code) return signInReturn(request, "provider", join);
+    if (!code) return signInReturn(request, "callback", join);
+
     failure = "provider";
     const exchange = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       redirect: "error",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+      },
       body: new URLSearchParams({
         grant_type: "authorization_code",
         code,
@@ -59,9 +131,27 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
         client_id: config.id,
         client_secret: config.secret,
         redirect_uri: config.redirectUri,
-      }),
+      }).toString(),
     });
-    if (!exchange.ok) return signInReturn(request, failure, join);
+    if (!exchange.ok) {
+      const response = (await exchange.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      const reason = exchangeFailure(response?.error);
+      if (reason === "grant" && flow) {
+        // Android browser handoffs can repeat the callback. If another request
+        // redeemed the code first, reuse its completed result rather than fail.
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const completed = await findFlow();
+          if (completed?.username && completed.display_name) {
+            return await finish(completed.username, completed.display_name);
+          }
+          if (attempt < 2)
+            await new Promise((resolve) => setTimeout(resolve, 160));
+        }
+      }
+      return signInReturn(request, reason, join);
+    }
     const { access_token: accessToken } = (await exchange.json()) as {
       access_token?: string;
     };
@@ -123,20 +213,7 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
       .bind(account.username, displayName, state, googleNow())
       .run();
     if (!completed.success) return signInReturn(request, "storage", join);
-    if (!matchesCookie) return signInReturn(request, "handoff");
-
-    const token = await issueSessionToken(
-      env.DB,
-      account.username,
-      displayName,
-      env
-    );
-    return signInReturn(
-      request,
-      "ok",
-      join,
-      sessionCookieHeader(token, request)
-    );
+    return await finish(account.username, displayName);
   } catch {
     return signInReturn(request, failure, join);
   }

@@ -67,18 +67,24 @@ export function readGoogleFlow(request: Request): GoogleFlow | null {
   }
 }
 
+export type GoogleSignInResult =
+  | "ok"
+  | "cancelled"
+  | "unavailable"
+  | "handoff"
+  | "expired"
+  | "provider"
+  | "configuration"
+  | "grant"
+  | "callback"
+  | "browser"
+  | "account"
+  | "profile"
+  | "storage";
+
 export function signInReturn(
   request: Request,
-  result:
-    | "ok"
-    | "cancelled"
-    | "failed"
-    | "unavailable"
-    | "handoff"
-    | "expired"
-    | "provider"
-    | "profile"
-    | "storage",
+  result: GoogleSignInResult,
   join?: string,
   sessionCookie?: string
 ) {

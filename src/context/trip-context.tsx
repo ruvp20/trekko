@@ -2939,7 +2939,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         const messages: Record<string, string> = {
           unavailable: "Google sign-in is not configured on this site.",
           expired: "Google sign-in expired or opened in a different browser. Start it again from Trekko.",
-          provider: "Google could not verify this sign-in. Start again and choose your Google account.",
+          provider: "Trekko could not reach Google to finish signing in. Try again in a moment.",
+          configuration: "Google rejected Trekko’s sign-in settings. Use username and password for now.",
+          grant: "Google’s sign-in code expired or was already used. Start a fresh sign-in from Trekko.",
+          callback: "Google returned without a sign-in code. Open Trekko in Chrome or Safari and try again.",
+          browser: "Google blocked sign-in in this browser. Open Trekko directly in Chrome or Safari.",
+          account: "Your Google account restricts sign-in to Trekko. Try a personal Google account.",
           profile: "Google signed in but did not return your profile. Try another Google account.",
           storage: "Trekko could not save your Google account. Try again in a moment.",
         };
