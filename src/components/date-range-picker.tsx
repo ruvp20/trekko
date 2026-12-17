@@ -511,7 +511,7 @@ export function DateRangePicker({
               >
                 <span
                   aria-hidden="true"
-                  className="absolute left-0 top-0 rounded-full bg-accent @min-[390px]:rounded-[10px]"
+                  className="absolute left-0 top-0 rounded-full bg-(image:--pill-sheen) bg-[var(--button-plate)] @min-[390px]:rounded-[10px]"
                   style={{
                     transform: `translate(${mark.x}px, ${mark.y}px)`,
                     width: mark.w,
@@ -532,7 +532,7 @@ export function DateRangePicker({
                     aria-pressed={i === presetIndex}
                     onClick={() => choose(p)}
                     className={`cursor-pointer relative h-8 shrink-0 whitespace-nowrap rounded-full px-3 text-left text-[12.5px] transition-colors duration-200 @min-[390px]:rounded-[10px] @min-[390px]:px-2.5 ${FOCUS} ${
-                      i === presetIndex ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
+                      i === presetIndex ? "font-medium text-[var(--pill-ink)]" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
                     {p.label}

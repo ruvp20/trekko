@@ -4,7 +4,7 @@ An open-source Progressive Web App (PWA) for planning trips, day-by-day itinerar
 
 ## Features
 
-- **Forest-green 3D Earth globe landing & simple login**: Staggered `trekko.` typography reveal, real-world Three.js / React Three Fiber `Globe3D` component (`src/components/ui/3d-globe.tsx`) with NASA Earth surface + bump terrain relief, subtle low-glow particle atmosphere (`600k` particles on desktop / `220k` on mobile) that rotates continuously and pauses on hover, 3 pinned destination markers with Unsplash cover thumbnails & `lucide-react` pins, and username/password login (`/api/auth` with PBKDF2-SHA256 in Cloudflare D1 + offline credential cache).
+- **Interactive landing and Google sign-in**: Explore the globe and try the expense and itinerary demo. Use Google or open the username and password form to sync trips. An offline workspace is also available.
 - **Offline-first PWA & sequential one-by-one sync queue**: Installed PWA mode opens seamlessly, supports offline caching (`localStorage` + service worker), queues offline changes in strict FIFO order (`trekko-sync-queue-v1`), and transmits them one by one to Cloudflare D1 when internet returns.
 - **Cloud-first isolated workspaces & RBAC**: Every account (`alice`, `bob`, etc.) syncs its own private trip workspace directly with Cloudflare D1 (`GET /api/trips` scoped strictly to membership, live polling every 4s for newly joined travelers). Only trip creators (`owner`) can delete, archive, rename, or regenerate invite codes; joined friends (`member`) can view itineraries, add expenses, and settle up but cannot delete the trip.
 - **Cover photos**: Upload, preview, change, or remove cover photos when creating a trip, from the Home hero card, or directly on Trips cards (compressed client-side to JPEG).
@@ -47,6 +47,30 @@ npm run dev
 - Required Cloudflare Pages settings:
   - **D1 Binding**: `DB` → your D1 database (`trekko-db`)
   - **Environment Variables**: `TREKKO_DB_NAME`, `TREKKO_APP_ENV`, `VITE_TREKKO_CLOUD_DB=true`
+
+### Google sign-in setup
+
+In [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients), create a **Web application** OAuth client. Add these exact **Authorized redirect URIs**:
+
+| Environment | Authorized redirect URI |
+| --- | --- |
+| Production | `https://trekko1.pages.dev/api/auth/google/callback` |
+| Optional local testing | `http://localhost:8788/api/auth/google/callback` |
+
+**Authorized JavaScript origins** can be left empty. Trekko uses a server-side redirect and callback. If the OAuth app is in Testing, add the Google accounts you will use under **Audience → Test users**.
+
+Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on the Cloudflare Pages project. Store the secret as an encrypted secret. Keep both values out of the frontend configuration and source control. Keep the Pages D1 binding named `DB`. The server creates the Google account mapping table if it does not exist. The equivalent migration is `migrations/0006_google_accounts.sql`.
+
+To test locally, put the same two variables in a git-ignored `.dev.vars` file at the repo root, then use the Pages runtime so the callback can set a cookie on localhost:
+
+```bash
+npm run build
+npx wrangler pages dev dist --d1 DB --port 8788
+```
+
+Open `http://localhost:8788`. The Vite preview on port 5173 proxies API requests to production and is intended for frontend development.
+
+Existing username and password accounts can sign in under **Use username and password**. Select **Create account** to register a new username. Google accounts use Google's stable account ID and keep a separate workspace. The password endpoint uses the `0007_password_attempts.sql` migration for rate limiting, which the server also creates automatically.
 
 ## License
 

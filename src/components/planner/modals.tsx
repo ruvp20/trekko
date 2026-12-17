@@ -616,12 +616,17 @@ export function AddStopDialog({
   open,
   onOpenChange,
   dayNumber,
+  tripId,
+  onAfterClose,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   dayNumber: number;
+  tripId?: string;
+  onAfterClose?: () => void;
 }) {
-  const { currency, addStop } = useTrips();
+  const { currency, addStop, trips } = useTrips();
+  const group = tripId ? trips.find((trip) => trip.id === tripId) : undefined;
   const cfg = CURRENCIES[currency];
 
   const [time, setTime] = React.useState("14:30");
@@ -633,7 +638,7 @@ export function AddStopDialog({
   const handleSubmit = (e: React.FormEvent, close: () => void) => {
     e.preventDefault();
     if (!title.trim()) return;
-    addStop({
+    const added = addStop({
       dayNumber,
       time: time || "12:00",
       title: title.trim(),
@@ -641,7 +646,8 @@ export function AddStopDialog({
       kind,
       durationHrs: 2,
       estimatedINR: toINR(cost ?? 0, currency),
-    });
+    }, tripId);
+    if (!added) return;
     setTitle("");
     setLocation("");
     setCost(0);
@@ -652,8 +658,9 @@ export function AddStopDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
+      onAfterClose={onAfterClose}
       title={`Add stop to Day ${dayNumber}`}
-      description="Schedule an activity, meal, stay, or transit leg."
+      description={group?.name ?? "Schedule an activity, meal, stay, or transit leg."}
       size="sm"
     >
       {({ close }) => (
@@ -717,113 +724,137 @@ export function LoginDialog() {
   const {
     loginModalOpen,
     setLoginModalOpen,
-    loginWithCredentials,
     continueLocalOffline,
+    loginWithPassword,
+    pendingJoinCode,
     isOnline,
   } = useTrips();
-
+  const [starting, setStarting] = React.useState(false);
+  const redirecting = React.useRef(false);
+  const passwordLock = React.useRef(false);
+  const [showPasswordForm, setShowPasswordForm] = React.useState(false);
+  const [mode, setMode] = React.useState<"signin" | "create">("signin");
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [showPass, setShowPass] = React.useState(false);
-  const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const formId = React.useId();
 
-  const handleSubmit = async (e: React.FormEvent, close: () => void) => {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    const res = await loginWithCredentials(username, password);
-    setLoading(false);
-    if (!res.ok) {
-      setError(res.error ?? "Check your username and password.");
-      return;
+  async function submitPassword(event: React.FormEvent) {
+    event.preventDefault();
+    if (passwordLock.current || redirecting.current || !isOnline) return;
+    passwordLock.current = true;
+    setSubmitting(true);
+    setError("");
+    try {
+      const failure = await loginWithPassword(mode, username, password);
+      if (failure) setError(failure);
+      else setPassword("");
+    } finally {
+      passwordLock.current = false;
+      setSubmitting(false);
     }
-    setPassword("");
-    close();
-  };
+  }
+
+  // When the browser restores the sign-in page after using Back, allow a fresh attempt.
+  React.useEffect(() => {
+    const resetRedirect = () => {
+      redirecting.current = false;
+      setStarting(false);
+    };
+    window.addEventListener("pageshow", resetRedirect);
+    return () => window.removeEventListener("pageshow", resetRedirect);
+  }, []);
+
+  function startGoogleSignIn() {
+    if (redirecting.current || passwordLock.current || !isOnline) return;
+    redirecting.current = true;
+    setStarting(true);
+    const url = new URL("/api/auth/google", window.location.origin);
+    if (pendingJoinCode) url.searchParams.set("join", pendingJoinCode);
+    window.location.assign(url);
+  }
 
   return (
     <Dialog
       open={loginModalOpen}
       onOpenChange={(open) => {
+        if (!open && (passwordLock.current || redirecting.current)) return;
         setLoginModalOpen(open);
-        if (!open) {
-          setError(null);
-          setLoading(false);
-        }
       }}
-      title="Welcome to trekko"
-      description={
-        isOnline
-          ? "Sign in with a simple username & password — new accounts are created automatically."
-          : "Offline detected — sign in locally or open your offline workspace."
-      }
+      onAfterClose={() => {
+        setShowPasswordForm(false);
+        setMode("signin");
+        setUsername("");
+        setPassword("");
+        setError("");
+      }}
+      title="Sign in to Trekko"
+      description={isOnline
+        ? "Sign in to sync trips across devices."
+        : "Sign-in needs an internet connection. You can still use Trekko offline."}
       size="sm"
     >
       {({ close }) => (
-        <form onSubmit={(e) => void handleSubmit(e, close)} className="flex flex-col gap-4">
-          <Input
-            label="Username"
-            placeholder="e.g. dhruv"
-            autoComplete="username"
-            value={username}
-            onValueChange={(v) => {
-              setUsername(v);
-              if (error) setError(null);
+        <div className="grid gap-3 py-2">
+          <Button
+            variant="primary"
+            size="lg"
+            className="w-full"
+            status={starting ? "pending" : undefined}
+            statusLabels={{ pending: "Opening Google…" }}
+            disabled={!isOnline || starting || submitting}
+            onClick={startGoogleSignIn}
+          >
+            Sign in with Google
+          </Button>
+          <Button
+            variant="outline"
+            aria-expanded={showPasswordForm}
+            aria-controls={formId}
+            disabled={starting || submitting || !isOnline}
+            onClick={() => {
+              setShowPasswordForm(!showPasswordForm);
+              setError("");
+              if (showPasswordForm) setPassword("");
             }}
-            clearable
-            autoFocus
-            required
-          />
-
-          <div className="flex flex-col gap-1.5">
-            <div className="relative">
-              <Input
-                label="Password"
-                type={showPass ? "text" : "password"}
-                placeholder="At least 4 characters"
-                autoComplete="current-password"
-                value={password}
-                onValueChange={(v) => {
-                  setPassword(v);
-                  if (error) setError(null);
-                }}
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowPass((s) => !s)}
-                className="absolute right-2.5 bottom-2 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground cursor-pointer"
-              >
-                {showPass ? "Hide" : "Show"}
-              </button>
-            </div>
-          </div>
-
-          {error && <p className="text-[12px] font-medium text-destructive">{error}</p>}
-
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                continueLocalOffline();
-                close();
-              }}
-              className="text-[12px] font-medium text-muted-foreground underline-offset-4 hover:text-primary hover:underline cursor-pointer"
-            >
-              Use offline locally
-            </button>
-
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="ghost" onClick={close}>
-                Cancel
+          >
+            Use username and password
+          </Button>
+          {showPasswordForm && (
+            <form id={formId} onSubmit={(event) => void submitPassword(event)} className="grid gap-3 rounded-2xl border border-border bg-card p-3">
+              <div role="group" aria-label="Password account options" className="flex flex-wrap gap-2">
+                <Button size="sm" variant={mode === "signin" ? "primary" : "ghost"} aria-pressed={mode === "signin"} disabled={submitting}
+                  onClick={() => { setMode("signin"); setPassword(""); setError(""); }}>
+                  Sign in
+                </Button>
+                <Button size="sm" variant={mode === "create" ? "primary" : "ghost"} aria-pressed={mode === "create"} disabled={submitting}
+                  onClick={() => { setMode("create"); setPassword(""); setError(""); }}>
+                  Create account
+                </Button>
+              </div>
+              <Input label="Username" autoComplete="username" value={username} onValueChange={setUsername} required minLength={2} maxLength={32} disabled={submitting} />
+              <Input label="Password" type="password" autoComplete={mode === "create" ? "new-password" : "current-password"}
+                value={password} onValueChange={setPassword} required minLength={mode === "create" ? 15 : undefined} maxLength={128}
+                hint={mode === "create" ? "Use at least 15 characters." : undefined} disabled={submitting} />
+              {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+              <Button type="submit" status={submitting ? "pending" : undefined} statusLabels={{ pending: mode === "create" ? "Creating account…" : "Signing in…" }}
+                disabled={!isOnline || submitting || starting}>
+                {mode === "create" ? "Create account" : "Sign in"}
               </Button>
-              <Button type="submit" variant="primary" disabled={loading}>
-                {loading ? "Signing in…" : "Login"}
-              </Button>
-            </div>
-          </div>
-        </form>
+            </form>
+          )}
+          <Button
+            variant="ghost"
+            disabled={starting || submitting}
+            onClick={() => {
+              continueLocalOffline();
+              close();
+            }}
+          >
+            Use Trekko offline
+          </Button>
+        </div>
       )}
     </Dialog>
   );

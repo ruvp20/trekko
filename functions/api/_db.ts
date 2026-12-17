@@ -27,6 +27,8 @@ export interface Env {
   TREKKO_DB_NAME?: string;
   TREKKO_APP_ENV?: string;
   TREKKO_SESSION_SECRET?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
   VITE_TREKKO_CLOUD_DB?: string;
 }
 
@@ -87,6 +89,9 @@ const SCHEMA_STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS idx_trips_join_code ON trips (join_code)",
   "CREATE INDEX IF NOT EXISTS idx_trips_owner ON trips (owner_username)",
   "CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, display_name TEXT NOT NULL, salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS password_attempts (bucket TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_password_attempts_window ON password_attempts (window_start)",
+  "CREATE TABLE IF NOT EXISTS google_accounts (subject TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE)",
   "CREATE TABLE IF NOT EXISTS app_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS trip_members (trip_id TEXT NOT NULL, member_id TEXT NOT NULL, username TEXT, display_name TEXT NOT NULL, initials TEXT NOT NULL, avatar TEXT, is_self INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', joined_at TEXT NOT NULL, left_at TEXT, PRIMARY KEY (trip_id, member_id))",
   "CREATE INDEX IF NOT EXISTS idx_trip_members_username ON trip_members (username)",
@@ -302,6 +307,11 @@ export async function extractAuthenticatedRequester(
     if (claims?.sub) return claims.sub;
   }
   return null;
+}
+
+export function sessionCookieHeader(token: string, request: Request): string {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return `trekko_session=${encodeURIComponent(token)}; HttpOnly; Path=/; Max-Age=${token ? 60 * 60 * 24 * 30 : 0}; SameSite=Lax${secure}`;
 }
 
 export function jsonResponse(

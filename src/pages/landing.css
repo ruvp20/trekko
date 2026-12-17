@@ -444,7 +444,7 @@ html:has(.trekko-landing) {
   .landing-header nav {
     gap: 4px;
   }
-  .landing-header nav button:not(.theme-switch) {
+  .landing-header nav button:not(.theme-toggle-button) {
     padding-inline: 9px;
     font-size: 12px;
   }

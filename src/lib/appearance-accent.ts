@@ -3,8 +3,7 @@ import { useState } from "react"
 export const APPEARANCE_ACCENTS = [
   { value: "forest", label: "Forest", color: "#1d7347" },
   { value: "ocean", label: "Ocean", color: "#1f4fa8" },
-  { value: "teal", label: "Teal", color: "#0f766e" },
-  { value: "ember", label: "Ember", color: "#b1491d" },
+  { value: "ember", label: "Ember", color: "#d97757" },
 ] as const
 
 const storageKey = "trekko-appearance-accent"
@@ -30,6 +29,10 @@ export function initializeAppearanceAccent() {
   let saved: string | null = null
   try {
     saved = localStorage.getItem(storageKey)
+    if (saved === "violet" || saved === "teal") {
+      saved = "forest"
+      localStorage.setItem(storageKey, saved)
+    }
   } catch {
     // Storage can be unavailable in private contexts.
   }

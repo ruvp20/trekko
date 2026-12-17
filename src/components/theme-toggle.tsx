@@ -28,12 +28,10 @@ export function ThemeToggle({
         aria-label={label}
         aria-pressed={isDark}
         onClick={(event) => toggleTheme(event.currentTarget)}
-        className={`theme-switch relative cursor-pointer rounded-full ${className}`}
+        className={`theme-toggle-button grid cursor-pointer place-items-center rounded-full ${className}`}
         {...props}
       >
-        <span className="theme-thumb">
-          <LiveThemeIcon size={17} active={isDark} />
-        </span>
+        <LiveThemeIcon size={18} active={isDark} />
       </button>
     </Tooltip>
   )

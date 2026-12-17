@@ -131,7 +131,7 @@ export function SegmentedControl({
     >
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute left-0 ${indicatorInset} ${itemRadius} bg-[color-mix(in_oklab,var(--foreground)_8%,var(--background))]`}
+        className={`pointer-events-none absolute left-0 ${indicatorInset} ${itemRadius} bg-(image:--pill-sheen) bg-[var(--button-plate)]`}
         style={{
           transform: `translate3d(${mark?.x ?? 0}px, 0, 0) scale(${pressing && !reduced ? 0.97 : 1})`,
           width: mark?.w ?? 0,
@@ -157,7 +157,7 @@ export function SegmentedControl({
             onPointerLeave={() => setPressing(false)}
             className={`relative z-10 inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${itemRadius} font-medium cursor-pointer transition-colors duration-200 disabled:cursor-default disabled:opacity-40 [&_svg]:size-3.5 ${itemHeightClass} ${
               block ? "flex-1" : ""
-            } ${on ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground"} ${INTERACTION_FOCUS}`}
+            } ${on ? "text-[var(--pill-ink)] font-semibold" : "text-muted-foreground hover:text-foreground"} ${INTERACTION_FOCUS}`}
           >
             {option.icon}
             {option.label}

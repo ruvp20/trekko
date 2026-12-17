@@ -5,7 +5,9 @@ import {
   cloudFetchMyTrips,
   cloudFetchSettlementProof,
   cloudJoinByCode,
-  cloudLogin,
+  cloudReadSession,
+  cloudPasswordAuth,
+  type AuthUser,
   cloudLogout,
   getStableLocalDeviceId,
 } from "@/lib/cloud-api";
@@ -375,10 +377,7 @@ interface TripContextValue {
   setPendingJoinCode: (code: string) => void;
   authSession: AuthSession | null;
   isAuthenticated: boolean;
-  loginWithCredentials: (
-    username: string,
-    password: string
-  ) => Promise<{ ok: boolean; error?: string }>;
+  loginWithPassword: (action: "signin" | "create", username: string, password: string) => Promise<string | undefined>;
   continueLocalOffline: () => void;
   logoutToLanding: () => void;
   isOnline: boolean;
@@ -389,7 +388,7 @@ interface TripContextValue {
   discardSyncOp: (opId: string) => void;
   sessionNeedsReauth: boolean;
   addExpense: (input: AddExpenseInput) => void;
-  saveExpense: (input: SaveExpenseInput, existingExpense?: TripExpense | null) => void;
+  saveExpense: (input: SaveExpenseInput, existingExpense?: TripExpense | null) => boolean;
   duplicateExpense: (expenseId: string) => void;
   recordRefundExpense: (origExpense: TripExpense, refundOrigMinor: number, notes?: string) => void;
   deleteExpense: (expenseId: string) => void;
@@ -426,7 +425,7 @@ interface TripContextValue {
   updateTripNotes: (tripId: string, notes: string) => void;
   updateTripCover: (tripId: string, heroImage: string | undefined) => void;
   toggleStopDone: (dayNumber: number, stopId: string) => void;
-  addStop: (input: AddStopInput) => void;
+  addStop: (input: AddStopInput, tripId?: string) => boolean;
   reorderStops: (dayNumber: number, nextStops: ItineraryStop[]) => void;
   togglePackingTask: (listId: PackingTask["listId"], taskId: string, done: boolean) => void;
   addPackingTask: (listId: PackingTask["listId"], label: string) => void;
@@ -1016,7 +1015,16 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const saveExpense = React.useCallback(
     (input: SaveExpenseInput, existingExpense?: TripExpense | null) => {
-      if (!activeTrip) return;
+      if (!activeTrip) return false;
+      const currentTrip = tripsRef.current.find((trip) => trip.id === activeTrip.id);
+      if (!currentTrip) return false;
+      if (existingExpense && !currentTrip.expenses.some((expense) => expense.id === existingExpense.id)) {
+        return false;
+      }
+      if (!existingExpense && input.idempotencyKey &&
+          currentTrip.expenses.some((expense) => expense.idempotencyKey === input.idempotencyKey)) {
+        return true;
+      }
       const now = new Date().toISOString();
       const selfMember =
         activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
@@ -1193,17 +1201,16 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         return candidateTrip;
       });
 
-      if (updatedTripRef) {
-        broadcastTrip(updatedTripRef, true);
-        enqueueTransactionalMutation("expense_action", activeTrip.id, {
-          label: isEdit ? `Edit ${savedExpense.title}` : `Add ${savedExpense.title}`,
-          expensePayload: {
-            action: isEdit ? "update" : "create",
-            expense: savedExpense,
-            expectedVersion: existingExpense?.version,
-          },
-        });
-      }
+      if (!updatedTripRef) return false;
+      broadcastTrip(updatedTripRef, true);
+      enqueueTransactionalMutation("expense_action", activeTrip.id, {
+        label: isEdit ? `Edit ${savedExpense.title}` : `Add ${savedExpense.title}`,
+        expensePayload: {
+          action: isEdit ? "update" : "create",
+          expense: savedExpense,
+          expectedVersion: existingExpense?.version,
+        },
+      });
 
       if (triggeredBudgetWarning) {
         toast.warning(triggeredBudgetWarning);
@@ -1214,6 +1221,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             : `Added “${savedExpense.title}” to ${activeTrip.name}`
         );
       }
+      return true;
     },
     [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, state.userName]
   );
@@ -2140,9 +2148,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addStop = React.useCallback(
-    (input: AddStopInput) => {
+    (input: AddStopInput, tripId = activeTrip?.id) => {
+      if (!tripId) return false;
       const stop: ItineraryStop = {
-        id: `stop-${Date.now()}`,
+        id: `stop-${crypto.randomUUID()}`,
         time: input.time,
         title: input.title,
         location: input.location,
@@ -2152,7 +2161,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         estimatedINR: input.estimatedINR,
         done: false,
       };
-      mutateActiveTrip((trip) => ({
+      const updated = commitTripUpdate(tripId, (trip) => !trip.days.some((day) => day.dayNumber === input.dayNumber) ? null : ({
         ...trip,
         days: trip.days.map((d) =>
           d.dayNumber === input.dayNumber
@@ -2163,9 +2172,15 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             : d
         ),
       }));
+      if (!updated) {
+        toast.error("This itinerary day is no longer available.");
+        return false;
+      }
+      broadcastTrip(updated);
       toast.success(`Added “${input.title}” to Day ${input.dayNumber}`);
+      return true;
     },
-    [mutateActiveTrip]
+    [activeTrip?.id, broadcastTrip, commitTripUpdate]
   );
 
   const reorderStops = React.useCallback(
@@ -2821,60 +2836,69 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     toast.success("Local cache cleared");
   }, [authSession, isStandalonePWA, state.currency, state.userName]);
 
-  const loginWithCredentials = React.useCallback(
-    async (
-      username: string,
-      password: string
-    ): Promise<{ ok: boolean; error?: string }> => {
-      const res = await cloudLogin(username, password);
-      if (!res.ok || !res.user) {
-        return { ok: false, error: res.error ?? "Unable to log in." };
+  const activateAccount = React.useCallback((user: AuthUser) => {
+    const nextSession: AuthSession = {
+      username: user.username,
+      displayName: user.displayName,
+      mode: "account",
+    };
+    const nextWsKey = workspaceStorageKey(nextSession, isStandalonePWA);
+    const nextReqId = requesterIdForSession(nextSession, isStandalonePWA);
+    activeWorkspaceKeyRef.current = nextWsKey;
+    requesterIdentityRef.current = nextReqId;
+    mutationEpochRef.current += 1;
+    lastCloudPollRef.current = 0;
+    setSessionNeedsReauth(false);
+    try {
+      window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextSession));
+    } catch {
+      // The cloud session still works through its HttpOnly cookie.
+    }
+    const isolatedState = loadWorkspaceState(nextSession, isStandalonePWA);
+    tripsRef.current = isolatedState.trips;
+    setPendingSyncCount(readSyncQueueSync(nextWsKey).length);
+    setFailedSyncOps(readFailedSyncOpsSync(nextWsKey));
+    setAuthSession(nextSession);
+    setState(isolatedState);
+    setLoginModalOpen(false);
+    setActiveTab("home");
+    toast.success(`Signed in as ${user.displayName}`);
+  }, [isStandalonePWA]);
+
+  const loginWithPassword = React.useCallback(async (action: "signin" | "create", username: string, password: string) => {
+    const result = await cloudPasswordAuth(action, username, password);
+    if (!result.user) return result.error ?? "Could not sign in.";
+    activateAccount(result.user);
+  }, [activateAccount]);
+
+  React.useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get("google");
+    if (!result) return;
+    const clearMarker = () => {
+      url.searchParams.delete("google");
+      window.history.replaceState(window.history.state, "", url);
+    };
+    if (result !== "ok") {
+      clearMarker();
+      if (result === "cancelled") toast("Google sign-in cancelled");
+      else toast.error(result === "unavailable" ? "Google sign-in is not configured on this site." : "Google sign-in failed. Try again.");
+      return;
+    }
+
+    const controller = new AbortController();
+    void cloudReadSession(controller.signal).then((user) => {
+      if (controller.signal.aborted) return;
+      clearMarker();
+      if (!user) {
+        toast.error("Could not start your Google session. Try signing in again.");
+        return;
       }
-      const nextSession: AuthSession = {
-        username: res.user.username,
-        displayName: res.user.displayName,
-        mode: "account",
-        token: res.user.token,
-      };
-      const nextWsKey = workspaceStorageKey(nextSession, isStandalonePWA);
-      const nextReqId = requesterIdForSession(nextSession, isStandalonePWA);
-      activeWorkspaceKeyRef.current = nextWsKey;
-      requesterIdentityRef.current = nextReqId;
-      mutationEpochRef.current += 1;
-      lastCloudPollRef.current = 0;
-      setSessionNeedsReauth(false);
-      try {
-        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextSession));
-      } catch {
-        // Ignore storage error
-      }
-      const isolatedState = loadWorkspaceState(
-        nextSession,
-        isStandalonePWA,
-        res.user.displayName
-      );
-      tripsRef.current = isolatedState.trips;
-      setPendingSyncCount(readSyncQueueSync(nextWsKey).length);
-      setFailedSyncOps(readFailedSyncOpsSync(nextWsKey));
-      setAuthSession(nextSession);
-      setState(isolatedState);
-      setLoginModalOpen(false);
-      toast.success(
-        res.isNew
-          ? `Welcome to trekko, ${res.user.displayName}`
-          : `Signed in as ${res.user.displayName}`
-      );
-      void pullCloudWorkspace({
-        explicitUsername: res.user.username,
-        explicitToken: res.user.token,
-        explicitDisplayName: res.user.displayName,
-        silent: true,
-        announceNewMembers: false,
-      });
-      return { ok: true };
-    },
-    [isStandalonePWA, pullCloudWorkspace]
-  );
+
+      activateAccount(user);
+    });
+    return () => controller.abort();
+  }, [activateAccount]);
 
   const continueLocalOffline = React.useCallback(() => {
     const nextSession: AuthSession = {
@@ -2973,7 +2997,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     setPendingJoinCode,
     authSession,
     isAuthenticated,
-    loginWithCredentials,
+    loginWithPassword,
     continueLocalOffline,
     logoutToLanding,
     isOnline,

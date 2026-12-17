@@ -199,12 +199,18 @@
     --primary: light-dark(var(--appearance-accent), var(--accent-soft));
     --primary-foreground: light-dark(#FFFFFF, #142719);
     --selected: color-mix(in oklab, var(--appearance-accent) 18%, var(--card));
-    --dock-active: var(--button-plate);
+    --pill-highlight: rgb(255 255 255 / 0.07);
+    --pill-shade: rgb(0 0 0 / 0.34);
+    --pill-sheen: linear-gradient(180deg, var(--pill-highlight), transparent 44%, var(--pill-shade));
+    --pill-selected: var(--pill-sheen) var(--button-plate);
+    --pill-ink: #FFF;
+    --search-surface: light-dark(#FDFDFC, #242424);
+    --search-outline: light-dark(#89938C, #515850);
     --navigation: light-dark(#FDFDFC, #202020);
     --positive: light-dark(#21643F, #B1D0B8);
     --negative: light-dark(#C23B3B, #F2A49B);
     --pending: light-dark(#805B16, #EBC77C);
-    --balance-card: var(--accent-shade);
+    --balance-card: light-dark(var(--appearance-accent), var(--accent-shade));
     --balance-card-foreground: light-dark(#FFFFFF, #EDF1ED);
     --card-foreground: var(--foreground);
     --popover: var(--elevated);
@@ -521,35 +527,28 @@
 }
 
 
-button.theme-switch {
-  width: 56px;
-  height: 32px;
-  background: var(--elevated);
-  box-shadow: inset 0 0 0 1px var(--border);
+button.theme-toggle-button {
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
-}
-.theme-thumb {
-  position: absolute;
-  inset: 3px auto auto 3px;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
+  border: 1px solid var(--border);
   background: var(--card);
   color: var(--foreground);
-  box-shadow: 0 1px 4px #0003;
-  transition: transform 620ms var(--ease-drawer);
 }
-.theme-switch[aria-pressed=true] .theme-thumb {
-  transform: translateX(24px);
+
+button.theme-toggle-button[aria-pressed="true"] {
   color: var(--primary);
 }
-:root[data-theme-vt] .theme-thumb { view-transition-name: theme-thumb; transition-duration: 0s; }
-::view-transition-group(theme-thumb) {
-  animation-duration: 620ms;
-  animation-timing-function: var(--ease-drawer);
+
+button.theme-toggle-button:hover {
+  background: var(--hover);
 }
+
+button.theme-toggle-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 @keyframes trekko-theme-splash {
   from { mask-size: 0 0; mask-position: var(--splash-x) var(--splash-y); }
   to { mask-size: var(--splash-size) var(--splash-size); mask-position: calc(var(--splash-x) - var(--splash-size) / 2) calc(var(--splash-y) - var(--splash-size) / 2); }
@@ -563,7 +562,6 @@ button.theme-switch {
   animation: trekko-theme-splash 1500ms cubic-bezier(.36,.04,.46,1) both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .theme-thumb { transition: none; }
   html,
   body {
     transition-duration: 180ms;

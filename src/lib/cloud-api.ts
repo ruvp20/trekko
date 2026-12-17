@@ -16,15 +16,6 @@ export interface CloudHealth {
 export interface AuthUser {
   username: string;
   displayName: string;
-  token?: string;
-}
-
-export interface CloudAuthResult {
-  ok: boolean;
-  user?: AuthUser;
-  isNew?: boolean;
-  offlineFallback?: boolean;
-  error?: string;
 }
 
 export interface CloudWriteResult {
@@ -37,7 +28,6 @@ export interface CloudWriteResult {
   error?: string;
 }
 
-const LOCAL_USERS_KEY = "trekko-local-users-v1";
 const AUTH_STORAGE_KEY = "trekko-auth-v1";
 const DEVICE_UID_KEY = "trekko-device-uid-v1";
 
@@ -86,107 +76,35 @@ export function getAuthHeaders(explicitToken?: string): Record<string, string> {
   return headers;
 }
 
-interface LocalUserRecord {
-  username: string;
-  displayName: string;
-  salt: string;
-  hash: string;
-}
-
-async function hashLocal(password: string, salt: string): Promise<string> {
-  const bytes = new TextEncoder().encode(`${salt}:${password}`);
-  if (typeof crypto !== "undefined" && crypto.subtle) {
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-  }
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function localOfflineAuth(username: string, password: string): Promise<CloudAuthResult> {
-  const cleanUser = username.trim();
-  const key = cleanUser.toLowerCase();
-  if (key.length < 2) return { ok: false, error: "Username must be at least 2 characters." };
-  if (password.length < 4) return { ok: false, error: "Password must be at least 4 characters." };
-
-  let records: Record<string, LocalUserRecord> = {};
-  try {
-    const raw = window.localStorage.getItem(LOCAL_USERS_KEY);
-    if (raw) records = JSON.parse(raw) as Record<string, LocalUserRecord>;
-  } catch {
-    records = {};
-  }
-
-  const existing = records[key];
-  if (existing) {
-    const check = await hashLocal(password, existing.salt);
-    if (check !== existing.hash) {
-      return { ok: false, error: "Incorrect password for this username." };
-    }
-    return {
-      ok: true,
-      offlineFallback: true,
-      user: { username: existing.username, displayName: existing.displayName },
-    };
-  }
-
-  const salt = String(Date.now());
-  const hash = await hashLocal(password, salt);
-  records[key] = { username: key, displayName: cleanUser, salt, hash };
-  try {
-    window.localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(records));
-  } catch {
-    // Ignore storage error
-  }
-  return {
-    ok: true,
-    isNew: true,
-    offlineFallback: true,
-    user: { username: key, displayName: cleanUser },
-  };
-}
-
-export async function cloudLogin(username: string, password: string): Promise<CloudAuthResult> {
-  const cleanUser = username.trim();
-  if (cleanUser.length < 2) {
-    return { ok: false, error: "Enter a username (at least 2 characters)." };
-  }
-  if (password.length < 4) {
-    return { ok: false, error: "Password must be at least 4 characters." };
-  }
-
-  if (typeof navigator !== "undefined" && !navigator.onLine) {
-    return localOfflineAuth(cleanUser, password);
-  }
-
+export async function cloudPasswordAuth(action: "signin" | "create", username: string, password: string): Promise<{ user?: AuthUser; error?: string }> {
   try {
     const res = await fetch("/api/auth", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: cleanUser, password }),
+      body: JSON.stringify({ action, username, password }),
     });
-    const contentType = res.headers.get("content-type") ?? "";
-    if (!contentType.includes("application/json")) {
-      return localOfflineAuth(cleanUser, password);
-    }
-    const data = (await res.json()) as {
-      ok?: boolean;
-      token?: string;
-      user?: AuthUser;
-      isNew?: boolean;
-      error?: string;
-    };
-    if (!res.ok || !data.ok || !data.user) {
-      return { ok: false, error: data.error ?? "Login failed." };
-    }
-    void localOfflineAuth(cleanUser, password);
-    return {
-      ok: true,
-      user: { ...data.user, token: data.token },
-      isNew: data.isNew,
-    };
+    const result = await res.json() as { user?: AuthUser; error?: string };
+    return res.ok && result.user?.username
+      ? { user: result.user }
+      : { error: result.error ?? "Could not sign in. Try again." };
   } catch {
-    return localOfflineAuth(cleanUser, password);
+    return { error: "Could not reach Trekko. Check your connection and try again." };
+  }
+}
+
+export async function cloudReadSession(signal?: AbortSignal): Promise<AuthUser | null> {
+  try {
+    const res = await fetch("/api/auth", {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+    });
+    if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
+    const data = (await res.json()) as { user?: AuthUser };
+    return data.user?.username ? data.user : null;
+  } catch {
+    return null;
   }
 }
 

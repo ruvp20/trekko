@@ -11,7 +11,6 @@ import { PlusIcon } from "@/components/icons/plus";
 import { WalletIcon } from "@/components/icons/wallet";
 import { InlineEdit } from "@/components/inline-edit";
 import { LiquidTabs } from "@/components/liquid-tabs";
-import { SegmentedControl } from "@/components/segmented-control";
 import { SortableList } from "@/components/sortable-list";
 import {
   StageTimeline,
@@ -278,14 +277,14 @@ export function PlanPage() {
                   </div>
                 </div>
 
-                <SegmentedControl
+                <LiquidTabs
                   label="Stop view mode"
                   size="sm"
                   value={viewMode}
                   onValueChange={(v) =>
                     setViewMode(v as "timeline" | "reorder")
                   }
-                  options={[
+                  tabs={[
                     { value: "timeline", label: "Timeline" },
                     { value: "reorder", label: "Reorder" },
                   ]}

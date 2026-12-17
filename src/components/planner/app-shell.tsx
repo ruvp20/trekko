@@ -1,27 +1,28 @@
-import * as React from "react"
-import { Badge } from "@/components/badge"
-import { Button } from "@/components/button"
-import { CommandPalette, type CommandItem } from "@/components/command-palette"
-import { Popover } from "@/components/popover"
-import { Sidebar, SidebarTrigger } from "@/components/sidebar"
-import { ThemeToggle } from "@/components/theme-toggle"
-import { BellIcon } from "@/components/icons/bell"
-import { CompassIcon } from "@/components/icons/compass"
-import { ListIcon } from "@/components/icons/list"
-import { LiveThemeIcon } from "@/components/icons/live-theme"
-import { MapIcon } from "@/components/icons/map"
-import { MoonIcon } from "@/components/icons/moon"
-import { SettingsIcon } from "@/components/icons/settings"
-import { MapPinIcon } from "@/components/icons/map-pin"
-import { PlusIcon } from "@/components/icons/plus"
-import { SunIcon } from "@/components/icons/sun"
-import { UserIcon } from "@/components/icons/user"
-import { UsersIcon } from "@/components/icons/users"
-import { WalletIcon } from "@/components/icons/wallet"
-import { ShareInviteDialog } from "@/components/planner/modals"
-import { useTheme } from "@/lib/theme"
-import { useTrips } from "@/context/trip-context"
-import type { NavTab } from "@/types/trip"
+import * as React from "react";
+import { Badge } from "@/components/badge";
+import { Button } from "@/components/button";
+import { CommandPalette, type CommandItem } from "@/components/command-palette";
+import { QuickAddDialog } from "@/components/planner/quick-add-dialog";
+import { Popover } from "@/components/popover";
+import { Sidebar, SidebarTrigger } from "@/components/sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { BellIcon } from "@/components/icons/bell";
+import { CompassIcon } from "@/components/icons/compass";
+import { ListIcon } from "@/components/icons/list";
+import { LiveThemeIcon } from "@/components/icons/live-theme";
+import { MapIcon } from "@/components/icons/map";
+import { MoonIcon } from "@/components/icons/moon";
+import { SettingsIcon } from "@/components/icons/settings";
+import { MapPinIcon } from "@/components/icons/map-pin";
+import { PlusIcon } from "@/components/icons/plus";
+import { SunIcon } from "@/components/icons/sun";
+import { UserIcon } from "@/components/icons/user";
+import { UsersIcon } from "@/components/icons/users";
+import { WalletIcon } from "@/components/icons/wallet";
+import { ShareInviteDialog } from "@/components/planner/modals";
+import { useTheme } from "@/lib/theme";
+import { useTrips } from "@/context/trip-context";
+import type { NavTab } from "@/types/trip";
 
 const NAV_ITEMS = [
   { id: "home", label: "Groups", Icon: UsersIcon },
@@ -29,7 +30,15 @@ const NAV_ITEMS = [
   { id: "activity", label: "Activity", Icon: ListIcon },
   { id: "plan", label: "Plan", Icon: MapIcon },
   { id: "you", label: "Account", Icon: SettingsIcon },
-] satisfies { id: NavTab; label: string; Icon: typeof UsersIcon }[]
+] satisfies { id: NavTab; label: string; Icon: typeof UsersIcon }[];
+
+const MOBILE_DESTINATIONS = [
+  NAV_ITEMS[0],
+  NAV_ITEMS[1],
+  null,
+  NAV_ITEMS[2],
+  NAV_ITEMS[3],
+];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const {
@@ -49,10 +58,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isSyncingQueue,
     isStandalonePWA,
     markNotificationsRead,
-  } = useTrips()
+  } = useTrips();
 
-  const [shareOpen, setShareOpen] = React.useState(false)
-  const { theme, resolvedTheme, isDark, setTheme } = useTheme()
+  const [quickAddOpen, setQuickAddOpen] = React.useState(false);
+  const [shareOpen, setShareOpen] = React.useState(false);
+  const { theme, resolvedTheme, isDark, setTheme } = useTheme();
 
   const commandItems: CommandItem[] = React.useMemo(
     () => [
@@ -139,8 +149,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         description: `${t.destination} · Code ${t.joinCode}`,
         icon: <CompassIcon size={16} />,
         onSelect: () => {
-          setActiveTripId(t.id)
-          setActiveTab("expenses")
+          setActiveTripId(t.id);
+          setActiveTab("expenses");
         },
       })),
       {
@@ -221,34 +231,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       theme,
       trips,
     ]
-  )
+  );
 
   const currentNav =
-    activeTab === "expenses" || activeTab === "trips" ? "home" : activeTab
+    activeTab === "expenses" || activeTab === "trips" ? "home" : activeTab;
   const currentLabel =
     activeTab === "expenses"
       ? (activeTrip?.name ?? "Expenses")
       : activeTab === "trips"
         ? "Manage trips"
-        : NAV_ITEMS.find(({ id }) => id === currentNav)?.label
+        : NAV_ITEMS.find(({ id }) => id === currentNav)?.label;
   const navigate = (id: NavTab) => {
-    setActiveTab(id)
-    window.scrollTo({ top: 0, behavior: "instant" })
-  }
-  const addExpense = () => {
-    if (activeTrip) openAddExpense()
-    else setTripModalOpen(true)
-  }
+    setActiveTab(id);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
 
   const navItems = NAV_ITEMS.map(({ id, label, Icon }) => ({
     id,
     label,
     icon: Icon,
-  }))
+  }));
   const navigateItem = (value: string) => {
-    const item = NAV_ITEMS.find(({ id }) => id === value)
-    if (item) navigate(item.id)
-  }
+    const item = NAV_ITEMS.find(({ id }) => id === value);
+    if (item) navigate(item.id);
+  };
 
   const brand = (
     <>
@@ -259,7 +265,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         trekko<span>.</span>
       </span>
     </>
-  )
+  );
 
   return (
     <div className="trekko-shell">
@@ -300,13 +306,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="trekko-topbar-inner">
               <div className="trekko-app-mark">
                 <SidebarTrigger className="trekko-sidebar-trigger" />
-                <button
-                  type="button"
-                  className="trekko-brand trekko-mobile-brand"
-                  onClick={() => navigate("home")}
-                >
-                  {brand}
-                </button>
                 <div className="trekko-breadcrumb">
                   {currentNav === "home" && activeTab !== "home" && (
                     <>
@@ -340,32 +339,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   placeholder="Find a group, page, or action"
                   className="trekko-search-trigger"
                 />
-                <ThemeToggle />
-                {activeTrip &&
-                  (() => {
+                <div className="trekko-header-controls">
+                  <ThemeToggle className="trekko-header-theme" />
+                  {(() => {
                     const selfId =
-                      activeTrip.members.find((m) => m.isSelf)?.id ??
-                      activeTrip.members[0]?.id ??
-                      "usr-self"
-                    const notifs = (activeTrip.notifications ?? []).filter(
+                      activeTrip?.members.find((m) => m.isSelf)?.id ??
+                      activeTrip?.members[0]?.id ??
+                      "usr-self";
+                    const notifs = (activeTrip?.notifications ?? []).filter(
                       (n) =>
                         !n.recipientIds ||
                         n.recipientIds.length === 0 ||
                         n.recipientIds.includes(selfId)
-                    )
+                    );
                     const isUnread = (n: (typeof notifs)[number]) =>
-                      !n.read && !(n.readByIds ?? []).includes(selfId)
-                    const unreadCount = notifs.filter(isUnread).length
+                      !n.read && !(n.readByIds ?? []).includes(selfId);
+                    const unreadCount = notifs.filter(isUnread).length;
                     return (
                       <Popover
-                        label="Trip financial notifications"
+                        label="Notifications"
                         align="end"
                         width={310}
                         trigger={
                           <button
                             type="button"
                             aria-label="Notifications"
-                            className="relative grid size-9 cursor-pointer place-items-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-secondary/50"
+                            className="trekko-header-notifications relative grid size-9 cursor-pointer place-items-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-secondary/50"
                           >
                             <BellIcon size={16} />
                             {unreadCount > 0 && (
@@ -403,9 +402,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                                     key={n.id}
                                     type="button"
                                     onClick={() => {
-                                      markNotificationsRead()
-                                      setActiveTab("expenses")
-                                      close()
+                                      markNotificationsRead();
+                                      setActiveTab("expenses");
+                                      close();
                                     }}
                                     className="cursor-pointer rounded-xl border border-border bg-background/70 p-2.5 text-left transition-colors hover:bg-secondary/35"
                                   >
@@ -429,17 +428,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           </div>
                         )}
                       </Popover>
-                    )
+                    );
                   })()}
+                  <button
+                    type="button"
+                    aria-label="Account settings"
+                    aria-current={currentNav === "you" ? "page" : undefined}
+                    className="trekko-header-settings grid size-9 cursor-pointer place-items-center rounded-full border border-border bg-card text-foreground hover:bg-secondary/50"
+                    onClick={() => navigate("you")}
+                  >
+                    <SettingsIcon size={17} active={currentNav === "you"} />
+                  </button>
+                </div>
 
                 <Button
                   variant="primary"
                   size="md"
                   className="trekko-desktop-add"
                   icon={<PlusIcon size={16} />}
-                  onClick={addExpense}
+                  onClick={() => setQuickAddOpen(true)}
                 >
-                  {activeTrip ? "Add expense" : "New group"}
+                  Quick add
                 </Button>
               </div>
             </div>
@@ -451,54 +460,88 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </main>
         </div>
       </Sidebar>
-      <nav aria-label="Mobile navigation" className="trekko-mobile-nav">
-        <div
-          className="trekko-destinations"
-          onKeyDown={(event) => {
-            const buttons = Array.from(
-              event.currentTarget.querySelectorAll("button")
-            )
-            const index = buttons.indexOf(event.target as HTMLButtonElement)
-            if (index < 0) return
-            const next = {
-              ArrowRight: (index + 1) % buttons.length,
-              ArrowLeft: (index + buttons.length - 1) % buttons.length,
-              Home: 0,
-              End: buttons.length - 1,
-            }[event.key]
-            if (next === undefined) return
-            event.preventDefault()
-            buttons[next].focus()
-            buttons[next].click()
-          }}
-        >
-          {NAV_ITEMS.map(({ id, label, Icon }) => (
+      <nav
+        aria-label="Mobile navigation"
+        className="trekko-mobile-nav"
+        style={
+          {
+            "--dock-slot": Math.max(
+              0,
+              MOBILE_DESTINATIONS.findIndex((item) => item?.id === currentNav)
+            ),
+          } as React.CSSProperties
+        }
+        data-selected={currentNav !== "you"}
+        onKeyDown={(event) => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+            return;
+          const buttons = [...event.currentTarget.querySelectorAll("button")];
+          const current = buttons.indexOf(event.target as HTMLButtonElement);
+          if (current < 0) return;
+          event.preventDefault();
+          const offset = event.key === "ArrowLeft" ? -1 : 1;
+          const index =
+            event.key === "Home"
+              ? 0
+              : event.key === "End"
+                ? buttons.length - 1
+                : (current + offset + buttons.length) % buttons.length;
+          const next = buttons[index];
+          next.focus();
+          if (next.classList.contains("trekko-dock-tab")) next.click();
+        }}
+      >
+        <span className="trekko-dock-pill" aria-hidden="true" />
+        <div className="trekko-dock-ink" aria-hidden="true">
+          {MOBILE_DESTINATIONS.map((item) => {
+            if (!item) return <span key="add-space" />;
+            const { id, label, Icon } = item;
+            return (
+              <span className="trekko-dock-tab" key={id}>
+                <Icon active={currentNav === id} size={20} />
+                <span>{label}</span>
+              </span>
+            );
+          })}
+        </div>
+        {MOBILE_DESTINATIONS.map((item) => {
+          if (!item)
+            return (
+              <Button
+                key="add"
+                variant="primary"
+                size="icon"
+                title="Quick add"
+                aria-label="Quick add"
+                aria-haspopup="dialog"
+                aria-expanded={quickAddOpen}
+                className="trekko-mobile-add"
+                icon={<PlusIcon size={22} />}
+                onClick={() => setQuickAddOpen(true)}
+              />
+            );
+          const { id, label, Icon } = item;
+          const selected = currentNav === id;
+          return (
             <button
               key={id}
               type="button"
-              aria-current={currentNav === id ? "page" : undefined}
+              className="trekko-dock-tab"
+              aria-current={selected ? "page" : undefined}
               onClick={() => navigate(id)}
             >
-              <Icon active={currentNav === id} size={20} />
+              <Icon active={selected} size={20} />
               <span>{label}</span>
             </button>
-          ))}
-        </div>
-        <Button
-          variant="primary"
-          size="icon"
-          title={activeTrip ? "Add expense" : "New group"}
-          aria-label={activeTrip ? "Add expense" : "New group"}
-          className="trekko-mobile-add"
-          icon={<PlusIcon size={22} />}
-          onClick={addExpense}
-        />
+          );
+        })}
       </nav>
+      <QuickAddDialog open={quickAddOpen} onOpenChange={setQuickAddOpen} />
       <ShareInviteDialog
         trip={activeTrip}
         open={shareOpen}
         onOpenChange={setShareOpen}
       />
     </div>
-  )
+  );
 }

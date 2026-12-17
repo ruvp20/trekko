@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/badge";
-import { Button } from "@/components/button";
+import { Button, type ActionStatus } from "@/components/button";
 import { Checkbox } from "@/components/checkbox";
 import { CurrencyInput } from "@/components/currency-input";
 import { DatePicker } from "@/components/date-picker";
@@ -394,6 +394,8 @@ export function ExpenseEditorDialog() {
     saveSplitPreset,
   } = useTrips();
 
+  const submitLock = React.useRef(false);
+  const [saveStatus, setSaveStatus] = React.useState<ActionStatus>("idle");
   const [draft, setDraft] = React.useState({ expense: editingExpense, preset: expenseDraftPreset });
   if (expenseModalOpen && (draft.expense !== editingExpense || draft.preset !== expenseDraftPreset)) {
     setDraft({ expense: editingExpense, preset: expenseDraftPreset });
@@ -404,10 +406,42 @@ export function ExpenseEditorDialog() {
   const { expense, preset } = draft;
   const instanceKey = `${activeTrip.id}-${expense?.id ?? "new"}-${preset?.splitMethod ?? "eq"}-${preset?.dayNumber ?? 1}-${preset?.linkedStopId ?? ""}`;
 
+  async function submitExpense(input: SaveExpenseInput) {
+    if (submitLock.current) return;
+    submitLock.current = true;
+    setSaveStatus("pending");
+    // Let the busy state render before calculating balances and writing the local outbox.
+    await new Promise<void>((resolve) => {
+      const fallback = window.setTimeout(resolve, 100);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          window.clearTimeout(fallback);
+          resolve();
+        });
+      });
+    });
+    try {
+      if (!saveExpense(input, expense)) throw new Error("Expense is no longer available");
+      setSaveStatus("success");
+      setEditingExpense(null);
+      setExpenseModalOpen(false);
+    } catch {
+      submitLock.current = false;
+      setSaveStatus("error");
+      toast.error("Could not save the expense. Try again.");
+    }
+  }
+
   return (
     <Dialog
       open={expenseModalOpen}
+      dismissible={saveStatus !== "pending"}
+      onAfterClose={() => {
+        submitLock.current = false;
+        setSaveStatus("idle");
+      }}
       onOpenChange={(open) => {
+        if (!open && submitLock.current) return;
         setExpenseModalOpen(open);
         if (!open) setEditingExpense(null);
       }}
@@ -424,11 +458,8 @@ export function ExpenseEditorDialog() {
           preset={preset}
           onCreateCustomCategory={createCustomCategory}
           onSavePreset={saveSplitPreset}
-          onSave={(input) => {
-            saveExpense(input, expense);
-            setEditingExpense(null);
-            close();
-          }}
+          saveStatus={saveStatus}
+          onSave={(input) => void submitExpense(input)}
           onCancel={close}
         />
       )}
@@ -443,6 +474,7 @@ function ExpenseEditorBody({
   preset,
   onCreateCustomCategory,
   onSavePreset,
+  saveStatus,
   onSave,
   onCancel,
 }: {
@@ -456,6 +488,7 @@ function ExpenseEditorBody({
     defaultSub?: string;
   }) => ExpenseCategoryMeta | null;
   onSavePreset: (preset: SavedSplitPreset) => void;
+  saveStatus: ActionStatus;
   onSave: (input: SaveExpenseInput) => void;
   onCancel: () => void;
 }) {
@@ -881,7 +914,7 @@ function ExpenseEditorBody({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSave) return;
+    if (!canSave || saveStatus === "pending" || saveStatus === "success") return;
     const catMeta = allCategories.find((c) => c.id === category);
 
     onSave({
@@ -1575,10 +1608,18 @@ function ExpenseEditorBody({
           </Button>
 
           <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" onClick={onCancel}>
+            <Button type="button" variant="ghost" onClick={onCancel} disabled={saveStatus === "pending"}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" disabled={!canSave}>
+            <Button
+              type="submit"
+              variant="primary"
+              className="trekko-expense-save"
+              data-save-status={saveStatus}
+              status={saveStatus}
+              statusLabels={{ pending: editingExpense ? "Updating…" : "Saving…", success: "Saved", error: "Try again" }}
+              disabled={!canSave || saveStatus === "pending" || saveStatus === "success"}
+            >
               {editingExpense ? "Save changes" : "Save expense"}
             </Button>
           </div>

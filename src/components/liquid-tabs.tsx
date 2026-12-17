@@ -31,9 +31,9 @@ export interface LiquidTab {
   /** Renders a link and reports aria-current instead of a tab. */
   href?: string;
   disabled?: boolean;
-  /** The drop's colour on this tab, any CSS colour. Defaults to var(--primary). */
+  /** The drop's colour on this tab, any CSS colour. Defaults to var(--button-plate). */
   color?: string;
-  /** The label's colour on the drop. Defaults to var(--primary-foreground). */
+  /** The label's colour on the drop. Defaults to var(--pill-ink). */
   foreground?: string;
   /** The id of the panel this tab shows. */
   panelId?: string;
@@ -114,7 +114,7 @@ export function liquidPath(left: number, right: number, rest: number, top: numbe
   );
 }
 
-const colorOf = (tab?: LiquidTab) => tab?.color ?? "var(--primary)";
+const colorOf = (tab?: LiquidTab) => tab?.color ?? "var(--button-plate)";
 
 type Mark = { x: number; w: number };
 
@@ -305,13 +305,13 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
   const sizes =
     layout === "dock"
       ? {
-          row: "h-[64px] p-1.5",
-          tab: "flex-col px-0.5 py-1 text-[11px] max-[370px]:text-[10px] font-semibold leading-none gap-1.5 [&_svg]:size-[20px]",
+          row: "h-[52px]",
+          tab: "flex-col px-0.5 py-1 text-[11px] max-[370px]:text-[10px] font-semibold leading-none gap-1 [&_svg]:size-[20px]",
         }
       : SIZES[size];
   const isDock = layout === "dock";
   const shellRadius = isDock ? "rounded-[24px]" : "rounded-full";
-  const cellRadius = isDock ? "rounded-[18px]" : "rounded-full";
+  const cellRadius = "rounded-full";
   const isNav = tabs.some((t) => t.href);
   const row = `flex items-stretch ${block || isDock ? "w-full" : "w-max"}`;
   const cell = `flex min-w-0 items-center justify-center whitespace-nowrap ${cellRadius} font-medium ${sizes.tab} ${block || isDock ? "flex-1 basis-0" : ""}`;
@@ -323,7 +323,7 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
         <div
           ref={rowRef}
           data-current={current}
-          role={isNav ? undefined : "tablist"}
+          role={isNav ? undefined : isDock ? "group" : "tablist"}
           aria-label={isNav ? undefined : label}
           onKeyDown={isNav ? undefined : onKeyDown}
           className={`relative grid select-none ${sizes.row} ${block || isDock ? "w-full grid-cols-[minmax(0,1fr)]" : "w-max"}`}
@@ -337,7 +337,7 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
                 <span
                   key={tab.value}
                   className={`${cell} transition-colors duration-200 motion-reduce:transition-none ${tab.disabled ? "opacity-40" : ""} ${hovered === tab.value && !on ? "text-foreground" : "text-muted-foreground"}`}
-                  style={lit ? { background: colorOf(tab), color: tab.foreground ?? "var(--primary-foreground)" } : undefined}
+                  style={lit ? { background: `var(--pill-sheen) ${colorOf(tab)}`, color: tab.foreground ?? "var(--pill-ink)" } : undefined}
                 >
                   {tab.icon}
                   {tab.label}
@@ -353,9 +353,9 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
                 <stop ref={toStopRef} offset="1" stopColor={colorOf(activeTab)} />
               </linearGradient>
               <linearGradient id={sheenId} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0" stopColor="white" stopOpacity={isDock ? 0.27 : 0.12} />
-                <stop offset="0.5" stopColor="white" stopOpacity="0" />
-                {isDock && <stop offset="1" stopColor="black" stopOpacity="0.26" />}
+                <stop offset="0" stopColor="var(--pill-highlight)" />
+                <stop offset="0.44" stopColor="transparent" />
+                <stop offset="1" stopColor="var(--pill-shade)" />
               </linearGradient>
             </defs>
             <path ref={pathRef} fill={`url(#${flowId})`} />
@@ -365,7 +365,7 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
           {/* The same labels in the drop's text colour, cut to the drop's outline, so a letter turns exactly where the highlight reaches it. */}
           <div ref={lightRef} aria-hidden="true" className={`${row} pointer-events-none absolute inset-0 ${sizes.row}`} style={{ visibility: measured ? "visible" : "hidden" }}>
             {tabs.map((tab) => (
-              <span key={tab.value} className={cell} style={{ color: tab.foreground ?? "var(--primary-foreground)" }}>
+              <span key={tab.value} className={cell} style={{ color: tab.foreground ?? "var(--pill-ink)" }}>
                 {tab.icon}
                 {tab.label}
               </span>
@@ -394,12 +394,13 @@ export function LiquidTabs({ tabs, value, defaultValue, onValueChange, label, si
                   key={tab.value}
                   {...shared}
                   type="button"
-                  role="tab"
-                  aria-selected={on}
+                  role={isDock ? undefined : "tab"}
+                  aria-current={isDock && on ? "page" : undefined}
+                  aria-selected={isDock ? undefined : on}
                   aria-label={tab.ariaLabel}
                   aria-controls={tab.panelId}
                   aria-disabled={tab.disabled || undefined}
-                  tabIndex={on ? 0 : -1}
+                  tabIndex={isDock || on ? 0 : -1}
                   onClick={() => !tab.disabled && pick(tab.value)}
                 >
                   {tab.icon}

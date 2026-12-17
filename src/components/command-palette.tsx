@@ -603,7 +603,7 @@ export function CommandPalette({
             width: shape.width,
             height: isOpen || !from ? panelHeight : from.height,
             borderRadius: shape.radius,
-            backgroundColor: !isOpen && from ? "var(--background)" : "var(--popover)",
+            backgroundColor: !isOpen && from ? "var(--search-surface)" : "var(--popover)",
             boxShadow: isOpen ? "var(--shadow-dialog)" : "none",
             opacity: !from && !isOpen ? 0 : 1,
             transform: !from && !isOpen ? "scale(0.97) translateY(-6px)" : "none",
@@ -749,6 +749,7 @@ export function CommandPalette({
           ref={triggerRef}
           type="button"
           aria-haspopup="dialog"
+          aria-label={triggerLabel}
           aria-expanded={isOpen}
           onClick={() => setOpen(true)}
           className={`trekko-button cursor-pointer group inline-flex h-9 items-center gap-2 rounded-full bg-background pl-3 pr-1.5 text-[13px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] transition-[box-shadow,color] duration-300 hover:text-foreground hover:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_22%,transparent)] ${FOCUS}`}
