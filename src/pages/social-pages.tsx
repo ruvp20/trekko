@@ -1,5 +1,6 @@
 import * as React from "react"
 import { ChevronRightIcon } from "@/components/icons/chevron-right"
+import { UserPlus, Wallet, Archive } from "lucide-react"
 import { Avatar } from "@/components/avatar"
 import { Button } from "@/components/button"
 import { Dialog } from "@/components/dialog"
@@ -21,6 +22,7 @@ export function PeoplePage() {
   const { trips, currency, setTripModalOpen, setActiveTripId, setActiveTab } =
     useTrips()
   const [search, setSearch] = React.useState("")
+  const [inviteOpen, setInviteOpen] = React.useState(false)
   const [inviteTrip, setInviteTrip] = React.useState<Trip | null>(null)
   const groups = React.useMemo(
     () =>
@@ -62,10 +64,9 @@ export function PeoplePage() {
   }))
 
   return (
-    <div className="trekko-page trekko-page-narrow">
+    <div className="trekko-page social-page">
       <PageHeader
         title="People"
-        description="See who shares your trips and where each balance stands."
         condense={false}
         className="trekko-hairline-heading"
       />
@@ -105,76 +106,96 @@ export function PeoplePage() {
           className="trekko-list-surface"
         />
       )}
-      {matches
-        .filter(({ people }) => !query || people.length > 0)
-        .map(({ trip, ledger, balances, people }) => (
-          <section key={trip.id} aria-label={trip.name}>
-            <div className="trekko-section-heading">
-              <h2>{trip.name}</h2>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setInviteTrip(trip)}
-              >
-                Invite people
-              </Button>
-            </div>
-            <div className="trekko-list-surface">
-              {people.length === 0 && (
-                <p className="trekko-empty-activity">
-                  You’re the only member so far.
-                </p>
-              )}
-              {people.map((person) => {
-                const balance = balances.get(person.id) ?? 0
-                return (
-                  <Button
-                    variant="ghost"
-                    key={person.id}
-                    type="button"
-                    className="trekko-list-row"
-                    onClick={() => {
-                      setActiveTripId(trip.id)
-                      setActiveTab("expenses")
-                    }}
-                  >
-                    <Avatar name={person.name} size="md" />
-                    <span className="trekko-row-copy">
-                      <strong>{person.name}</strong>
-                      {person.status === "left" && <small>Former member</small>}
-                    </span>
-                    <span
-                      className={`trekko-row-amount ${balance > 0 ? "money-positive" : balance < 0 ? "money-negative" : ""}`}
+      <div className="people-grid">
+        {matches
+          .filter(({ people }) => !query || people.length > 0)
+          .map(({ trip, ledger, balances, people }) => (
+            <section
+              key={trip.id}
+              aria-label={trip.name}
+              className="desk-card directory"
+            >
+              <div className="trekko-section-heading">
+                <h2>
+                  {trip.name}{" "}
+                  <span className="group-count">{people.length}</span>
+                </h2>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={<UserPlus size={14} />}
+                  onClick={() => {
+                    setInviteTrip(trip)
+                    setInviteOpen(true)
+                  }}
+                >
+                  Invite
+                </Button>
+              </div>
+              <div className="trekko-list-surface">
+                {people.length === 0 && (
+                  <p className="trekko-empty-activity">
+                    You’re the only member so far.
+                  </p>
+                )}
+                {people.map((person) => {
+                  const balance = balances.get(person.id) ?? 0
+                  return (
+                    <Button
+                      variant="ghost"
+                      key={person.id}
+                      type="button"
+                      className="trekko-list-row"
+                      onClick={() => {
+                        setActiveTripId(trip.id)
+                        setActiveTab("expenses")
+                      }}
                     >
-                      {balance ? (
-                        <>
-                          <small>{balance > 0 ? "Owes you" : "You owe"}</small>
-                          {formatTripMoneyMinor(
-                            Math.abs(balance),
-                            ledger.baseCurrency,
-                            currency
-                          )}
-                        </>
-                      ) : (
-                        <small className="text-settled">Settled up</small>
-                      )}
-                    </span>
-                    <ChevronRightIcon
-                      size={16}
-                      className="trekko-row-chevron"
-                    />
-                  </Button>
-                )
-              })}
-            </div>
-          </section>
-        ))}
+                      <Avatar
+                        name={person.name}
+                        src={person.avatar}
+                        size="md"
+                      />
+                      <span className="trekko-row-copy">
+                        <strong>{person.name}</strong>
+                        {person.status === "left" && (
+                          <small>Former member</small>
+                        )}
+                      </span>
+                      <span
+                        className={`trekko-row-amount ${balance > 0 ? "money-positive" : balance < 0 ? "money-negative" : ""}`}
+                      >
+                        {balance ? (
+                          <>
+                            <small>
+                              {balance > 0 ? "Owes you" : "You owe"}
+                            </small>
+                            {formatTripMoneyMinor(
+                              Math.abs(balance),
+                              ledger.baseCurrency,
+                              currency
+                            )}
+                          </>
+                        ) : (
+                          <small className="text-settled">Settled up</small>
+                        )}
+                      </span>
+                      <ChevronRightIcon
+                        size={16}
+                        className="trekko-row-chevron"
+                      />
+                    </Button>
+                  )
+                })}
+              </div>
+            </section>
+          ))}
+      </div>
       <ShareInviteDialog
         trip={inviteTrip}
-        open={!!inviteTrip}
-        onOpenChange={(open) => {
-          if (!open) setInviteTrip(null)
-        }}
+        open={inviteOpen}
+        onOpenChange={setInviteOpen}
+        onAfterClose={() => setInviteTrip(null)}
       />
     </div>
   )
@@ -185,6 +206,7 @@ export function ActivityPage() {
   const [search, setSearch] = React.useState("")
   const [groupId, setGroupId] = React.useState("all")
   const [limit, setLimit] = React.useState(30)
+  const [eventOpen, setEventOpen] = React.useState(false)
   const [selectedEvent, setSelectedEvent] = React.useState<
     ReturnType<typeof getWorkspaceActivity>[number] | null
   >(null)
@@ -201,11 +223,17 @@ export function ActivityPage() {
         .includes(query)
   )
 
+  const byDay = new Map<string, typeof activity>()
+  for (const entry of filtered.slice(0, limit)) {
+    const key = formatExpenseDateTime(entry.log.createdAt).dateGroupKey
+    const entries = byDay.get(key)
+    if (entries) entries.push(entry)
+    else byDay.set(key, [entry])
+  }
   return (
-    <div className="trekko-page trekko-page-narrow">
+    <div className="trekko-page social-page">
       <PageHeader
         title="Activity"
-        description="Follow expenses, changes, and payments across your groups."
         condense={false}
         className="trekko-hairline-heading"
       />
@@ -238,7 +266,7 @@ export function ActivityPage() {
           )}
         </div>
       )}
-      <div className="trekko-list-surface">
+      <div className="grid min-w-0 gap-4">
         {filtered.length === 0 ? (
           <EmptyState
             scene={activity.length ? "search" : "inbox"}
@@ -253,48 +281,72 @@ export function ActivityPage() {
                 <ListIcon />
               </span>
             }
-            className="trekko-empty-compact"
+            className="trekko-empty-compact trekko-list-surface"
           />
         ) : (
-          filtered.slice(0, limit).map(({ trip, log }) => {
-            const date = formatExpenseDateTime(log.createdAt)
-            return (
-              <Button
-                variant="ghost"
-                key={`${trip.id}:${log.id}`}
-                type="button"
-                className="trekko-list-row"
-                onClick={() => setSelectedEvent({ trip, log })}
-              >
-                <span className="trekko-tile-icon">
-                  <ReceiptIcon />
-                </span>
-                <span className="trekko-row-copy">
-                  <strong>{log.summary}</strong>
-                  <small>
-                    {log.actorName} · {trip.name} · {date.dateGroupLabel}
-                    {date.timeShort ? ` at ${date.timeShort}` : ""}
-                  </small>
-                </span>
-                {log.amountDeltaMinor !== undefined && (
-                  <span className="trekko-row-amount">
-                    {formatMinorMoney(
-                      log.amountDeltaMinor,
-                      log.currency ?? trip.baseCurrency ?? "INR"
+          Array.from(byDay, ([key, entries]) => (
+            <section key={key} className="desk-card directory">
+              <div className="trekko-section-heading">
+                <h2>
+                  {
+                    formatExpenseDateTime(entries[0].log.createdAt)
+                      .dateGroupLabel
+                  }
+                </h2>
+                <span className="group-count">{entries.length}</span>
+              </div>
+              {entries.map(({ trip, log }) => {
+                const date = formatExpenseDateTime(log.createdAt)
+                return (
+                  <Button
+                    variant="ghost"
+                    key={`${trip.id}:${log.id}`}
+                    type="button"
+                    className="trekko-list-row"
+                    onClick={() => {
+                      setSelectedEvent({ trip, log })
+                      setEventOpen(true)
+                    }}
+                  >
+                    <span className="trekko-tile-icon">
+                      {log.action.includes("settle") ? (
+                        <Wallet size={17} />
+                      ) : log.action.includes("archive") ? (
+                        <Archive size={17} />
+                      ) : (
+                        <ReceiptIcon />
+                      )}
+                    </span>
+                    <span className="trekko-row-copy">
+                      <strong>{log.summary}</strong>
+                      <small>
+                        {log.actorName} · {trip.name}
+                        {date.timeShort ? ` · ${date.timeShort}` : ""}
+                      </small>
+                    </span>
+                    {log.amountDeltaMinor !== undefined && (
+                      <span className="trekko-row-amount">
+                        {formatMinorMoney(
+                          log.amountDeltaMinor,
+                          log.currency ?? trip.baseCurrency ?? "INR"
+                        )}
+                      </span>
                     )}
-                  </span>
-                )}
-                <ChevronRightIcon size={16} className="trekko-row-chevron" />
-              </Button>
-            )
-          })
+                    <ChevronRightIcon
+                      size={16}
+                      className="trekko-row-chevron"
+                    />
+                  </Button>
+                )
+              })}
+            </section>
+          ))
         )}
       </div>
       <Dialog
-        open={!!selectedEvent}
-        onOpenChange={(open) => {
-          if (!open) setSelectedEvent(null)
-        }}
+        open={eventOpen}
+        onOpenChange={setEventOpen}
+        onAfterClose={() => setSelectedEvent(null)}
         title={selectedEvent?.log.summary ?? "Activity details"}
         description={selectedEvent?.trip.name}
         size="sm"

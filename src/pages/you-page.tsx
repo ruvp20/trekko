@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/page-header";
 import * as React from "react";
 import { Cloud, RefreshCw } from "lucide-react";
-import { ActionButton } from "@/components/action-button";
+import { Dialog } from "@/components/dialog";
 import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
@@ -46,6 +46,7 @@ export function YouPage() {
   } = useTrips();
   const { theme, resolvedTheme, isDark, setTheme } = useTheme();
 
+  const [confirmClear, setConfirmClear] = React.useState(false);
   const totalDays = React.useMemo(
     () => trips.reduce((acc, t) => acc + t.days.length, 0),
     [trips]
@@ -57,44 +58,41 @@ export function YouPage() {
   );
 
   return (
-    <div className="flex flex-col gap-7">
+    <div className="trekko-page account">
       <PageHeader
-        title="Your space"
-        description="Traveler profile, currency settings, and offline app status."
+        title="Account"
         condense={false}
         className="trekko-hairline-heading"
       />
 
-      <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="flex flex-col gap-4 lg:col-span-6">
-          <div
-            className="trekko-stagger rounded-2xl border border-border bg-card p-5"
-            style={{ "--stagger": 1 } as React.CSSProperties}
-          >
-            <div className="flex items-center gap-4">
+      <section className="account-layout">
+        <div className="grid min-w-0 gap-4">
+          <div className="desk-card account-profile">
+            <div className="flex items-center gap-3">
               <Avatar
                 name={userName === "You" ? "Traveler" : userName}
                 size="lg"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-heading text-[20px] font-bold">
+                  <h2 className="min-w-0 font-heading text-[20px] font-bold">
                     <InlineEdit
                       label="Your name"
+                      wrap
                       value={userName}
                       onSave={(next) => setUserName(next)}
                     />
                   </h2>
                   <Badge tone="primary" size="sm">
                     {isStandalonePWA
-                      ? "PWA Local"
+                      ? "On device"
                       : authSession?.mode === "account"
                         ? `@${authSession.username}`
-                        : "trekko"}
+                        : "Local"}
                   </Badge>
                 </div>
                 <p className="text-[12.5px] text-muted-foreground">
-                  Click your name to update how it appears in trip splits.
+                  Select your name to edit it.
                 </p>
               </div>
               {authSession?.mode === "account" && !isStandalonePWA ? (
@@ -107,12 +105,12 @@ export function YouPage() {
                   size="sm"
                   onClick={() => setLoginModalOpen(true)}
                 >
-                  {authSession?.mode === "account" ? "Switch user" : "Login"}
+                  {authSession?.mode === "account" ? "Switch user" : "Sign in"}
                 </Button>
               )}
             </div>
 
-            <div className="mt-5 grid grid-cols-3 gap-2.5 border-t border-border pt-4">
+            <div className="mt-5 grid grid-cols-[1fr_1.2fr_1.5fr] gap-2 border-t border-border pt-4">
               <div>
                 <div className="text-[11px] text-muted-foreground">Trips</div>
                 <div className="mt-0.5 font-heading text-[22px] font-bold tabular-nums">
@@ -120,28 +118,29 @@ export function YouPage() {
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">Planned days</div>
+                <div className="text-[11px] text-muted-foreground">
+                  Planned days
+                </div>
                 <div className="mt-0.5 font-heading text-[22px] font-bold tabular-nums">
                   <NumberRoll value={totalDays} />
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">Budgets</div>
-                <div className="mt-0.5 font-heading text-[18px] font-bold tabular-nums truncate">
+                <div className="text-[11px] text-muted-foreground">
+                  Total budget
+                </div>
+                <div className="mt-0.5 font-heading text-[20px] font-bold wrap-anywhere tabular-nums">
                   {formatMoney(totalBudgetINR, currency)}
                 </div>
               </div>
             </div>
           </div>
 
-          <div
-            className="trekko-stagger rounded-2xl border border-border bg-card p-5 flex flex-col gap-5"
-            style={{ "--stagger": 2 } as React.CSSProperties}
-          >
+          <div className="desk-card preferences grid gap-4">
             <h3 className="font-heading text-[18px] font-bold">Preferences</h3>
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex min-w-0 items-center gap-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
                   <LiveThemeIcon size={16} active={isDark} />
                 </span>
@@ -163,21 +162,31 @@ export function YouPage() {
                 onValueChange={(v) => setTheme(v as ThemePreference)}
                 options={[
                   { value: "system", label: "System" },
-                  { value: "light", label: "Light", icon: <SunIcon size={14} /> },
-                  { value: "dark", label: "Dark", icon: <MoonIcon size={14} /> },
+                  {
+                    value: "light",
+                    label: "Light",
+                    icon: <SunIcon size={14} />,
+                  },
+                  {
+                    value: "dark",
+                    label: "Dark",
+                    icon: <MoonIcon size={14} />,
+                  },
                 ]}
               />
             </div>
 
             <div className="flex items-center justify-between gap-4 border-b border-border pb-4">
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex min-w-0 items-center gap-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
                   <GlobeIcon size={16} />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[13.5px] font-semibold">Default currency</div>
+                  <div className="text-[13.5px] font-semibold">
+                    Default currency
+                  </div>
                   <div className="text-[11.5px] text-muted-foreground">
-                    Charts, splits &amp; inputs
+                    Used for expenses and balances
                   </div>
                 </div>
               </div>
@@ -198,14 +207,14 @@ export function YouPage() {
             </div>
 
             <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex min-w-0 items-center gap-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
                   <UsersIcon size={16} />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[13.5px] font-semibold">Join via 6-character code</div>
+                  <div className="text-[13.5px] font-semibold">Join a trip</div>
                   <div className="text-[11.5px] text-muted-foreground">
-                    Enter an organizer’s invite code
+                    Use a six-character code
                   </div>
                 </div>
               </div>
@@ -220,24 +229,21 @@ export function YouPage() {
           </div>
         </div>
 
-        <div className="flex flex-col gap-4 lg:col-span-6">
-          <div
-            className="trekko-stagger rounded-2xl border border-border bg-card p-5 flex flex-col gap-4"
-            style={{ "--stagger": 2 } as React.CSSProperties}
-          >
+        <div className="grid min-w-0 gap-4">
+          <div className="desk-card flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="font-heading text-[18px] font-bold">
-                  Install &amp; Offline PWA
+                  Offline access
                 </h3>
                 <p className="mt-1 text-[12.5px] text-muted-foreground">
                   {isStandalonePWA
-                    ? "Running as an installed standalone app with offline caching."
-                    : "trekko works offline and can be installed to your home screen or desktop."}
+                    ? "Trekko is installed on this device."
+                    : "Trips are saved on this device for offline use."}
                 </p>
               </div>
               <Badge tone="success" size="sm" dot>
-                {isStandalonePWA ? "Installed" : "PWA Ready"}
+                {isStandalonePWA ? "Installed" : "Local"}
               </Badge>
             </div>
 
@@ -253,10 +259,7 @@ export function YouPage() {
             )}
           </div>
 
-          <div
-            className="trekko-stagger rounded-2xl border border-border bg-card p-5 flex flex-col gap-4"
-            style={{ "--stagger": 3 } as React.CSSProperties}
-          >
+          <div className="desk-card flex flex-col gap-4">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary">
@@ -264,79 +267,98 @@ export function YouPage() {
                 </span>
                 <div>
                   <h3 className="font-heading text-[18px] font-bold">
-                    Cloud Sync (Cloudflare D1)
+                    Cloud sync
                   </h3>
                   <p className="mt-1 text-[12.5px] text-muted-foreground">
                     {pendingSyncCount > 0
-                      ? !isOnline
-                        ? `Offline: ${pendingSyncCount} change${pendingSyncCount === 1 ? "" : "s"} queued — will send one by one when internet arrives.`
-                        : isSyncingQueue
-                          ? `Sending ${pendingSyncCount} queued update(s) to Cloudflare D1 one by one…`
-                          : `${pendingSyncCount} change(s) ready to sync to D1.`
-                      : cloudDbStatus.available && isOnline
-                        ? `Workspace${authSession?.username ? ` (@${authSession.username})` : ""} syncs automatically across devices${lastCloudSyncAt ? ` · Last synced ${new Date(lastCloudSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}.`
-                        : "Offline mode active — your trips stay cached locally and sync when connected."}
+                      ? `${pendingSyncCount} update${pendingSyncCount === 1 ? "" : "s"} ${isSyncingQueue ? "syncing…" : "waiting to sync."}`
+                      : authSession?.mode !== "account"
+                        ? "Your trips are saved on this device. Sign in to sync across devices."
+                        : !isOnline
+                          ? "Changes will sync when you reconnect."
+                          : !cloudDbStatus.available
+                            ? "Sync is unavailable. Your changes are saved locally."
+                            : lastCloudSyncAt
+                              ? `Last synced at ${new Date(lastCloudSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
+                              : "Changes sync automatically."}
                   </p>
                 </div>
               </div>
-              <Badge
-                tone={
-                  !isOnline
-                    ? "warning"
-                    : cloudDbStatus.available
-                      ? "success"
-                      : "primary"
-                }
-                size="sm"
-                dot
-              >
+              <Badge tone={isOnline ? "neutral" : "warning"} size="sm" dot>
                 {!isOnline
-                  ? "Offline queue"
-                  : cloudDbStatus.available
-                    ? "Cloud synced"
-                    : "Local cache"}
+                  ? "Offline"
+                  : authSession?.mode !== "account"
+                    ? "Local"
+                    : isSyncingQueue
+                      ? "Syncing"
+                      : cloudDbStatus.available
+                        ? "Online"
+                        : "Unavailable"}
               </Badge>
             </div>
-
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant="primary"
+                variant="outline"
                 size="sm"
                 icon={<RefreshCw size={13} />}
-                onClick={() => void syncCloudTrips()}
+                onClick={() =>
+                  authSession?.mode === "account"
+                    ? void syncCloudTrips()
+                    : setLoginModalOpen(true)
+                }
+                disabled={isSyncingQueue}
               >
-                Sync now ({cloudDbStatus.database ?? "trekko-db"})
+                {authSession?.mode === "account"
+                  ? "Sync now"
+                  : "Sign in to sync"}
               </Button>
             </div>
           </div>
-
-          <div
-            className="trekko-stagger rounded-2xl border border-border bg-card p-5 flex items-center justify-between gap-4"
-            style={{ "--stagger": 4 } as React.CSSProperties}
-          >
-            <div>
-              <h3 className="font-heading text-[17px] font-bold">Offline cache</h3>
-              <p className="mt-0.5 text-[12px] text-muted-foreground">
-                Clear cached trips stored in this browser (cloud trips remain safe in D1).
-              </p>
-            </div>
-            <ActionButton
+          <div className="desk-card grid gap-3">
+            <h3>On this device</h3>
+            <a
+              className="device-link"
+              href="?preview=landing"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Preview landing page <span aria-hidden>↗</span>
+            </a>
+            <Button
+              className="w-fit"
               variant="outline"
               size="sm"
               disabled={trips.length === 0}
-              icon={<TrashIcon size={13} />}
-              labels={{
-                idle: "Clear local cache",
-                pending: "Clearing…",
-                success: "Cleared",
-              }}
-              action={async () => {
-                await new Promise((r) => setTimeout(r, 250));
-                clearAllTrips();
-              }}
-            />
+              icon={<TrashIcon size={14} />}
+              onClick={() => setConfirmClear(true)}
+            >
+              Clear local cache
+            </Button>
           </div>
         </div>
+        <Dialog
+          open={confirmClear}
+          onOpenChange={setConfirmClear}
+          size="sm"
+          title="Clear local trips?"
+          description="This removes trips and pending changes from this browser. Trips saved only here will be lost. Synced copies stay in your account."
+          footer={({ close }) => (
+            <>
+              <Button variant="ghost" onClick={close}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  close();
+                  clearAllTrips();
+                }}
+              >
+                Clear local cache
+              </Button>
+            </>
+          )}
+        />
       </section>
     </div>
   );

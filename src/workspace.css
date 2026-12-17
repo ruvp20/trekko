@@ -116,9 +116,6 @@
   gap: 22px;
   min-width: 0;
 }
-.trekko-page-narrow {
-  max-width: 820px;
-}
 .trekko-page-heading {
   display: flex;
   flex-wrap: wrap;
@@ -212,7 +209,9 @@
   gap: 22px;
 }
 .trekko-list-surface {
-  box-shadow: 0 1px 2px #00000008, 0 8px 24px -14px #00000020;
+  box-shadow:
+    0 1px 2px #00000008,
+    0 8px 24px -14px #00000020;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -385,7 +384,11 @@
   inset: 0;
   z-index: -1;
   content: "";
-  background: linear-gradient(90deg, var(--elevated), color-mix(in srgb, var(--elevated) 88%, transparent));
+  background: linear-gradient(
+    90deg,
+    var(--elevated),
+    color-mix(in srgb, var(--elevated) 88%, transparent)
+  );
 }
 .trekko-group-meta {
   display: flex;
@@ -494,7 +497,10 @@
     width: 31px;
     height: 31px;
   }
-  .trekko-list-row { min-height: 64px; padding: 11px 12px; }
+  .trekko-list-row {
+    min-height: 64px;
+    padding: 11px 12px;
+  }
   .trekko-main {
     padding: 21px 16px calc(104px + env(safe-area-inset-bottom));
   }
@@ -514,7 +520,9 @@
     border-radius: 24px;
     background: var(--navigation);
     border: 1px solid var(--border);
-    box-shadow: 0 8px 24px #0002, 0 2px 6px #0001;
+    box-shadow:
+      0 8px 24px #0002,
+      0 2px 6px #0001;
   }
   .trekko-mobile-nav > div {
     min-width: 0;
@@ -596,10 +604,16 @@
   margin-bottom: 9px;
 }
 
-.trekko-balance .money-positive { color: var(--balance-card-positive); }
-.trekko-balance .money-negative { color: var(--balance-card-negative); }
+.trekko-balance .money-positive {
+  color: var(--balance-card-positive);
+}
+.trekko-balance .money-negative {
+  color: var(--balance-card-negative);
+}
 
-.trekko-row-amount .text-settled { color: var(--settled); }
+.trekko-row-amount .text-settled {
+  color: var(--settled);
+}
 
 /* Keep selected navigation labels on the approved foreground token. */
 .trekko-hairline-sidebar nav [aria-current="page"] {
@@ -607,6 +621,7 @@
 }
 
 /* A shared panel edge keeps related dashboard rows visually grouped. */
+.desk-card,
 .trekko-home-columns > section,
 .group-overview,
 .expense-day {
@@ -614,7 +629,9 @@
   background: var(--card);
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: 20px;
-  box-shadow: 0 1px 2px #00000008, 0 8px 24px -14px #00000020;
+  box-shadow:
+    0 1px 2px #00000008,
+    0 8px 24px -14px #00000020;
 }
 .trekko-home-columns {
   align-items: start;
@@ -647,7 +664,9 @@
   padding: 3px 7px;
   background: var(--elevated);
   border-radius: 10px;
-  font: 600 11px Inter, sans-serif;
+  font:
+    600 11px Inter,
+    sans-serif;
   color: var(--text-secondary);
 }
 .group-row {
@@ -662,9 +681,15 @@
   width: 40px;
   height: 40px;
 }
-.group-row .group-delete:is(:hover,:focus-visible) { color: var(--negative); }
-.group-row .trekko-tile-icon { background: var(--selected); }
-.group-row .trekko-row-copy strong { font-size: 14px; }
+.group-row .group-delete:is(:hover, :focus-visible) {
+  color: var(--negative);
+}
+.group-row .trekko-tile-icon {
+  background: var(--selected);
+}
+.group-row .trekko-row-copy strong {
+  font-size: 14px;
+}
 .trekko-balance {
   border: none;
 }
@@ -673,16 +698,32 @@
   inset: 0;
   z-index: -1;
   content: "";
-  background: repeating-radial-gradient(ellipse 48% 160% at 86% 128%, transparent 0 13px, #ffffff18 14px, transparent 15px);
-  mask-image: linear-gradient(105deg, transparent 26%, black 66%, transparent 98%);
+  background: repeating-radial-gradient(
+    ellipse 48% 160% at 86% 128%,
+    transparent 0 13px,
+    #ffffff18 14px,
+    transparent 15px
+  );
+  mask-image: linear-gradient(
+    105deg,
+    transparent 26%,
+    black 66%,
+    transparent 98%
+  );
 }
 .trekko-balance-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-content: center;
 }
-.trekko-balance-content h2 { font: 500 13px Inter, sans-serif; }
-.trekko-balance-value { overflow-wrap: anywhere; }
+.trekko-balance-content h2 {
+  font:
+    500 13px Inter,
+    sans-serif;
+}
+.trekko-balance-value {
+  overflow-wrap: anywhere;
+}
 .trekko-balance-breakdown {
   grid-column: 2;
   grid-row: 1 / 3;
@@ -698,21 +739,32 @@
   grid-column: 1 / 3;
   font-size: 19px;
 }
-.group-overview { overflow: hidden; }
+.group-overview {
+  overflow: hidden;
+}
 .group-overview .trekko-page-heading {
   align-items: center;
   flex-wrap: nowrap;
 }
 .group-overview .trekko-page-heading > span,
-.trekko-group-summary > button { flex-shrink: 0; }
-.trekko-group-summary > div { min-width: 0; overflow-wrap: anywhere; }
-.group-tabs { min-width: 0; }
+.trekko-group-summary > button {
+  flex-shrink: 0;
+}
+.trekko-group-summary > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.group-tabs {
+  min-width: 0;
+}
 .group-tabs > div,
 .trekko-mobile-nav > div {
   background: var(--navigation);
   box-shadow: none;
 }
-.expense-day > p { padding: 13px 16px 9px; }
+.expense-day > p {
+  padding: 13px 16px 9px;
+}
 .expense-day > .trekko-card-hover {
   border-radius: 0;
   border: none;
@@ -724,36 +776,75 @@
   border-radius: 0 0 20px 20px;
 }
 @media (max-width: 767px) {
-  .trekko-balance-content { display: block; }
+  .trekko-balance-content {
+    display: block;
+  }
   .trekko-balance-breakdown {
     margin-top: 18px;
     gap: 12px;
     justify-content: space-between;
   }
-  .trekko-balance-breakdown strong { font-size: 16px; }
-  .trekko-page { gap: 16px; }
-  .trekko-home-columns > section { padding: 8px; }
-  .trekko-home-columns .trekko-text-action { padding-inline: 4px; }
+  .trekko-balance-breakdown strong {
+    font-size: 16px;
+  }
+  .trekko-page {
+    gap: 16px;
+  }
+  .trekko-home-columns > section {
+    padding: 8px;
+  }
+  .trekko-home-columns .trekko-text-action {
+    padding-inline: 4px;
+  }
   .group-overview .trekko-page-heading > span {
     position: absolute;
     top: 10px;
     right: 12px;
   }
-  .trekko-group-hero-inner { gap: 14px; }
-  .trekko-group-meta { font-size: 12px; gap: 6px 10px; }
-  .trekko-group-summary { gap: 8px; }
-  .group-tabs > div { width: 100%; }
-  .group-tabs [role="tablist"] { width: 100%; }
-  .group-tabs [role="tablist"] > div { width: 100%; }
-  .group-tabs [role="tablist"] > div > :is(button,span) { flex: 1; }
+  .trekko-group-hero-inner {
+    gap: 14px;
+  }
+  .trekko-group-meta {
+    font-size: 12px;
+    gap: 6px 10px;
+  }
+  .trekko-group-summary {
+    gap: 8px;
+  }
+  .group-tabs > div {
+    width: 100%;
+  }
+  .group-tabs [role="tablist"] {
+    width: 100%;
+  }
+  .group-tabs [role="tablist"] > div {
+    width: 100%;
+  }
+  .group-tabs [role="tablist"] > div > :is(button, span) {
+    flex: 1;
+  }
 }
-.group-members::before { content: " · "; }
+.group-members::before {
+  content: " · ";
+}
 @media (max-width: 520px) {
-  .group-members { display: block; margin-top: 2px; }
-  .group-members::before { content: none; }
-  .group-row .trekko-row-amount { max-width: 32%; }
-  .group-row .trekko-list-row { padding-inline: 5px; gap: 9px; }
-  .group-tabs [role="tablist"] > div > :is(button,span) { padding-inline: 6px; }
+  .group-members {
+    display: block;
+    margin-top: 2px;
+  }
+  .group-members::before {
+    content: none;
+  }
+  .group-row .trekko-row-amount {
+    max-width: 32%;
+  }
+  .group-row .trekko-list-row {
+    padding-inline: 5px;
+    gap: 9px;
+  }
+  .group-tabs [role="tablist"] > div > :is(button, span) {
+    padding-inline: 6px;
+  }
 }
 @media (max-width: 365px) {
   .trekko-search-trigger > button > span:first-of-type {
@@ -763,6 +854,291 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .trekko-mobile-nav { gap: 0; inset-inline: 6px; }
-  .trekko-mobile-add { flex-basis: 42px; height: 42px; margin-right: 6px; }
+  .trekko-mobile-nav {
+    gap: 0;
+    inset-inline: 6px;
+  }
+  .trekko-mobile-add {
+    flex-basis: 42px;
+    height: 42px;
+    margin-right: 6px;
+  }
+}
+
+/* Workspace sections share the Groups panel shape and row rhythm. */
+.desk-card {
+  min-width: 0;
+  padding: clamp(16px, 1.6vw, 22px);
+  overflow-wrap: anywhere;
+}
+.desk-card :is(h2, h3) {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+.social-page .trekko-filter-row > :only-child {
+  grid-column: 1/-1;
+}
+.people-grid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+}
+.directory {
+  padding: 8px 12px;
+}
+.directory .trekko-section-heading {
+  padding: 8px 6px 14px;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+}
+.directory .trekko-list-surface {
+  border: none;
+  box-shadow: none;
+}
+.directory .trekko-list-row {
+  padding-inline: 8px;
+  border-radius: 0;
+}
+.directory .trekko-tile-icon {
+  background: var(--selected);
+  width: 36px;
+  height: 36px;
+}
+.directory .trekko-row-copy small {
+  font-size: 12px;
+}
+.trip-layout,
+.plan-layout,
+.account-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.trip-manager > .trekko-text-action {
+  margin-bottom: -12px;
+}
+.trip-toolbar,
+.plan-heading,
+.plan-day-head,
+.trip-meta,
+.trip-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.trip-toolbar > :first-child,
+.plan-days > div {
+  background: var(--card);
+  box-shadow: none;
+}
+.trip-entry,
+.trip-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.trip-entry[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--primary) 52%, var(--border));
+}
+.trip-actions {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  gap: 8px;
+}
+.trip-meta {
+  justify-content: start;
+  font-size: 12px;
+  color: var(--text-secondary);
+  gap: 9px;
+}
+.trip-map {
+  overflow: hidden;
+}
+.trip-map > div:has(> svg) {
+  max-width: 540px;
+  margin: auto;
+}
+.trip-layout > div:only-child {
+  grid-column: 1/-1;
+}
+.trip-entry:hover {
+  border-color: var(--input);
+}
+.trip-entry .trekko-tile-icon {
+  background: var(--selected);
+}
+.plan-day-head {
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.plan-day-head .trekko-tile-icon {
+  background: var(--selected);
+}
+.day-pacing summary {
+  cursor: pointer;
+  font: 700 18px var(--font-heading);
+}
+.day-pacing summary span {
+  float: right;
+  color: var(--text-secondary);
+  font:
+    500 12px/22px Inter,
+    sans-serif;
+}
+.day-pacing[open] summary {
+  margin-bottom: 14px;
+}
+.plan-heading {
+  flex-wrap: nowrap;
+}
+.plan-heading > button {
+  flex-shrink: 0;
+}
+.plan-heading > div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.plan-heading h1 {
+  padding-right: 1em;
+}
+.planner .packing-card {
+  border-radius: 20px;
+}
+.account-profile {
+  position: relative;
+  isolation: isolate;
+}
+.account-profile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: repeating-radial-gradient(
+    ellipse 65% 180% at 89% 150%,
+    transparent 0 11px,
+    var(--primary) 12px,
+    transparent 13px
+  );
+  opacity: 0.11;
+  mask-image: linear-gradient(120deg, transparent 42%, black);
+}
+.account .device-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--primary);
+  border-bottom: 1px solid var(--border);
+  padding: 5px 0 14px;
+}
+.account .device-link:hover {
+  text-decoration: underline;
+}
+.account .preferences > div {
+  flex-wrap: wrap;
+}
+.account-profile h2 {
+  min-width: min(125px, 100%);
+  padding-inline-end: 10px;
+}
+.account .preferences > div > div:first-child {
+  flex: 1 1 160px;
+}
+.account .preferences > div > div:first-child > span {
+  background: var(--selected);
+}
+@media (min-width: 1024px) {
+  .trip-layout,
+  .plan-layout {
+    grid-template-columns: minmax(0, 1.45fr) minmax(310px, 1fr);
+  }
+  .account-layout {
+    grid-template-columns: minmax(0, 1.2fr) minmax(320px, 1fr);
+  }
+  .trip-map {
+    position: sticky;
+    top: 90px;
+  }
+}
+@media (max-width: 767px) {
+  .directory {
+    padding: 6px 8px;
+  }
+  .directory .trekko-list-row {
+    padding-inline: 5px;
+  }
+  .directory .trekko-row-amount {
+    max-width: 32%;
+  }
+  .trip-manager .trekko-hairline-heading h1 {
+    font-size: clamp(23px, 7vw, 30px);
+  }
+  .trip-toolbar {
+    gap: 8px;
+  }
+  .trip-toolbar [role="tablist"] :is(button, span) {
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+  .trip-toolbar > button {
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .trip-manager > .trekko-text-action {
+    margin-bottom: -8px;
+  }
+  .plan-day {
+    padding: 14px;
+  }
+  .route-stops > div > div {
+    gap: 9px;
+    padding-left: 14px;
+    margin-left: 5px;
+  }
+  .route-stops .flex-wrap {
+    gap: 6px 10px;
+  }
+  .plan-heading h1 {
+    font-size: 27px;
+  }
+  .plan-heading p {
+    overflow-wrap: anywhere;
+  }
+  .plan-days [role="tablist"] :is(button, span) {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 455px) {
+  .trip-entry .trip-actions > div {
+    flex: 1 0 100%;
+  }
+  .trip-entry .trip-actions button {
+    flex: 1;
+  }
+  .account .preferences > div > div:first-child {
+    flex-basis: 125px;
+  }
+  .account .preferences [role="radiogroup"] {
+    width: 100%;
+    display: flex;
+  }
+  .account .preferences [role="radio"] {
+    flex: 1;
+  }
+  .account-profile > div:first-child {
+    flex-wrap: wrap;
+  }
+  .account-profile > div:first-child > div {
+    min-width: 100px;
+  }
 }

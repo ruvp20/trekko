@@ -7,7 +7,7 @@ export type ResolvedTheme = "light" | "dark";
 export const THEME_STORAGE_KEY = "trekko-theme-v1";
 export const THEME_COLORS: Record<ResolvedTheme, string> = {
   light: "#F5F5F5",
-  dark: "#191C1D",
+  dark: "#121214",
 };
 
 const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
