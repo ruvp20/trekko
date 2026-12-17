@@ -1564,59 +1564,142 @@
   }
 }
 
-.quick-add-list {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  padding-block: 10px 7px;
+.quick-add-backdrop {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgb(0 0 0 / 0.82),
+    rgb(0 0 0 / 0.43) 42%,
+    transparent 94%
+  );
+  opacity: 0;
+  touch-action: none;
 }
 
-.quick-add-option {
+.quick-add-cluster {
+  position: absolute;
+  bottom: calc(max(8px, env(safe-area-inset-bottom)) + 5px);
+  left: calc(50% - 28px);
+  width: 56px;
+  height: 56px;
+  isolation: isolate;
+}
+
+.quick-add-center,
+.quick-add-circle {
   display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-  padding: 4px 1px;
-  border-radius: 14px;
-  color: var(--foreground);
-  font-size: 12px;
-  font-weight: 600;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.quick-add-center {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  color: var(--pill-ink);
+  background: var(--pill-selected);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+  cursor: pointer;
+}
+
+.quick-add-orbit {
+  position: absolute;
+  inset: 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(0.35);
   cursor: pointer;
   touch-action: manipulation;
 }
 
-.quick-add-option:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+.quick-add-orbit[data-action="group"] {
+  --fan-x: -105px;
+  --fan-y: -47px;
+}
+.quick-add-orbit[data-action="friend"] {
+  --fan-x: -43px;
+  --fan-y: -105px;
+}
+.quick-add-orbit[data-action="expense"] {
+  --fan-x: 43px;
+  --fan-y: -105px;
+}
+.quick-add-orbit[data-action="stop"] {
+  --fan-x: 105px;
+  --fan-y: -47px;
 }
 
-.quick-add-icon {
-  display: grid;
-  width: 46px;
-  height: 46px;
-  place-items: center;
-  border: 1px solid color-mix(in srgb, var(--primary) 20%, var(--border));
-  border-radius: 50%;
+.quick-add-circle {
+  width: 50px;
+  height: 50px;
   color: var(--primary);
   background: linear-gradient(180deg, var(--card), var(--selected));
-  box-shadow: 0 2px 4px rgb(0 0 0 / 0.08);
+  border: 1px solid var(--border);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.23);
 }
 
-.quick-add-option:is(:hover, :active) .quick-add-icon {
+.quick-add-caption {
+  position: absolute;
+  bottom: -20px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #fff;
+  background: rgb(0 0 0 / 0.67);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.quick-add-orbit:is(:hover, :active) .quick-add-circle {
   color: var(--pill-ink);
   background: var(--pill-selected);
-  border-color: transparent;
+}
+
+.quick-add-fan[data-expanded="true"] .quick-add-backdrop,
+.quick-add-fan[data-expanded="true"] .quick-add-orbit {
+  opacity: 1;
+}
+
+.quick-add-fan[data-expanded="true"] .quick-add-cluster {
+  transform: translateY(-64px);
+}
+
+.quick-add-fan[data-expanded="true"] .quick-add-center svg {
+  rotate: 45deg;
+}
+
+.quick-add-fan[data-expanded="true"] .quick-add-orbit {
+  transform: translate(var(--fan-x), var(--fan-y)) scale(1);
+}
+
+.quick-add-fan button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.trekko-mobile-add[aria-expanded="true"] {
+  opacity: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .quick-add-icon {
-    transition:
-      scale 120ms var(--ease-out),
-      color 120ms ease;
+  .quick-add-backdrop {
+    transition: opacity 210ms ease;
   }
-
-  .quick-add-option:active .quick-add-icon {
-    scale: 0.94;
+  .quick-add-cluster {
+    transition: transform 220ms var(--ease-out);
+  }
+  .quick-add-center svg {
+    transition: rotate 220ms var(--ease-out);
+  }
+  .quick-add-orbit {
+    transition:
+      transform 220ms var(--ease-out),
+      opacity 170ms ease;
   }
 }

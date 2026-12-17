@@ -61,6 +61,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useTrips();
 
   const [quickAddOpen, setQuickAddOpen] = React.useState(false);
+  const quickAddOpener = React.useRef<HTMLButtonElement>(null);
+  function openQuickAdd(event: React.MouseEvent<HTMLButtonElement>) {
+    quickAddOpener.current = event.currentTarget;
+    setQuickAddOpen(true);
+  }
   const [shareOpen, setShareOpen] = React.useState(false);
   const { theme, resolvedTheme, isDark, setTheme } = useTheme();
 
@@ -446,7 +451,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   size="md"
                   className="trekko-desktop-add"
                   icon={<PlusIcon size={16} />}
-                  onClick={() => setQuickAddOpen(true)}
+                  onClick={openQuickAdd}
                 >
                   Quick add
                 </Button>
@@ -517,7 +522,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-expanded={quickAddOpen}
                 className="trekko-mobile-add"
                 icon={<PlusIcon size={22} />}
-                onClick={() => setQuickAddOpen(true)}
+                onClick={openQuickAdd}
               />
             );
           const { id, label, Icon } = item;
@@ -536,7 +541,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           );
         })}
       </nav>
-      <QuickAddDialog open={quickAddOpen} onOpenChange={setQuickAddOpen} />
+      <QuickAddDialog
+        open={quickAddOpen}
+        onOpenChange={setQuickAddOpen}
+        opener={quickAddOpener}
+      />
       <ShareInviteDialog
         trip={activeTrip}
         open={shareOpen}
