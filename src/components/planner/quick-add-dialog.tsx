@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import {
   CalendarPlus,
   ChevronLeft,
-  ChevronRight,
   Plus,
   ReceiptText,
   UserPlus,
@@ -14,10 +13,20 @@ import { AddStopDialog, ShareInviteDialog } from "@/components/planner/modals";
 import { useTrips } from "@/context/trip-context";
 
 const actions = [
-  { id: "group", label: "Create new group", icon: Plus },
-  { id: "friend", label: "Add new friend", icon: UserPlus },
-  { id: "expense", label: "New expense", icon: ReceiptText },
-  { id: "stop", label: "New stop", icon: CalendarPlus },
+  { id: "group", label: "Create new group", shortLabel: "Group", icon: Plus },
+  {
+    id: "friend",
+    label: "Add new friend",
+    shortLabel: "Friend",
+    icon: UserPlus,
+  },
+  {
+    id: "expense",
+    label: "New expense",
+    shortLabel: "Expense",
+    icon: ReceiptText,
+  },
+  { id: "stop", label: "New stop", shortLabel: "Stop", icon: CalendarPlus },
 ] as const;
 
 type Action = (typeof actions)[number]["id"];
@@ -197,18 +206,18 @@ export function QuickAddDialog({
           </div>
         ) : (
           <div className="quick-add-list">
-            {actions.map(({ id, label, icon: Icon }) => (
+            {actions.map(({ id, label, shortLabel, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
                 className="quick-add-option"
+                aria-label={label}
                 onClick={() => choose(id)}
               >
                 <span className="quick-add-icon">
-                  <Icon size={19} />
+                  <Icon size={21} aria-hidden="true" />
                 </span>
-                <span>{label}</span>
-                <ChevronRight size={16} aria-hidden="true" />
+                <span>{shortLabel}</span>
               </button>
             ))}
           </div>

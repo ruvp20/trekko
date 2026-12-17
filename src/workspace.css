@@ -1566,44 +1566,57 @@
 
 .quick-add-list {
   display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  padding-block: 4px;
+  padding-block: 10px 7px;
 }
 
 .quick-add-option {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 5px 8px;
-  border-radius: 12px;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 1px;
+  border-radius: 14px;
   color: var(--foreground);
+  font-size: 12px;
   font-weight: 600;
-  text-align: start;
   cursor: pointer;
-}
-
-.quick-add-option:hover,
-.quick-add-option:active {
-  background: var(--selected);
+  touch-action: manipulation;
 }
 
 .quick-add-option:focus-visible {
   outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .quick-add-icon {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 46px;
+  height: 46px;
   place-items: center;
-  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--primary) 20%, var(--border));
+  border-radius: 50%;
   color: var(--primary);
-  background: var(--selected);
+  background: linear-gradient(180deg, var(--card), var(--selected));
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.08);
 }
 
-.quick-add-option > svg:last-child {
-  color: var(--text-secondary);
+.quick-add-option:is(:hover, :active) .quick-add-icon {
+  color: var(--pill-ink);
+  background: var(--pill-selected);
+  border-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .quick-add-icon {
+    transition:
+      scale 120ms var(--ease-out),
+      color 120ms ease;
+  }
+
+  .quick-add-option:active .quick-add-icon {
+    scale: 0.94;
+  }
 }
