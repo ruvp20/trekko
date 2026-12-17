@@ -86,7 +86,8 @@ export function signInReturn(
   request: Request,
   result: GoogleSignInResult,
   join?: string,
-  sessionCookie?: string
+  sessionCookie?: string,
+  diagnostic?: string
 ) {
   const params = new URLSearchParams({ google: result });
   if (join && /^[A-Z0-9]{6}$/.test(join)) params.set("join", join);
@@ -96,6 +97,7 @@ export function signInReturn(
     "Referrer-Policy": "no-referrer",
     "Set-Cookie": googleFlowCookie(request, "", 0),
   });
+  if (diagnostic) headers.set("X-Trekko-OAuth-Result", diagnostic);
   if (sessionCookie) headers.append("Set-Cookie", sessionCookie);
   return new Response(null, { status: 303, headers });
 }

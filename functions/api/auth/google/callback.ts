@@ -44,6 +44,53 @@ function exchangeFailure(error: unknown): GoogleSignInResult {
   }
 }
 
+const tokenEndpoints = [
+  "https://oauth2.googleapis.com/token",
+  "https://accounts.google.com/o/oauth2/token",
+];
+
+type TokenResponse = { access_token?: string; error?: string };
+
+async function exchangeCode(body: URLSearchParams): Promise<{
+  token?: string;
+  error?: string;
+  diagnostic: string;
+}> {
+  const attempts: string[] = [];
+  for (const endpoint of tokenEndpoints) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: body.toString(),
+      });
+      const decoded = (await response
+        .json()
+        .catch(() => null)) as TokenResponse | null;
+      const error =
+        typeof decoded?.error === "string" &&
+        /^[a-z_]{3,40}$/.test(decoded.error)
+          ? decoded.error
+          : undefined;
+      attempts.push(`${response.status}${error ? `-${error}` : ""}`);
+      if (response.ok) {
+        return { token: decoded?.access_token, diagnostic: attempts.join(",") };
+      }
+      // An OAuth rejection is definitive. Try Google's alternate endpoint only
+      // if the connection or the provider itself failed to return an OAuth answer.
+      if (error && response.status < 500)
+        return { error, diagnostic: attempts.join(",") };
+    } catch {
+      attempts.push("connection");
+    }
+  }
+  return { diagnostic: attempts.join(",") };
+}
+
 export async function onRequestGet(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   // An authorization code is single-use. A speculative browser request must
@@ -117,27 +164,18 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     if (!code) return signInReturn(request, "callback", join);
 
     failure = "provider";
-    const exchange = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      redirect: "error",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-      },
-      body: new URLSearchParams({
+    const exchange = await exchangeCode(
+      new URLSearchParams({
         grant_type: "authorization_code",
         code,
         code_verifier: verifier,
         client_id: config.id,
         client_secret: config.secret,
         redirect_uri: config.redirectUri,
-      }).toString(),
-    });
-    if (!exchange.ok) {
-      const response = (await exchange.json().catch(() => null)) as {
-        error?: string;
-      } | null;
-      const reason = exchangeFailure(response?.error);
+      })
+    );
+    if (!exchange.token) {
+      const reason = exchangeFailure(exchange.error);
       if (reason === "grant" && flow) {
         // Android browser handoffs can repeat the callback. If another request
         // redeemed the code first, reuse its completed result rather than fail.
@@ -150,13 +188,15 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
             await new Promise((resolve) => setTimeout(resolve, 160));
         }
       }
-      return signInReturn(request, reason, join);
+      return signInReturn(
+        request,
+        reason,
+        join,
+        undefined,
+        exchange.diagnostic
+      );
     }
-    const { access_token: accessToken } = (await exchange.json()) as {
-      access_token?: string;
-    };
-    if (typeof accessToken !== "string" || !accessToken)
-      return signInReturn(request, failure, join);
+    const accessToken = exchange.token;
 
     // Fetch the identity directly from Google's authenticated OIDC endpoint.
     // Google sub is stable even if the account's name or email changes.
