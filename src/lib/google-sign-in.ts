@@ -4,6 +4,31 @@ const storageKey = "trekko-google-sign-in"
 const pendingLifetime = 10 * 60_000
 export const GOOGLE_SIGN_IN_STARTED = "trekko:google-sign-in-started"
 
+const failureMessages: Record<string, string> = {
+  cancelled: "Google sign-in was cancelled.",
+  unavailable: "Google sign-in is not configured on this site.",
+  expired: "This Google sign-in attempt expired. Start a new one in Trekko.",
+  provider:
+    "Trekko could not complete Google’s token exchange. Try again in a moment.",
+  configuration: "Google rejected Trekko’s sign-in settings.",
+  grant:
+    "Google rejected this sign-in code. Start a fresh sign-in from Trekko.",
+  callback:
+    "Google returned without a sign-in code. Open Trekko directly in Chrome or Safari.",
+  browser:
+    "Google blocked sign-in in this browser. Open Trekko directly in Chrome or Safari.",
+  account:
+    "This Google account restricts sign-in to Trekko. Try a personal Google account.",
+  profile: "Google signed in but did not return your profile.",
+  storage: "Trekko could not save the Google account. Try again in a moment.",
+}
+
+export function googleSignInFailure(stage: string) {
+  return Object.hasOwn(failureMessages, stage)
+    ? failureMessages[stage]
+    : undefined
+}
+
 type PendingSignIn = { state: string; proof: string; startedAt: number }
 
 export function clearPendingGoogleSignIn() {
@@ -72,7 +97,7 @@ export async function prepareGoogleSignIn(
 
 export async function claimGoogleSignIn(
   pending: PendingSignIn
-): Promise<AuthUser | "expired" | null> {
+): Promise<{ user: AuthUser } | { failure: string } | null> {
   try {
     const response = await fetch("/api/auth/google/claim", {
       method: "POST",
@@ -80,10 +105,16 @@ export async function claimGoogleSignIn(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ state: pending.state, proof: pending.proof }),
     })
-    if (response.status === 410) return "expired"
-    if (!response.ok || response.status === 202) return null
-    const result = (await response.json()) as { user?: AuthUser }
-    return result.user ?? null
+    if (response.status === 410) return { failure: "expired" }
+    if (!response.ok) return null
+    const result = (await response.json()) as {
+      user?: AuthUser
+      stage?: string
+    }
+    if (result.user) return { user: result.user }
+    if (result.stage && googleSignInFailure(result.stage))
+      return { failure: result.stage }
+    return null
   } catch {
     return null
   }

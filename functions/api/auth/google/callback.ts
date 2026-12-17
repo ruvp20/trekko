@@ -10,6 +10,7 @@ import {
   googleNow,
   GOOGLE_FLOW_KEY,
   readGoogleFlow,
+  recordGoogleOutcome,
   signInReturn,
   type GoogleSignInResult,
 } from "../_google";
@@ -49,7 +50,20 @@ const tokenEndpoints = [
   "https://accounts.google.com/o/oauth2/token",
 ];
 
-type TokenResponse = { access_token?: string; error?: string };
+type TokenResponse = {
+  access_token?: string;
+  error?: string;
+  error_description?: string;
+};
+
+function grantFailureDetail(description: unknown): string | undefined {
+  if (typeof description !== "string") return;
+  if (/code[ _-]verifier|pkce/i.test(description)) return "verifier";
+  if (/already.{0,12}(?:redeemed|used)/i.test(description)) return "used";
+  if (/expir/i.test(description)) return "expired";
+  if (/redirect[ _-]uri/i.test(description)) return "redirect";
+  if (/malformed/i.test(description)) return "malformed";
+}
 
 async function exchangeCode(body: URLSearchParams): Promise<{
   token?: string;
@@ -76,7 +90,13 @@ async function exchangeCode(body: URLSearchParams): Promise<{
         /^[a-z_]{3,40}$/.test(decoded.error)
           ? decoded.error
           : undefined;
-      attempts.push(`${response.status}${error ? `-${error}` : ""}`);
+      const detail =
+        error === "invalid_grant"
+          ? grantFailureDetail(decoded?.error_description)
+          : undefined;
+      attempts.push(
+        [response.status, error, detail].filter(Boolean).join("-")
+      );
       if (response.ok) {
         return { token: decoded?.access_token, diagnostic: attempts.join(",") };
       }
@@ -118,6 +138,14 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
   let join = matchesCookie ? cookie.join : undefined;
   let failure: GoogleSignInResult = "storage";
 
+  const returnWithOutcome = async (
+    stage: GoogleSignInResult,
+    detail?: string
+  ) => {
+    await recordGoogleOutcome(env.DB, state, stage, detail);
+    return signInReturn(request, stage, join, undefined, detail);
+  };
+
   const findFlow = async () =>
     env.DB.prepare(
       "SELECT verifier, join_code, username, display_name FROM google_signin_flows WHERE state = ? AND expires_at > ?"
@@ -146,22 +174,23 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     if (flow?.username && flow.display_name)
       return await finish(flow.username, flow.display_name);
 
-    const verifier = matchesCookie ? cookie.verifier : flow?.verifier;
-    if (!verifier) return signInReturn(request, "expired");
+    const verifier =
+      flow?.verifier ?? (matchesCookie ? cookie.verifier : undefined);
+    if (!verifier) return await returnWithOutcome("expired");
+
+    await recordGoogleOutcome(env.DB, state, "callback_received");
 
     const callbackError = params.get("error");
     if (callbackError === "access_denied")
-      return signInReturn(request, "cancelled", join);
+      return await returnWithOutcome("cancelled");
     if (callbackError) {
       const reason = exchangeFailure(callbackError);
-      return signInReturn(
-        request,
-        reason === "provider" ? "callback" : reason,
-        join
+      return await returnWithOutcome(
+        reason === "provider" ? "callback" : reason
       );
     }
     const code = params.get("code");
-    if (!code) return signInReturn(request, "callback", join);
+    if (!code) return await returnWithOutcome("callback");
 
     failure = "provider";
     const exchange = await exchangeCode(
@@ -188,15 +217,15 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
             await new Promise((resolve) => setTimeout(resolve, 160));
         }
       }
-      return signInReturn(
-        request,
-        reason,
-        join,
-        undefined,
-        exchange.diagnostic
-      );
+      return await returnWithOutcome(reason, exchange.diagnostic);
     }
     const accessToken = exchange.token;
+    await recordGoogleOutcome(
+      env.DB,
+      state,
+      "token_received",
+      exchange.diagnostic
+    );
 
     // Fetch the identity directly from Google's authenticated OIDC endpoint.
     // Google sub is stable even if the account's name or email changes.
@@ -208,14 +237,14 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
         headers: { Authorization: `Bearer ${accessToken}` },
       }
     );
-    if (!profileResponse.ok) return signInReturn(request, failure, join);
+    if (!profileResponse.ok) return await returnWithOutcome(failure);
     const profile = (await profileResponse.json()) as GoogleProfile;
     if (
       typeof profile.sub !== "string" ||
       !profile.sub ||
       profile.sub.length > 255
     ) {
-      return signInReturn(request, failure, join);
+      return await returnWithOutcome(failure);
     }
 
     failure = "storage";
@@ -226,13 +255,13 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     )
       .bind(profile.sub, `google-${crypto.randomUUID()}`)
       .run();
-    if (!created.success) return signInReturn(request, failure, join);
+    if (!created.success) return await returnWithOutcome(failure);
     const account = await env.DB.prepare(
       "SELECT username FROM google_accounts WHERE subject = ?"
     )
       .bind(profile.sub)
       .first<{ username: string }>();
-    if (!account) return signInReturn(request, failure, join);
+    if (!account) return await returnWithOutcome(failure);
 
     const displayName =
       typeof profile.name === "string"
@@ -243,7 +272,7 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     )
       .bind(account.username, displayName, new Date().toISOString())
       .run();
-    if (!user.success) return signInReturn(request, failure, join);
+    if (!user.success) return await returnWithOutcome(failure);
 
     // A second browser may finish consent with or without sharing cookies.
     // Leave the result claimable by the original window for this flow's TTL.
@@ -252,9 +281,10 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     )
       .bind(account.username, displayName, state, googleNow())
       .run();
-    if (!completed.success) return signInReturn(request, "storage", join);
+    if (!completed.success) return await returnWithOutcome("storage");
+    await recordGoogleOutcome(env.DB, state, "ok");
     return await finish(account.username, displayName);
   } catch {
-    return signInReturn(request, failure, join);
+    return await returnWithOutcome(failure);
   }
 }

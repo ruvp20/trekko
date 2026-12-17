@@ -185,6 +185,9 @@ test("Google can return without cookies and only the original window can claim t
     blockedBrowser.headers.get("Location"),
     "/?google=browser&join=ABC123"
   );
+  const pending = await claim(proof);
+  assert.equal(pending.status, 202);
+  assert.equal((await pending.json()).stage, "browser");
   const callbackUrl = `${callback}?state=${state}&code=example`;
   const prefetch = await finishSignIn({
     request: new Request(callbackUrl, {

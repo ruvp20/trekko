@@ -1,4 +1,4 @@
-import { toHex, type PagesContext } from "../_db";
+import { toHex, type D1Database, type PagesContext } from "../_db";
 
 const CALLBACK = "/api/auth/google/callback";
 export const GOOGLE_FLOW_MAX_AGE = 600;
@@ -81,6 +81,24 @@ export type GoogleSignInResult =
   | "account"
   | "profile"
   | "storage";
+
+export async function recordGoogleOutcome(
+  db: D1Database,
+  state: string,
+  stage: GoogleSignInResult | "callback_received" | "token_received",
+  detail?: string
+) {
+  try {
+    await db
+      .prepare(
+        "INSERT INTO google_signin_outcomes (state, stage, detail, recorded_at) SELECT state, ?, ?, ? FROM google_signin_flows WHERE state = ? ON CONFLICT(state) DO UPDATE SET stage = excluded.stage, detail = excluded.detail, recorded_at = excluded.recorded_at"
+      )
+      .bind(stage, detail ?? null, googleNow(), state)
+      .run();
+  } catch {
+    // An unavailable diagnostic table must not interrupt sign-in.
+  }
+}
 
 export function signInReturn(
   request: Request,

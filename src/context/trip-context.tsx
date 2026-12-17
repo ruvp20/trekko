@@ -15,6 +15,7 @@ import {
   claimGoogleSignIn,
   clearPendingGoogleSignIn,
   GOOGLE_SIGN_IN_STARTED,
+  googleSignInFailure,
   readPendingGoogleSignIn,
 } from "@/lib/google-sign-in";
 import {
@@ -2898,12 +2899,14 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const claim = await claimGoogleSignIn(pending);
       inFlight = false;
       if (!active || readPendingGoogleSignIn()?.state !== pending.state) return;
-      if (claim === "expired") {
+      if (claim && "failure" in claim) {
         clearPendingGoogleSignIn();
-        toast.error("Google sign-in expired. Start it again from Trekko.");
-      } else if (claim) {
+        const message = googleSignInFailure(claim.failure) ?? "Google sign-in failed. Try again.";
+        if (claim.failure === "cancelled") toast(message);
+        else toast.error(message);
+      } else if (claim?.user) {
         clearPendingGoogleSignIn();
-        activateAccount(claim);
+        activateAccount(claim.user);
       }
     };
 
@@ -2934,22 +2937,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     } else if (result) {
       clearMarker();
       clearPendingGoogleSignIn();
-      if (result === "cancelled") toast("Google sign-in cancelled");
-      else {
-        const messages: Record<string, string> = {
-          unavailable: "Google sign-in is not configured on this site.",
-          expired: "Google sign-in expired or opened in a different browser. Start it again from Trekko.",
-          provider: "Trekko could not reach Google to finish signing in. Try again in a moment.",
-          configuration: "Google rejected Trekko’s sign-in settings. Use username and password for now.",
-          grant: "Google’s sign-in code expired or was already used. Start a fresh sign-in from Trekko.",
-          callback: "Google returned without a sign-in code. Open Trekko in Chrome or Safari and try again.",
-          browser: "Google blocked sign-in in this browser. Open Trekko directly in Chrome or Safari.",
-          account: "Your Google account restricts sign-in to Trekko. Try a personal Google account.",
-          profile: "Google signed in but did not return your profile. Try another Google account.",
-          storage: "Trekko could not save your Google account. Try again in a moment.",
-        };
-        toast.error(messages[result] ?? "Google sign-in failed. Try again.");
-      }
+      const message = googleSignInFailure(result) ?? "Google sign-in failed. Try again.";
+      if (result === "cancelled") toast(message);
+      else toast.error(message);
     }
 
     if (result !== "ok") scheduleClaim();

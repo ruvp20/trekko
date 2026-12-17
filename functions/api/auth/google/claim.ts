@@ -35,12 +35,12 @@ export async function onRequestPost({
       .first<{ username: string; display_name: string }>();
     if (!account) {
       const pending = await env.DB.prepare(
-        "SELECT state FROM google_signin_flows WHERE state = ? AND proof_hash = ? AND expires_at > ?"
+        "SELECT google_signin_outcomes.stage FROM google_signin_flows LEFT JOIN google_signin_outcomes USING (state) WHERE state = ? AND proof_hash = ? AND expires_at > ?"
       )
         .bind(body.state, proofHash, now)
-        .first();
+        .first<{ stage: string | null }>();
       return pending
-        ? jsonResponse({ pending: true }, 202)
+        ? jsonResponse({ pending: true, stage: pending.stage }, 202)
         : errorResponse("This sign-in request has expired.", 410);
     }
 

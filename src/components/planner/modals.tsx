@@ -775,9 +775,7 @@ export function LoginDialog() {
     redirecting.current = true;
     setStarting(true);
     setGoogleError("");
-    const useBrowserWindow =
-      isStandalonePWA || import.meta.env.DEV ||
-      window.matchMedia("(pointer: coarse)").matches;
+    const useBrowserWindow = isStandalonePWA || import.meta.env.DEV;
     try {
       const url = await prepareGoogleSignIn(pendingJoinCode, useBrowserWindow);
       if (!useBrowserWindow) {
