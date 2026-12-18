@@ -102,7 +102,7 @@ export function Dialog({
                 </button>
               </div>
               {children !== undefined && (
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-2 text-[13.5px] leading-relaxed text-foreground">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-none px-6 py-2 text-[13.5px] leading-relaxed text-foreground">
                   {typeof children === "function" ? children({ close }) : children}
                 </div>
               )}

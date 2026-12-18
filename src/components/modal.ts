@@ -116,27 +116,47 @@ export function useModal(
       e.preventDefault()
       close.current()
     }
-    // Stop scrolling from leaking to the page unless it happens inside something that scrolls.
-    const guard = (e: Event) => {
-      let node = e.target as HTMLElement | null
+    // Let a scrollable region move only while it has content in that direction.
+    // At its edge, consume the gesture instead of bouncing or scrolling the page.
+    const guard = (e: Event, delta: number) => {
+      let node = e.target instanceof Element ? e.target : null
       while (node && node !== el) {
         const style = getComputedStyle(node)
+        const maxScroll = node.scrollHeight - node.clientHeight
         if (
           /(auto|scroll)/.test(style.overflowY) &&
-          node.scrollHeight > node.clientHeight
-        )
-          return
+          maxScroll > 1
+        ) {
+          if ((delta < 0 && node.scrollTop > 1) || (delta > 0 && node.scrollTop < maxScroll - 1)) return
+          break
+        }
         node = node.parentElement
       }
-      e.preventDefault()
+      if (e.cancelable) e.preventDefault()
+    }
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY && !e.ctrlKey) guard(e, e.deltaY)
+    }
+    let touchY: number | null = null
+    const onTouchStart = (e: TouchEvent) => {
+      touchY = e.touches.length === 1 ? e.touches[0].clientY : null
+    }
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || touchY === null) return
+      const nextY = e.touches[0].clientY
+      const delta = touchY - nextY
+      touchY = nextY
+      if (delta) guard(e, delta)
     }
     el.addEventListener("cancel", onCancel)
-    el.addEventListener("wheel", guard, { passive: false })
-    el.addEventListener("touchmove", guard, { passive: false })
+    el.addEventListener("wheel", onWheel, { passive: false })
+    el.addEventListener("touchstart", onTouchStart, { passive: true })
+    el.addEventListener("touchmove", onTouchMove, { passive: false })
     return () => {
       el.removeEventListener("cancel", onCancel)
-      el.removeEventListener("wheel", guard)
-      el.removeEventListener("touchmove", guard)
+      el.removeEventListener("wheel", onWheel)
+      el.removeEventListener("touchstart", onTouchStart)
+      el.removeEventListener("touchmove", onTouchMove)
     }
   }, [mounted])
 
