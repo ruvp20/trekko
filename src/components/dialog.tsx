@@ -74,12 +74,12 @@ export function Dialog({
             <div
               data-modal-panel=""
               tabIndex={-1}
-              className={`pointer-events-auto relative flex max-h-[min(85dvh,760px)] w-full flex-col rounded-[22px] border border-[var(--border-overlay)] bg-[var(--surface-dialog)] shadow-[var(--shadow-dialog)] outline-none ${className}`}
+              className={`pointer-events-auto relative flex min-h-0 max-h-[min(85dvh,760px)] w-full flex-col overflow-clip rounded-[22px] border border-[var(--border-overlay)] bg-[var(--surface-dialog)] shadow-[var(--shadow-dialog)] outline-none ${className}`}
               style={{
                 maxWidth: WIDTH[size],
               }}
             >
-              <div className="flex items-start gap-4 px-6 pb-2 pt-5">
+              <div className="flex shrink-0 items-start gap-4 px-6 pb-2 pt-5">
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <h2 id={titleId} className="text-[16px] font-semibold tracking-[-0.01em] text-foreground">
                     {title}
@@ -102,14 +102,16 @@ export function Dialog({
                 </button>
               </div>
               {children !== undefined && (
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-none px-6 py-2 text-[13.5px] leading-relaxed text-foreground">
-                  {typeof children === "function" ? children({ close }) : children}
+                <div data-modal-scroll="" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-none px-6 py-2 text-[13.5px] leading-relaxed text-foreground">
+                  <div className="flow-root overflow-clip [overflow-clip-margin:4px]">
+                    {typeof children === "function" ? children({ close }) : children}
+                  </div>
                 </div>
               )}
               {footer !== undefined && (
-                <div className="flex flex-col-reverse gap-2 px-6 pb-5 pt-4 sm:flex-row sm:justify-end">{typeof footer === "function" ? footer({ close }) : footer}</div>
+                <div className="flex shrink-0 flex-col-reverse gap-2 px-6 pb-5 pt-4 sm:flex-row sm:justify-end">{typeof footer === "function" ? footer({ close }) : footer}</div>
               )}
-              {footer === undefined && <div className="h-4" />}
+              {footer === undefined && <div className="h-4 shrink-0" />}
             </div>
           </div>
         </dialog>

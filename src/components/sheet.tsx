@@ -130,20 +130,20 @@ export function Sheet({
           >
             <div
               data-modal-motion=""
-              className="pointer-events-auto flex size-full justify-center"
+              className="pointer-events-auto flex size-full min-h-0 justify-center"
             >
               <div
                 ref={panel}
                 data-modal-panel=""
                 tabIndex={-1}
-                className={`flex w-full flex-col border border-[var(--border-overlay)] bg-[var(--surface-dialog)] shadow-[var(--shadow-dialog)] outline-none ${bottom ? "max-h-[85dvh] max-w-[640px] rounded-[22px]" : "h-full rounded-[20px]"} ${className}`}
+                className={`flex min-h-0 w-full flex-col overflow-clip border border-[var(--border-overlay)] bg-[var(--surface-dialog)] shadow-[var(--shadow-dialog)] outline-none ${bottom ? "max-h-[85dvh] max-w-[640px] rounded-[22px]" : "h-full rounded-[20px]"} ${className}`}
               >
                 {bottom && (
-                  <div {...grip} className="flex cursor-grab touch-none justify-center pb-1 pt-2.5 active:cursor-grabbing">
+                  <div {...grip} className="flex shrink-0 cursor-grab touch-none justify-center pb-1 pt-2.5 active:cursor-grabbing">
                     <span className="h-1 w-9 rounded-full bg-border" />
                   </div>
                 )}
-                <div {...grip} className={`flex touch-none items-start gap-4 px-5 ${bottom ? "pt-2" : "cursor-grab pt-5 active:cursor-grabbing"} pb-3`}>
+                <div {...grip} className={`flex shrink-0 touch-none items-start gap-4 px-5 ${bottom ? "pt-2" : "cursor-grab pt-5 active:cursor-grabbing"} pb-3`}>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <h2 id={titleId} className="text-[16px] font-semibold tracking-[-0.01em] text-foreground">
                       {title}
@@ -161,10 +161,12 @@ export function Sheet({
                     </svg>
                   </button>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4 text-[13.5px] leading-relaxed text-foreground">
-                  {typeof children === "function" ? children({ close }) : children}
+                <div data-modal-scroll="" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-none px-5 pb-4 text-[13.5px] leading-relaxed text-foreground">
+                  <div className="flow-root overflow-clip [overflow-clip-margin:4px]">
+                    {typeof children === "function" ? children({ close }) : children}
+                  </div>
                 </div>
-                {footerNode !== undefined && <div className="flex flex-col-reverse gap-2 border-t border-border px-5 py-4 sm:flex-row sm:justify-end">{footerNode}</div>}
+                {footerNode !== undefined && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-border px-5 py-4 sm:flex-row sm:justify-end">{footerNode}</div>}
               </div>
             </div>
           </div>

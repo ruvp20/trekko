@@ -61,7 +61,7 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith((async () => {
       try {
-        const response = await fetch(request);
+        const response = await fetch(request, { cache: "no-store" });
         if (!url.search && (url.pathname === "/" || url.pathname === SHELL_URL) && response.ok && response.headers.get("content-type")?.includes("text/html")) {
           const copy = response.clone();
           event.waitUntil(caches.open(CACHE_NAME).then((cache) => cacheShell(cache, copy)).catch(() => {}));
