@@ -117,158 +117,29 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       const fromName = trip.members.find((m) => m.id === target.fromMemberId)?.name ?? "Member";
       const toName = trip.members.find((m) => m.id === target.toMemberId)?.name ?? "Member";
 
+      // Older clients may still retry an approval action. Recorded payments
+      // already affect balances; a confirmation retry is an idempotent read.
       if (body.action === "confirm") {
-        // Recipient-only confirmation RBAC
-        if (target.toMemberId !== actorId) {
-          return errorResponse(
-            `Forbidden: only the payment recipient (${toName}) can confirm receiving this repayment.`,
-            403
-          );
-        }
-        if (target.status === "confirmed") {
-          return jsonResponse({
-            trip: filterTripForRequester(trip, requester),
-            settlement: target,
-          });
-        }
-        if (target.status !== "pending_confirmation") {
-          return errorResponse(`Cannot confirm a settlement in status "${target.status}".`, 400);
-        }
-
-        const confirmed: SettlementRecord = {
-          ...target,
-          status: "confirmed",
-          confirmedById: actorId,
-          confirmedAt: now,
-        };
-        const log: ExpenseActivityEntry = {
-          id: `act-${uid()}`,
-          action: "settlement_confirmed",
-          actorId,
-          actorName,
-          summary: `Confirmed ${fromName} → ${toName} payment`,
-          settlementId: confirmed.id,
-          amountDeltaMinor: confirmed.baseAmountMinor,
-          currency: trip.baseCurrency ?? "INR",
-          createdAt: now,
-        };
-        const nextTrip = {
-          ...trip,
-          settlements: (trip.settlements ?? []).map((s) =>
-            s.id === confirmed.id ? confirmed : s
-          ),
-          activityLogs: [log, ...(trip.activityLogs ?? [])],
-        };
-        await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
-        return jsonResponse({
-          trip: filterTripForRequester(nextTrip, requester),
-          settlement: confirmed,
-        });
+        return jsonResponse({ trip: filterTripForRequester(trip, requester), settlement: target });
       }
-
-      if (body.action === "reject") {
-        if (target.toMemberId !== actorId) {
-          return errorResponse(
-            `Forbidden: only the recipient (${toName}) can reject a pending settlement.`,
-            403
-          );
-        }
-        if (target.status !== "pending_confirmation") {
-          return errorResponse("Only pending settlements can be rejected.", 400);
-        }
-        const updated: SettlementRecord = {
-          ...target,
-          status: "rejected",
-          rejectedById: actorId,
-          rejectedAt: now,
-          rejectionReason: body.reason?.trim() || "Payment not received",
-        };
-        const log: ExpenseActivityEntry = {
-          id: `act-${uid()}`,
-          action: "settlement_rejected",
-          actorId,
-          actorName,
-          summary: `${toName} rejected repayment from ${fromName}`,
-          settlementId: updated.id,
-          createdAt: now,
-        };
-        const notif: TripNotification = {
-          id: `notif-rej-${uid()}`,
-          kind: "settlement_updated",
-          title: `Repayment rejected by ${toName}`,
-          body: updated.rejectionReason || `${toName} marked payment as not received.`,
-          recipientIds: [target.fromMemberId],
-          relatedId: updated.id,
-          read: false,
-          readByIds: [],
-          createdAt: now,
-        };
-        const nextTrip = {
-          ...trip,
-          settlements: (trip.settlements ?? []).map((s) =>
-            s.id === updated.id ? updated : s
-          ),
-          activityLogs: [log, ...(trip.activityLogs ?? [])],
-          notifications: [notif, ...(trip.notifications ?? [])],
-        };
-        await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
-        return jsonResponse({
-          trip: filterTripForRequester(nextTrip, requester),
-          settlement: updated,
-        });
+      const canReverse =
+        role === "owner" || target.createdById === actorId ||
+        target.fromMemberId === actorId || target.toMemberId === actorId;
+      if (!canReverse) {
+        return errorResponse("Only a payment participant, its recorder, or the group owner can reverse it.", 403);
       }
-
-      if (body.action === "cancel") {
-        if (target.fromMemberId !== actorId && target.createdById !== actorId) {
-          return errorResponse("Forbidden: only the sender can cancel a pending repayment.", 403);
-        }
-        if (target.status !== "pending_confirmation") {
-          return errorResponse("Only pending settlements can be cancelled.", 400);
-        }
-        const updated: SettlementRecord = {
-          ...target,
-          status: "cancelled",
-          cancelledAt: now,
-        };
-        const log: ExpenseActivityEntry = {
-          id: `act-${uid()}`,
-          action: "settlement_cancelled",
-          actorId,
-          actorName,
-          summary: `${actorName} cancelled pending payment ${fromName} → ${toName}`,
-          settlementId: updated.id,
-          createdAt: now,
-        };
-        const nextTrip = {
-          ...trip,
-          settlements: (trip.settlements ?? []).map((s) =>
-            s.id === updated.id ? updated : s
-          ),
-          activityLogs: [log, ...(trip.activityLogs ?? [])],
-        };
-        await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
-        return jsonResponse({
-          trip: filterTripForRequester(nextTrip, requester),
-          settlement: updated,
-        });
+      if (target.status === "reversed" || target.status === "cancelled" || target.status === "rejected") {
+        return jsonResponse({ trip: filterTripForRequester(trip, requester), settlement: target });
       }
-
-      // action === "reverse"
-      if (target.toMemberId !== actorId && role !== "owner") {
-        return errorResponse(
-          "Forbidden: only the recipient or trip owner can reverse a confirmed settlement.",
-          403
-        );
-      }
-      if (target.status !== "confirmed") {
-        return errorResponse("Only confirmed settlements can be reversed.", 400);
+      if (target.status !== "confirmed" && target.status !== "pending_confirmation") {
+        return errorResponse("Only recorded payments can be reversed.", 400);
       }
       const reversed: SettlementRecord = {
         ...target,
         status: "reversed",
         reversedById: actorId,
         reversedAt: now,
-        reversalReason: body.reason?.trim() || "Reversed after verification",
+        reversalReason: body.reason?.trim() || "Payment entry corrected",
       };
       const log: ExpenseActivityEntry = {
         id: `act-${uid()}`,
@@ -283,7 +154,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         id: `notif-rev-${uid()}`,
         kind: "settlement_updated",
         title: `Settlement reversed: ${fromName} → ${toName}`,
-        body: reversed.reversalReason || "Confirmed settlement was reversed; balances updated.",
+        body: reversed.reversalReason || "Payment was reversed; balances updated.",
         recipientIds: [target.fromMemberId, target.toMemberId].filter((id) => id !== actorId),
         relatedId: reversed.id,
         read: false,
@@ -317,11 +188,9 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       return errorResponse("Invalid settlement payload.", 400);
     }
 
-    if (incoming.fromMemberId !== actorId && incoming.toMemberId !== actorId) {
-      return errorResponse(
-        "Forbidden: you can only record repayments where you are the sender or recipient.",
-        403
-      );
+    if (!trip.members.some((m) => m.id === incoming.fromMemberId) ||
+        !trip.members.some((m) => m.id === incoming.toMemberId)) {
+      return errorResponse("Sender and recipient must belong to this group.", 400);
     }
 
     const duplicate = (trip.settlements ?? []).find(
@@ -338,27 +207,23 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       );
     }
 
-    // Server determines initial status: ONLY recipient logging payment directly can mark confirmed immediately!
-    const recipientLoggedDirectly = incoming.toMemberId === actorId && incoming.status === "confirmed";
+    // A member records an already completed payment; it immediately changes the ledger.
     const enforcedSettlement: SettlementRecord = {
       ...incoming,
       createdById: actorId,
-      status: recipientLoggedDirectly ? "confirmed" : "pending_confirmation",
-      confirmedById: recipientLoggedDirectly ? actorId : undefined,
-      confirmedAt: recipientLoggedDirectly ? now : undefined,
+      status: "confirmed",
+      confirmedById: actorId,
+      confirmedAt: now,
     };
 
     const fromName = trip.members.find((m) => m.id === enforcedSettlement.fromMemberId)?.name ?? "Member";
     const toName = trip.members.find((m) => m.id === enforcedSettlement.toMemberId)?.name ?? "Member";
     const log: ExpenseActivityEntry = {
       id: `act-${uid()}`,
-      action: enforcedSettlement.status === "confirmed" ? "settlement_confirmed" : "settlement_recorded",
+      action: "settlement_recorded",
       actorId,
       actorName,
-      summary:
-        enforcedSettlement.status === "confirmed"
-          ? `${fromName} → ${toName} payment confirmed`
-          : `${fromName} recorded payment to ${toName} (pending confirmation)`,
+      summary: `${fromName} paid ${toName}`,
       settlementId: enforcedSettlement.id,
       amountDeltaMinor: enforcedSettlement.baseAmountMinor,
       currency: trip.baseCurrency ?? "INR",
@@ -371,22 +236,10 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       ? null
       : {
           id: notifId,
-          kind:
-            enforcedSettlement.status === "confirmed"
-              ? "settlement_recorded"
-              : "settlement_confirmation_needed",
-          title:
-            enforcedSettlement.status === "confirmed"
-              ? `Settlement recorded: ${fromName} → ${toName}`
-              : `Confirm payment from ${fromName}`,
-          body:
-            enforcedSettlement.status === "confirmed"
-              ? `${fromName} settled with ${toName} via ${enforcedSettlement.method.toUpperCase()}.`
-              : `${fromName} marked a ${enforcedSettlement.method.toUpperCase()} repayment pending your confirmation.`,
-          recipientIds:
-            enforcedSettlement.status === "confirmed"
-              ? [enforcedSettlement.fromMemberId]
-              : [enforcedSettlement.toMemberId],
+          kind: "settlement_recorded",
+          title: `Payment recorded: ${fromName} → ${toName}`,
+          body: `${actorName} recorded a ${enforcedSettlement.method.toUpperCase()} payment.`,
+          recipientIds: [enforcedSettlement.fromMemberId, enforcedSettlement.toMemberId].filter((id) => id !== actorId),
           relatedId: enforcedSettlement.id,
           read: false,
           readByIds: [],

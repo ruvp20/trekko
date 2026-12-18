@@ -1,10 +1,8 @@
 import * as React from "react";
 import {
-  Ban,
   Bell,
   CheckCircle2,
   ChevronRight,
-  Clock,
   Receipt,
   Repeat,
   RotateCcw,
@@ -21,6 +19,7 @@ import { Switch } from "@/components/switch";
 import { CURRENCIES } from "@/data/constants";
 import {
   computeBilateralBreakdown,
+  isRecordedPayment,
   type FinancialLedgerResult,
 } from "@/lib/expense-engine";
 import {
@@ -39,9 +38,6 @@ export function ExpensesBalancesView({
   onToggleSimplify,
   onOpenSettle,
   onSlideSettle,
-  onConfirmSettlement,
-  onRejectSettlement,
-  onCancelSettlement,
   onReverseSettlement,
   onHydrateProof,
   onSendReminder,
@@ -61,10 +57,7 @@ export function ExpensesBalancesView({
     amountMinor?: number;
     reimbursementExpenseId?: string;
   }) => void;
-  onSlideSettle: (fromId: string, toId: string, amountMinor: number, canAutoConfirm: boolean) => void;
-  onConfirmSettlement: (settlementId: string) => void;
-  onRejectSettlement?: (settlementId: string, reason?: string) => void;
-  onCancelSettlement?: (settlementId: string) => void;
+  onSlideSettle: (fromId: string, toId: string, amountMinor: number) => void;
   onReverseSettlement?: (settlementId: string, reason?: string) => void;
   onHydrateProof?: (settlementId: string) => Promise<string | null>;
   onSendReminder: (fromId: string, toId: string, amountMinor: number) => void;
@@ -253,12 +246,12 @@ export function ExpensesBalancesView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-heading text-[20px] font-bold tracking-[-0.02em]">
-                {simplifyDebts ? "Simplified repayments" : "Original bilateral debts"}
+                Who owes whom
               </h2>
               <p className="text-[12px] text-muted-foreground">
                 {simplifyDebts
                   ? "Reduces unnecessary transfers while keeping everyone's net balance identical (may combine pairs across expenses)."
-                  : "Direct member-to-member debts from shared bills minus confirmed repayments."}
+                  : "Direct member-to-member debts from shared bills and recorded payments."}
               </p>
             </div>
             <Switch
@@ -277,12 +270,11 @@ export function ExpensesBalancesView({
               transfers.map((tr) => {
                 const isSenderSelf = tr.from.id === selfId || Boolean(tr.from.isSelf);
                 const isReceiverSelf = tr.to.id === selfId || Boolean(tr.to.isSelf);
-                const canSlideConfirm = isReceiverSelf || !isCloudAccount;
                 const headline = isSenderSelf
-                  ? `You pay ${tr.to.name}`
+                  ? `You owe ${tr.to.name}`
                   : isReceiverSelf
-                    ? `${tr.from.name} pays you`
-                    : `${tr.from.name} pays ${tr.to.name}`;
+                    ? `${tr.from.name} owes you`
+                    : `${tr.from.name} owes ${tr.to.name}`;
 
                 return (
                   <div
@@ -332,8 +324,7 @@ export function ExpensesBalancesView({
                             Remind
                           </Button>
                         )}
-                        {(isSenderSelf || isReceiverSelf || !isCloudAccount) && (
-                          <Button
+                        <Button
                             type="button"
                             size="xs"
                             variant="primary"
@@ -345,14 +336,12 @@ export function ExpensesBalancesView({
                               })
                             }
                           >
-                            Settle up
+                            Record payment
                           </Button>
-                        )}
                       </div>
                     </div>
 
-                    {(isSenderSelf || isReceiverSelf || !isCloudAccount) && (
-                      <SlideToSend
+                    <SlideToSend
                         amount={toDisplayMajorFromBaseMinor(
                           tr.amountMinor,
                           baseCurrency,
@@ -362,33 +351,19 @@ export function ExpensesBalancesView({
                         locales={cfg.locale}
                         to={{ name: tr.to.name }}
                         labels={{
-                          slide: canSlideConfirm
-                            ? `Slide to confirm ${formatTripMoneyMinor(
-                                tr.amountMinor,
-                                baseCurrency,
-                                displayCurrency
-                              )} received`
-                            : `Slide to record ${formatTripMoneyMinor(
-                                tr.amountMinor,
-                                baseCurrency,
-                                displayCurrency
-                              )} pending`,
-                          sending: canSlideConfirm ? "Confirming…" : "Recording…",
-                          sent: canSlideConfirm
-                            ? `Confirmed ${tr.from.name} → ${tr.to.name}`
-                            : `Logged pending confirmation`,
+                          slide: `Slide to record ${formatTripMoneyMinor(tr.amountMinor, baseCurrency, displayCurrency)} paid`,
+                          sending: "Recording…",
+                          sent: `Recorded ${tr.from.name} → ${tr.to.name}`,
                         }}
                         onSend={async () => {
                           await new Promise((r) => setTimeout(r, 250));
                           onSlideSettle(
                             tr.from.id,
                             tr.to.id,
-                            tr.amountMinor,
-                            canSlideConfirm
+                            tr.amountMinor
                           );
                         }}
                       />
-                    )}
                   </div>
                 );
               })
@@ -489,7 +464,7 @@ export function ExpensesBalancesView({
                   Settlement history
                 </h2>
                 <p className="text-[12px] text-muted-foreground">
-                  Only confirmed repayments adjust outstanding group balances.
+                  Recorded payments update outstanding group balances immediately.
                 </p>
               </div>
               <Button
@@ -513,35 +488,20 @@ export function ExpensesBalancesView({
                     trip.members.find((m) => m.id === st.fromMemberId)?.name ?? "Member";
                   const toName =
                     trip.members.find((m) => m.id === st.toMemberId)?.name ?? "Member";
-                  const isPending = st.status === "pending_confirmation";
-                  const isConfirmed = st.status === "confirmed";
-                  const isReceiver = st.toMemberId === selfId;
-                  const isSender = st.fromMemberId === selfId || st.createdById === selfId;
-                  const canConfirmOrReject = isPending && (isReceiver || !isCloudAccount);
-                  const canCancel = isPending && (isSender || !isCloudAccount);
-                  const canReverse = isConfirmed && (isReceiver || isOwner || !isCloudAccount);
-
-                  const statusTone = isConfirmed
-                    ? "neutral"
-                    : isPending
-                      ? "warning"
-                      : "neutral";
-                  const statusLabel = isConfirmed
-                    ? "Confirmed"
-                    : isPending
-                      ? "Pending confirm"
-                      : st.status === "rejected"
-                        ? "Rejected"
-                        : st.status === "cancelled"
-                          ? "Cancelled"
-                          : "Reversed";
+                  const isConfirmed = isRecordedPayment(st);
+                  const canReverse = isConfirmed && (
+                    st.toMemberId === selfId || st.fromMemberId === selfId ||
+                    st.createdById === selfId || isOwner || !isCloudAccount
+                  );
+                  const statusLabel = isConfirmed ? "Recorded" : st.status === "rejected"
+                    ? "Rejected" : st.status === "cancelled" ? "Cancelled" : "Reversed";
 
                   return (
                     <div
                       key={st.id}
                       className={cn(
                         "flex flex-col gap-2 rounded-xl border border-border p-3",
-                        isConfirmed || isPending ? "bg-background/60" : "bg-muted/35 opacity-75"
+                        isConfirmed ? "bg-background/60" : "bg-muted/35 opacity-75"
                       )}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -551,13 +511,11 @@ export function ExpensesBalancesView({
                               {fromName} → {toName}
                             </span>
                             <Badge
-                              tone={statusTone}
+                              tone="neutral"
                               size="sm"
                               icon={
                                 isConfirmed ? (
                                   <CheckCircle2 size={10} />
-                                ) : isPending ? (
-                                  <Clock size={10} />
                                 ) : (
                                   <XCircle size={10} />
                                 )
@@ -606,42 +564,8 @@ export function ExpensesBalancesView({
                         </span>
                       </div>
 
-                      {(canConfirmOrReject || canCancel || canReverse) && (
+                      {canReverse && (
                         <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border/60 pt-2">
-                          {canConfirmOrReject && (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="primary"
-                              icon={<CheckCircle2 size={11} />}
-                              onClick={() => onConfirmSettlement(st.id)}
-                            >
-                              Confirm received
-                            </Button>
-                          )}
-                          {canConfirmOrReject && onRejectSettlement && (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              className="text-destructive hover:bg-card"
-                              icon={<XCircle size={11} />}
-                              onClick={() => onRejectSettlement(st.id, "Not received")}
-                            >
-                              Reject
-                            </Button>
-                          )}
-                          {canCancel && onCancelSettlement && (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              icon={<Ban size={11} />}
-                              onClick={() => onCancelSettlement(st.id)}
-                            >
-                              Cancel
-                            </Button>
-                          )}
                           {canReverse && onReverseSettlement && (
                             <Button
                               type="button"
@@ -649,7 +573,7 @@ export function ExpensesBalancesView({
                               variant="ghost"
                               icon={<RotateCcw size={11} />}
                               onClick={() =>
-                                onReverseSettlement(st.id, "Reversed by recipient/owner")
+                                onReverseSettlement(st.id, "Payment entry corrected")
                               }
                             >
                               Reverse
@@ -694,7 +618,7 @@ export function ExpensesBalancesView({
         }}
         side="bottom"
         title={selectedMember ? `You & ${selectedMember.name}` : "Member relationship"}
-        description="Direct shared bills, confirmed repayments, and current net standing."
+        description="Direct shared bills, recorded repayments, and current net standing."
       >
         {selectedMember && bilateralDetail && (
           <div className="flex flex-col gap-4">
@@ -727,16 +651,6 @@ export function ExpensesBalancesView({
                         )}`
                       : "Settled directly"}
                 </div>
-                {bilateralDetail.pendingSettlementMinor > 0 && (
-                  <div className="mt-1 text-[11.5px] text-pending font-medium tabular-nums">
-                    {formatTripMoneyMinor(
-                      bilateralDetail.pendingSettlementMinor,
-                      baseCurrency,
-                      displayCurrency
-                    )}{" "}
-                    pending confirmation
-                  </div>
-                )}
               </div>
 
               {bilateralDetail.netBalanceMinor !== 0 && (

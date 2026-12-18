@@ -379,7 +379,7 @@ export function ExpensesInsightsView({
           </div>
           <Progress value={settlementPct} />
           <div className="text-[11.5px] text-muted-foreground tabular-nums">
-            Confirmed:{" "}
+            Recorded:{" "}
             <strong className="text-foreground">
               {formatTripMoneyMinor(
                 ledger.totalSettledBaseMinor,
@@ -387,19 +387,6 @@ export function ExpensesInsightsView({
                 displayCurrency
               )}
             </strong>
-            {ledger.totalPendingSettlementsBaseMinor > 0 && (
-              <>
-                {" "}
-                · Pending:{" "}
-                <strong className="text-pending">
-                  {formatTripMoneyMinor(
-                    ledger.totalPendingSettlementsBaseMinor,
-                    baseCurrency,
-                    displayCurrency
-                  )}
-                </strong>
-              </>
-            )}
           </div>
         </div>
 

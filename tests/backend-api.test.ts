@@ -26,7 +26,7 @@ import {
   onRequestGet as tripGet,
   onRequestPut as tripPut,
 } from "../functions/api/trips/[id].ts";
-import { calculateSplitAllocations } from "../src/lib/expense-engine.ts";
+import { calculateSplitAllocations, computeFinancialLedger } from "../src/lib/expense-engine.ts";
 import type { Trip } from "../src/types/trip.ts";
 
 class InMemoryD1Mock implements D1Database {
@@ -511,7 +511,7 @@ describe("Backend Expense & Membership API Integration", () => {
     assert.equal(receiptBody.receipt?.dataUrl, "data:image/jpeg;base64,AAAA");
   });
 
-  it("handles settlement idempotency, strict recipient confirmation, rejection, cancellation & reversal", async () => {
+  it("records payments immediately, supports retries and reversals", async () => {
     const dhruvHeaders = await authHeaders(db, "dhruv", "Dhruv");
     const dakshHeaders = await authHeaders(db, "daksh", "Daksh");
 
@@ -546,6 +546,11 @@ describe("Backend Expense & Membership API Integration", () => {
       )
     );
     assert.equal(r1.status, 201);
+    const recordedTrip = ((await r1.json()) as { trip: Trip }).trip;
+    assert.equal(recordedTrip.settlements?.[0]?.status, "confirmed");
+    assert.equal(computeFinancialLedger(recordedTrip).totalSettledBaseMinor, 50000);
+    assert.equal(computeFinancialLedger(recordedTrip).simplifiedTransfers.length, 0);
+    assert.ok(!recordedTrip.notifications?.some(n => n.kind === "settlement_confirmation_needed"));
 
     // Duplicate retry returns same settlement without creating two records
     const rDup = await settlementsPost(
@@ -564,7 +569,7 @@ describe("Backend Expense & Membership API Integration", () => {
     assert.equal(rDup.status, 200);
     assert.equal(((await rDup.json()) as { trip: Trip }).trip.settlements?.length, 1);
 
-    // Sender (Daksh) CANNOT confirm his own payment -> 403
+    // A legacy confirmation retry is a no-op, because the payment is already recorded.
     const rSelfConfirm = await settlementsPost(
       makeCtx(
         db,
@@ -579,7 +584,7 @@ describe("Backend Expense & Membership API Integration", () => {
         })
       )
     );
-    assert.equal(rSelfConfirm.status, 403);
+    assert.equal(rSelfConfirm.status, 200);
 
     // Lazy payment proof hydration works
     const proofRes = await settlementsGet(
@@ -593,7 +598,7 @@ describe("Backend Expense & Membership API Integration", () => {
     assert.equal(proofRes.status, 200);
     assert.equal(((await proofRes.json()) as { proofDataUrl?: string }).proofDataUrl, "data:image/png;base64,BBBB");
 
-    // Recipient (Dhruv) rejects stl-test-1
+    // Legacy rejection is handled as a reversal of the recorded entry.
     const rReject = await settlementsPost(
       makeCtx(
         db,
@@ -610,9 +615,9 @@ describe("Backend Expense & Membership API Integration", () => {
       )
     );
     assert.equal(rReject.status, 200);
-    assert.equal(((await rReject.json()) as { trip: Trip }).trip.settlements?.[0]?.status, "rejected");
+    assert.equal(((await rReject.json()) as { trip: Trip }).trip.settlements?.[0]?.status, "reversed");
 
-    // Record second settlement -> recipient confirms -> then reverses
+    // Record a second payment, then reverse it.
     await settlementsPost(
       makeCtx(
         db,
@@ -673,6 +678,20 @@ describe("Backend Expense & Membership API Integration", () => {
       ((await rReverse.json()) as { trip: Trip }).trip.settlements?.find((s) => s.id === "stl-test-confirm")?.status,
       "reversed"
     );
+    const row = db.trips.get("trip-101")!;
+    const group = JSON.parse(row.data) as Trip;
+    group.members.push({ id: "usr-neha", username: "neha", name: "Neha", initials: "N", role: "member", status: "active" });
+    row.data = JSON.stringify(group);
+    const nehaHeaders = await authHeaders(db, "neha");
+    const thirdParty = await settlementsPost(makeCtx(db, new Request("https://trekko1.pages.dev/api/settlements", {
+      method: "POST", headers: nehaHeaders, body: JSON.stringify({
+        ...settlePayload, settlement: { ...settlePayload.settlement, id: "stl-third", idempotencyKey: "third-key" },
+      }),
+    })));
+    assert.equal(thirdParty.status, 201);
+    const thirdTrip = ((await thirdParty.json()) as { trip: Trip }).trip;
+    assert.equal(thirdTrip.settlements?.find(s => s.id === "stl-third")?.createdById, "usr-neha");
+    assert.equal(computeFinancialLedger(thirdTrip).totalSettledBaseMinor, 50000);
   });
 
   it("enforces RBAC, workspace isolation, alphanumeric invite codes & live member visibility", async () => {

@@ -13,6 +13,25 @@ import type {
   TripExpense,
 } from "../types/trip";
 
+// Legacy pending entries were already recorded payments. They now affect the
+// ledger immediately, while rejected/cancelled/reversed entries remain excluded.
+export function isRecordedPayment(settlement: SettlementRecord): boolean {
+  return settlement.status === "confirmed" || settlement.status === "pending_confirmation";
+}
+
+export function normalizeRecordedPayments(trip: Trip): Trip {
+  return {
+    ...trip,
+    settlements: trip.settlements?.map((entry) => entry.status === "pending_confirmation"
+      ? { ...entry, status: "confirmed" as const }
+      : entry),
+    notifications: trip.notifications?.filter((notification) => notification.kind !== "settlement_confirmation_needed"),
+    activityLogs: trip.activityLogs?.map((entry) => entry.action === "settlement_recorded"
+      ? { ...entry, summary: entry.summary.replace(/ \(pending confirmation\)$/i, "").replace("logged pending repayment to", "paid") }
+      : entry),
+  };
+}
+
 export interface CurrencyEngineMeta {
   code: CurrencyCode;
   symbol: string;
@@ -974,7 +993,6 @@ export interface FinancialLedgerResult {
   totalPersonalSpentBaseMinor: number;
   totalCombinedSpentBaseMinor: number;
   totalSettledBaseMinor: number;
-  totalPendingSettlementsBaseMinor: number;
   tripBudgetBaseMinor: number;
   remainingBudgetBaseMinor: number;
   averagePerPersonBaseMinor: number;
@@ -1182,11 +1200,8 @@ export function computeFinancialLedger(
   }
 
   const confirmedSettlements = (trip.settlements ?? []).filter(
-    (s) => s.status === "confirmed"
+    isRecordedPayment
   );
-  const totalPendingSettlementsBaseMinor = (trip.settlements ?? [])
-    .filter((s) => s.status === "pending_confirmation")
-    .reduce((acc, s) => acc + Math.max(0, Math.round(s.baseAmountMinor || 0)), 0);
   let totalSettledBaseMinor = 0;
   const settlementByReimbursementId: Record<string, number> = {};
 
@@ -1298,7 +1313,6 @@ export function computeFinancialLedger(
     totalPersonalSpentBaseMinor,
     totalCombinedSpentBaseMinor: totalSharedSpentBaseMinor + totalPersonalSpentBaseMinor,
     totalSettledBaseMinor,
-    totalPendingSettlementsBaseMinor,
     tripBudgetBaseMinor,
     remainingBudgetBaseMinor: tripBudgetBaseMinor - totalSharedSpentBaseMinor,
     averagePerPersonBaseMinor: Math.round(totalSharedSpentBaseMinor / activeMembersCount),
@@ -1361,7 +1375,6 @@ export interface BilateralBreakdown {
   /** Positive means `otherId` owes `selfId`; negative means `selfId` owes `otherId`. */
   expenseNetMinor: number;
   confirmedSettlementNetMinor: number;
-  pendingSettlementMinor: number;
   netBalanceMinor: number;
   sharedExpenses: BilateralExpenseItem[];
   settlements: SettlementRecord[];
@@ -1423,20 +1436,16 @@ export function computeBilateralBreakdown(
       (s.fromMemberId === otherId && s.toMemberId === selfId)
   );
   let confirmedSettlementNetMinor = 0;
-  let pendingSettlementMinor = 0;
   for (const st of relatedSettlements) {
-    if (st.status === "confirmed") {
+    if (isRecordedPayment(st)) {
       confirmedSettlementNetMinor +=
         st.fromMemberId === selfId ? st.baseAmountMinor : -st.baseAmountMinor;
-    } else if (st.status === "pending_confirmation") {
-      pendingSettlementMinor += st.baseAmountMinor;
     }
   }
 
   return {
     expenseNetMinor,
     confirmedSettlementNetMinor,
-    pendingSettlementMinor,
     netBalanceMinor: expenseNetMinor + confirmedSettlementNetMinor,
     sharedExpenses,
     settlements: relatedSettlements,

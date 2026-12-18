@@ -1,6 +1,7 @@
 import { EXPENSE_CATEGORIES } from "@/data/constants";
 import {
   computeFinancialLedger,
+  isRecordedPayment,
   formatMinorMoney,
   getExpensePaidMapMinor,
   getExpenseShareMapMinor,
@@ -164,15 +165,15 @@ export function buildTripExpensesCsv(trip: Trip): string {
         memberName(st.toMemberId),
         formatMinorMoney(st.baseAmountMinor, base),
         st.method.toUpperCase(),
-        st.status === "confirmed"
-          ? "Confirmed"
+        isRecordedPayment(st)
+          ? "Recorded"
           : st.status === "rejected"
             ? "Rejected"
             : st.status === "cancelled"
               ? "Cancelled"
               : st.status === "reversed"
                 ? "Reversed"
-                : "Pending confirmation",
+                : "Recorded",
         st.referenceId ?? "",
         st.notes ?? "",
       ]

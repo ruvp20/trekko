@@ -33,6 +33,7 @@ import { toast } from "@/components/toast-stack"
 import { CURRENCIES, EXPENSE_CATEGORIES } from "@/data/constants"
 import {
   computeFinancialLedger,
+  isRecordedPayment,
   getSelfExpenseDeltaMinor,
   mergeTripCategories,
   normalizeCategoryId,
@@ -92,9 +93,6 @@ export function ExpensesPage() {
     hydrateExpenseReceipt,
     hydrateSettlementProof,
     recordSettlement,
-    confirmSettlement,
-    rejectSettlement,
-    cancelSettlement,
     reverseSettlement,
     sendPaymentReminder,
     markMemberLeft,
@@ -571,8 +569,7 @@ export function ExpensesPage() {
   const handleSlideSettle = (
     fromId: string,
     toId: string,
-    amountMinor: number,
-    canAutoConfirm: boolean
+    amountMinor: number
   ) => {
     recordSettlement({
       fromMemberId: fromId,
@@ -584,7 +581,6 @@ export function ExpensesPage() {
       method: "upi",
       settledAt: new Date().toISOString(),
       notes: "Settled via slide",
-      confirmImmediately: canAutoConfirm,
       idempotencyKey: `slide-${fromId}-${toId}-${Date.now()}`,
     })
   }
@@ -1051,7 +1047,7 @@ export function ExpensesPage() {
                       memberNameMap.get(st.fromMemberId) ?? "Member"
                     const toName = memberNameMap.get(st.toMemberId) ?? "Member"
                     const tone =
-                      st.status === "confirmed"
+                      isRecordedPayment(st)
                         ? "success"
                         : st.status === "rejected" || st.status === "reversed"
                           ? "danger"
@@ -1067,7 +1063,7 @@ export function ExpensesPage() {
                               {fromName} → {toName}
                             </span>
                             <Badge tone={tone} size="sm">
-                              {st.status.replace(/_/g, " ")}
+                              {isRecordedPayment(st) ? "Recorded" : st.status.replace(/_/g, " ")}
                             </Badge>
                             <Badge tone="neutral" size="sm">
                               {st.method.toUpperCase()}
@@ -1213,9 +1209,6 @@ export function ExpensesPage() {
               onToggleSimplify={setSimplifyDebtsPref}
               onOpenSettle={(opts) => openSettleUp(opts)}
               onSlideSettle={handleSlideSettle}
-              onConfirmSettlement={confirmSettlement}
-              onRejectSettlement={rejectSettlement}
-              onCancelSettlement={cancelSettlement}
               onReverseSettlement={reverseSettlement}
               onHydrateProof={hydrateSettlementProof}
               onSendReminder={sendPaymentReminder}

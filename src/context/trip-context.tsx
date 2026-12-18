@@ -47,8 +47,10 @@ import {
   fromMinorUnits,
   getDefaultExchangeRate,
   isTripOwner,
+  isRecordedPayment,
   legacySplitTypeFromMethod,
   normalizeCategoryId,
+  normalizeRecordedPayments,
   resolveTripRole,
   toMinorUnits,
 } from "@/lib/expense-engine";
@@ -153,7 +155,7 @@ function localizeTripForUser(
     trip.members.find((m) => m.isSelf)?.id;
 
   return {
-    ...trip,
+    ...normalizeRecordedPayments(trip),
     members: trip.members.map((m) => ({
       ...m,
       isSelf: selfMemberId ? m.id === selfMemberId : m.isSelf,
@@ -325,7 +327,6 @@ export interface RecordSettlementInput {
   proofDataUrl?: string;
   upiId?: string;
   notes?: string;
-  confirmImmediately: boolean;
   isAdvancePayment?: boolean;
   reimbursementExpenseId?: string;
   idempotencyKey: string;
@@ -408,9 +409,6 @@ interface TripContextValue {
   openExpenseDispute: (expenseId: string, reason: string) => void;
   resolveExpenseDispute: (expenseId: string, disputeId: string, resolutionNote?: string) => void;
   recordSettlement: (input: RecordSettlementInput) => void;
-  confirmSettlement: (settlementId: string) => void;
-  rejectSettlement: (settlementId: string, reason?: string) => void;
-  cancelSettlement: (settlementId: string) => void;
   reverseSettlement: (settlementId: string, reason?: string) => void;
   sendPaymentReminder: (fromMemberId: string, toMemberId: string, amountMinor: number) => void;
   setSimplifyDebtsPref: (enabled: boolean) => void;
@@ -2247,10 +2245,6 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const fromName = activeTrip.members.find((m) => m.id === input.fromMemberId)?.name ?? "Member";
       const toName = activeTrip.members.find((m) => m.id === input.toMemberId)?.name ?? "Member";
 
-      const canAutoConfirm =
-        input.confirmImmediately &&
-        (input.toMemberId === actorId || authSession?.mode === "local" || isStandalonePWA);
-
       const settlement: SettlementRecord = {
         id: `stl-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         fromMemberId: input.fromMemberId,
@@ -2265,9 +2259,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         proofDataUrl: input.proofDataUrl,
         upiId: input.upiId,
         notes: input.notes,
-        status: canAutoConfirm ? "confirmed" : "pending_confirmation",
-        confirmedById: canAutoConfirm ? actorId : undefined,
-        confirmedAt: canAutoConfirm ? now : undefined,
+        status: "confirmed",
+        confirmedById: actorId,
+        confirmedAt: now,
         isAdvancePayment: input.isAdvancePayment,
         reimbursementExpenseId: input.reimbursementExpenseId,
         idempotencyKey: input.idempotencyKey,
@@ -2276,22 +2270,20 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
       const log: ExpenseActivityEntry = {
         id: `act-${Date.now()}`,
-        action: canAutoConfirm ? "settlement_confirmed" : "settlement_recorded",
+        action: "settlement_recorded",
         actorId,
         actorName,
-        summary: `${fromName} ${canAutoConfirm ? "settled" : "logged pending repayment to"} ${toName}`,
+        summary: `${fromName} paid ${toName}`,
         settlementId: settlement.id,
         createdAt: now,
       };
 
       const notif: TripNotification = {
         id: `notif-${Date.now()}`,
-        kind: canAutoConfirm ? "settlement_recorded" : "settlement_confirmation_needed",
-        title: canAutoConfirm
-          ? `Payment settled: ${fromName} → ${toName}`
-          : `Confirm repayment from ${fromName}`,
-        body: `${fromName} submitted ${input.method.toUpperCase()} repayment to ${toName}.`,
-        recipientIds: [input.toMemberId],
+        kind: "settlement_recorded",
+        title: `Payment recorded: ${fromName} → ${toName}`,
+        body: `${actorName} recorded a ${input.method.toUpperCase()} payment.`,
+        recipientIds: [input.fromMemberId, input.toMemberId].filter((id) => id !== actorId),
         relatedId: settlement.id,
         read: false,
         readByIds: [],
@@ -2317,141 +2309,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           label: `Settlement ${fromName} -> ${toName}`,
           settlementPayload: { action: "record", settlement },
         });
-        toast.success(
-          canAutoConfirm
-            ? `Settlement confirmed (${fromName} → ${toName})`
-            : `Repayment logged — awaiting recipient confirmation`
-        );
-      }
-    },
-    [activeTrip, authSession?.mode, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, isStandalonePWA, state.userName]
-  );
-
-  const confirmSettlement = React.useCallback(
-    (settlementId: string) => {
-      if (!activeTrip) return;
-      const now = new Date().toISOString();
-      const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
-      const actorId = selfMember?.id ?? "usr-self";
-      const actorName = selfMember?.name ?? state.userName ?? "You";
-      const existingTarget = (activeTrip.settlements ?? []).find((s) => s.id === settlementId);
-      if (existingTarget && existingTarget.toMemberId !== actorId && authSession?.mode === "account") {
-        toast.error("Only the payment recipient can confirm this repayment");
-        return;
-      }
-
-      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => {
-        const target = (trip.settlements ?? []).find((s) => s.id === settlementId);
-        if (!target || target.status === "confirmed") return null;
-        const fromName = trip.members.find((m) => m.id === target.fromMemberId)?.name ?? "Member";
-        const toName = trip.members.find((m) => m.id === target.toMemberId)?.name ?? "Member";
-        const log: ExpenseActivityEntry = {
-          id: `act-${Date.now()}`,
-          action: "settlement_confirmed",
-          actorId,
-          actorName,
-          summary: `Confirmed repayment ${fromName} → ${toName}`,
-          settlementId,
-          createdAt: now,
-        };
-        return {
-          ...trip,
-          settlements: (trip.settlements ?? []).map((s) =>
-            s.id === settlementId
-              ? { ...s, status: "confirmed", confirmedById: actorId, confirmedAt: now }
-              : s
-          ),
-          activityLogs: [log, ...(trip.activityLogs ?? [])],
-        };
-      });
-
-      if (nextTripRef) {
-        broadcastTrip(nextTripRef, true);
-        enqueueTransactionalMutation("settlement_action", activeTrip.id, {
-          settlementPayload: { action: "confirm", settlementId },
-        });
-        toast.success("Settlement confirmed & balances updated");
-      }
-    },
-    [activeTrip, authSession?.mode, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, state.userName]
-  );
-
-  const rejectSettlement = React.useCallback(
-    (settlementId: string, reason?: string) => {
-      if (!activeTrip) return;
-      const now = new Date().toISOString();
-      const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
-      const actorId = selfMember?.id ?? "usr-self";
-      const actorName = selfMember?.name ?? state.userName ?? "You";
-      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
-        ...trip,
-        settlements: (trip.settlements ?? []).map((s) =>
-          s.id === settlementId
-            ? {
-                ...s,
-                status: "rejected",
-                rejectedById: actorId,
-                rejectedAt: now,
-                rejectionReason: reason?.trim() || "Payment not received",
-              }
-            : s
-        ),
-        activityLogs: [
-          {
-            id: `act-${Date.now()}`,
-            action: "settlement_rejected",
-            actorId,
-            actorName,
-            summary: `Rejected pending repayment`,
-            settlementId,
-            createdAt: now,
-          },
-          ...(trip.activityLogs ?? []),
-        ],
-      }));
-      if (nextTripRef) {
-        broadcastTrip(nextTripRef, true);
-        enqueueTransactionalMutation("settlement_action", activeTrip.id, {
-          settlementPayload: { action: "reject", settlementId, reason },
-        });
-        toast("Settlement rejected");
+        toast.success(`Payment recorded (${fromName} → ${toName})`);
       }
     },
     [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, state.userName]
-  );
-
-  const cancelSettlement = React.useCallback(
-    (settlementId: string) => {
-      if (!activeTrip) return;
-      const now = new Date().toISOString();
-      const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
-      const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
-        ...trip,
-        settlements: (trip.settlements ?? []).map((s) =>
-          s.id === settlementId ? { ...s, status: "cancelled", cancelledAt: now } : s
-        ),
-        activityLogs: [
-          {
-            id: `act-${Date.now()}`,
-            action: "settlement_cancelled",
-            actorId: selfMember?.id ?? "usr-self",
-            actorName: selfMember?.name ?? "You",
-            summary: "Cancelled pending settlement",
-            settlementId,
-            createdAt: now,
-          },
-          ...(trip.activityLogs ?? []),
-        ],
-      }));
-      if (nextTripRef) {
-        broadcastTrip(nextTripRef, true);
-        enqueueTransactionalMutation("settlement_action", activeTrip.id, {
-          settlementPayload: { action: "cancel", settlementId },
-        });
-        toast("Settlement cancelled");
-      }
-    },
-    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]
   );
 
   const reverseSettlement = React.useCallback(
@@ -2460,6 +2321,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       const now = new Date().toISOString();
       const selfMember = activeTrip.members.find((m) => m.isSelf) ?? activeTrip.members[0];
       const actorId = selfMember?.id ?? "usr-self";
+      const target = tripsRef.current.find((trip) => trip.id === activeTrip.id)?.settlements?.find((entry) => entry.id === settlementId);
+      if (!target || !isRecordedPayment(target)) return;
+      if (isCloudAccount && !isOwner(activeTrip) &&
+          ![target.createdById, target.fromMemberId, target.toMemberId].includes(actorId)) return;
       const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
         ...trip,
         settlements: (trip.settlements ?? []).map((s) =>
@@ -2479,7 +2344,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             action: "settlement_reversed",
             actorId,
             actorName: selfMember?.name ?? "You",
-            summary: "Reversed confirmed settlement",
+            summary: "Reversed recorded payment",
             settlementId,
             createdAt: now,
           },
@@ -2494,7 +2359,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         toast("Settlement reversed & balances recalculated");
       }
     },
-    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]
+    [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation, isCloudAccount, isOwner]
   );
 
   const sendPaymentReminder = React.useCallback(
@@ -2804,7 +2669,6 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
             method: "upi",
             settledAt: new Date().toISOString(),
             notes: "Quick slide settlement",
-            confirmImmediately: true,
             idempotencyKey: `slide-${transferKey}-${Date.now()}`,
           });
           return;
@@ -3124,9 +2988,6 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     openExpenseDispute,
     resolveExpenseDispute,
     recordSettlement,
-    confirmSettlement,
-    rejectSettlement,
-    cancelSettlement,
     reverseSettlement,
     sendPaymentReminder,
     setSimplifyDebtsPref,

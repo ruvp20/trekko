@@ -1,5 +1,6 @@
 import {
   normalizeExpenseRecord,
+  normalizeRecordedPayments,
   resolveTripRole,
 } from "../../src/lib/expense-engine";
 import type {
@@ -107,7 +108,7 @@ const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS expense_shares (expense_id TEXT NOT NULL, member_id TEXT NOT NULL, share_minor INTEGER NOT NULL, percent_bps INTEGER, exact_minor INTEGER, weight_shares INTEGER, adjustment_minor INTEGER, included INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (expense_id, member_id))",
   "CREATE TABLE IF NOT EXISTS expense_items (id TEXT PRIMARY KEY, expense_id TEXT NOT NULL, name TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 1, unit_price_minor INTEGER NOT NULL, discount_minor INTEGER NOT NULL DEFAULT 0, tax_minor INTEGER NOT NULL DEFAULT 0, tip_minor INTEGER NOT NULL DEFAULT 0, service_minor INTEGER NOT NULL DEFAULT 0, delivery_minor INTEGER NOT NULL DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS expense_item_allocations (item_id TEXT NOT NULL, member_id TEXT NOT NULL, weight REAL NOT NULL DEFAULT 1, PRIMARY KEY (item_id, member_id))",
-  "CREATE TABLE IF NOT EXISTS settlements (id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, from_member_id TEXT NOT NULL, to_member_id TEXT NOT NULL, amount_minor INTEGER NOT NULL, currency TEXT NOT NULL, exchange_rate REAL NOT NULL DEFAULT 1, base_amount_minor INTEGER NOT NULL, method TEXT NOT NULL, settled_at TEXT NOT NULL, reference_id TEXT, proof_data_url TEXT, upi_id TEXT, notes TEXT, status TEXT NOT NULL DEFAULT 'pending_confirmation', confirmed_by_id TEXT, confirmed_at TEXT, rejected_by_id TEXT, rejected_at TEXT, rejection_reason TEXT, cancelled_at TEXT, reversed_at TEXT, reversed_by_id TEXT, reversal_reason TEXT, is_advance_payment INTEGER DEFAULT 0, reimbursement_expense_id TEXT, idempotency_key TEXT NOT NULL, created_by_id TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS settlements (id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, from_member_id TEXT NOT NULL, to_member_id TEXT NOT NULL, amount_minor INTEGER NOT NULL, currency TEXT NOT NULL, exchange_rate REAL NOT NULL DEFAULT 1, base_amount_minor INTEGER NOT NULL, method TEXT NOT NULL, settled_at TEXT NOT NULL, reference_id TEXT, proof_data_url TEXT, upi_id TEXT, notes TEXT, status TEXT NOT NULL DEFAULT 'confirmed', confirmed_by_id TEXT, confirmed_at TEXT, rejected_by_id TEXT, rejected_at TEXT, rejection_reason TEXT, cancelled_at TEXT, reversed_at TEXT, reversed_by_id TEXT, reversal_reason TEXT, is_advance_payment INTEGER DEFAULT 0, reimbursement_expense_id TEXT, idempotency_key TEXT NOT NULL, created_by_id TEXT NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_settlements_trip ON settlements (trip_id, settled_at DESC)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_settlements_idempotency ON settlements (trip_id, idempotency_key)",
   "CREATE TABLE IF NOT EXISTS expense_audit_logs (id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, expense_id TEXT, settlement_id TEXT, actor_id TEXT NOT NULL, actor_name TEXT NOT NULL, action TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL)",
@@ -937,7 +938,7 @@ export function parseStoredTrip(raw: string): StoredTrip | null {
     if (!parsed || typeof parsed.id !== "string" || typeof parsed.joinCode !== "string") {
       return null;
     }
-    return parsed;
+    return normalizeRecordedPayments(parsed);
   } catch {
     return null;
   }

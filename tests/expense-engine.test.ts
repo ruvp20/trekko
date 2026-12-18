@@ -752,11 +752,16 @@ describe("Expense Split Calculation & Validation Engine", () => {
     ];
     const trip = makeTrip(members, [sharedExp, privateOtherExp], settlements);
 
+    const legacy = { ...trip, settlements: settlements.map(st => ({ ...st, status: "pending_confirmation" as const })) };
+    assert.equal(computeFinancialLedger(legacy).totalSettledBaseMinor, 15000);
+    assert.deepEqual(computeFinancialLedger(legacy).netByMemberBaseMinor, computeFinancialLedger(trip).netByMemberBaseMinor);
+    assert.match(buildTripExpensesCsv(legacy), /Recorded/);
+
     const csv = buildTripExpensesCsv(trip);
     assert.match(csv, /Group Taxi/);
     assert.doesNotMatch(csv, /SECRET_OTHER_PURCHASE/);
     assert.match(csv, /Taxi/);
-    assert.match(csv, /Confirmed/);
+    assert.match(csv, /Recorded/);
 
     const html = buildPrintableExpenseHtml(trip);
     assert.match(html, /Group Taxi/);
