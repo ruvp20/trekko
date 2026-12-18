@@ -68,6 +68,7 @@ export function YouPage() {
     isOnline,
     pendingSyncCount,
     isSyncingQueue,
+    sessionNeedsReauth,
   } = useTrips();
   const { theme, resolvedTheme, setTheme } = useTheme();
   const [accent, setAccent] = useAppearanceAccent();
@@ -83,12 +84,16 @@ export function YouPage() {
     ? "On this device"
     : !isOnline
       ? "Offline"
+      : sessionNeedsReauth
+        ? "Sign-in required"
       : isSyncingQueue
         ? "Syncing"
         : cloudDbStatus.available
           ? "Connected"
           : "Unavailable";
-  const syncDetail = pendingSyncCount
+  const syncDetail = sessionNeedsReauth
+    ? "Your trips and pending changes are saved on this device. Sign in again to resume sync."
+    : pendingSyncCount
     ? `${pendingSyncCount} update${pendingSyncCount === 1 ? "" : "s"} ${isSyncingQueue ? "syncing…" : "waiting to sync."}`
     : !signedIn
       ? "Sign in to sync trips across devices."
@@ -215,10 +220,10 @@ export function YouPage() {
               icon={<RefreshCw size={13} />}
               disabled={!isOnline || isSyncingQueue}
               onClick={() =>
-                signedIn ? void syncCloudTrips() : setLoginModalOpen(true)
+                signedIn && !sessionNeedsReauth ? void syncCloudTrips() : setLoginModalOpen(true)
               }
             >
-              {signedIn ? "Sync now" : "Sign in to sync"}
+              {signedIn && !sessionNeedsReauth ? "Sync now" : "Sign in to sync"}
             </Button>
           </div>
         </SettingsSection>
@@ -230,7 +235,7 @@ export function YouPage() {
               <p>
                 {isStandalonePWA
                   ? "Trekko is installed."
-                  : "Trips are available offline on this device."}
+                  : "Install from your browser menu to open Trekko without the address bar."}
               </p>
             </div>
             {canInstallPWA && !isStandalonePWA && (

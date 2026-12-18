@@ -159,7 +159,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
           ),
           activityLogs: [log, ...(trip.activityLogs ?? [])],
         };
-        await persistTripTransaction(context.env.DB, nextTrip, now);
+        await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
         return jsonResponse({
           trip: filterTripForRequester(nextTrip, requester),
           settlement: confirmed,
@@ -211,7 +211,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
           activityLogs: [log, ...(trip.activityLogs ?? [])],
           notifications: [notif, ...(trip.notifications ?? [])],
         };
-        await persistTripTransaction(context.env.DB, nextTrip, now);
+        await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
         return jsonResponse({
           trip: filterTripForRequester(nextTrip, requester),
           settlement: updated,
@@ -246,7 +246,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
           ),
           activityLogs: [log, ...(trip.activityLogs ?? [])],
         };
-        await persistTripTransaction(context.env.DB, nextTrip, now);
+        await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
         return jsonResponse({
           trip: filterTripForRequester(nextTrip, requester),
           settlement: updated,
@@ -298,7 +298,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         activityLogs: [log, ...(trip.activityLogs ?? [])],
         notifications: [notif, ...(trip.notifications ?? [])],
       };
-      await persistTripTransaction(context.env.DB, nextTrip, now);
+      await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
       return jsonResponse({
         trip: filterTripForRequester(nextTrip, requester),
         settlement: reversed,
@@ -402,7 +402,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         : trip.notifications ?? [],
     };
 
-    await persistTripTransaction(context.env.DB, nextTrip, now);
+    await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
     return jsonResponse(
       {
         trip: filterTripForRequester(nextTrip, requester),

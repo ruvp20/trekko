@@ -3,6 +3,7 @@ import {
   ensureSchema,
   errorResponse,
   extractAuthenticatedRequester,
+  issueSessionToken,
   jsonResponse,
   sessionCookieHeader,
   type PagesContext,
@@ -27,13 +28,15 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     )
       .bind(username)
       .first<{ username: string; display_name: string }>();
+    const displayName = existing?.display_name ?? username;
+    const token = await issueSessionToken(context.env.DB, username, displayName, context.env);
     return jsonResponse({
       ok: true,
       user: {
         username,
-        displayName: existing?.display_name ?? username,
+        displayName,
       },
-    });
+    }, 200, { "Set-Cookie": sessionCookieHeader(token, context.request) });
   } catch (err) {
     return errorResponse(
       err instanceof Error ? err.message : "Session check failed.",

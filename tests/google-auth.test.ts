@@ -146,6 +146,15 @@ test("Google sign-in validates its state and keeps one workspace per verified su
       }),
     });
     assert.equal(response.status, 200);
+    assert.match(response.headers.get("Set-Cookie") ?? "", /HttpOnly; Path=\/; Max-Age=2592000; SameSite=Lax; Secure/);
+    const reopenedCookie = response.headers.get("Set-Cookie")!.split(";")[0];
+    const reopened = await sessionGet({
+      env,
+      params: {},
+      request: new Request(`${origin}/api/auth`, { headers: { Cookie: reopenedCookie } }),
+    });
+    assert.equal(reopened.status, 200);
+    assert.equal((await reopened.json()).user.username, (await response.clone().json()).user.username);
     return (await response.json()).user;
   }
 

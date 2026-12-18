@@ -11,6 +11,10 @@ initializeTheme();
 initializeAppearanceAccent();
 document.addEventListener("click", rememberModalTrigger, true);
 
+if (document.documentElement.classList.contains("trekko-installed") && navigator.storage?.persist) {
+  void navigator.storage.persist().catch(() => {});
+}
+
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {

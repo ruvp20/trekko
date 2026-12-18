@@ -67,9 +67,12 @@ export function readStoredAuthSession(): {
   }
 }
 
-export function getAuthHeaders(explicitToken?: string): Record<string, string> {
+export function getAuthHeaders(explicitToken?: string, expectedUsername?: string): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  const token = explicitToken ?? readStoredAuthSession()?.token;
+  const session = readStoredAuthSession();
+  const token = explicitToken ?? session?.token;
+  const expected = expectedUsername ?? (session?.mode === "account" ? session.username : undefined);
+  if (expected) headers["x-trekko-account"] = expected;
   if (token && token.trim()) {
     headers.Authorization = `Bearer ${token.trim()}`;
   }
@@ -94,17 +97,22 @@ export async function cloudPasswordAuth(action: "signin" | "create", username: s
 }
 
 export async function cloudReadSession(signal?: AbortSignal): Promise<AuthUser | null> {
+  return (await cloudCheckSession(signal)).user ?? null;
+}
+
+export async function cloudCheckSession(signal?: AbortSignal): Promise<{ user?: AuthUser; unauthorized?: boolean }> {
   try {
     const res = await fetch("/api/auth", {
       credentials: "same-origin",
       cache: "no-store",
       signal,
     });
-    if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
+    if (res.status === 401) return { unauthorized: true };
+    if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return {};
     const data = (await res.json()) as { user?: AuthUser };
-    return data.user?.username ? data.user : null;
+    return data.user?.username ? { user: data.user } : {};
   } catch {
-    return null;
+    return {};
   }
 }
 
@@ -130,22 +138,20 @@ export async function cloudCheckHealth(): Promise<CloudHealth | null> {
 }
 
 export async function cloudFetchMyTrips(
-  hintIds: string[] = [],
-  explicitToken?: string
+  explicitToken?: string,
+  expectedUsername?: string
 ): Promise<{ trips: Trip[] | null; unauthorized?: boolean }> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return { trips: null };
   const session = readStoredAuthSession();
   if (!explicitToken && session?.mode === "local") return { trips: null };
 
-  const headers = getAuthHeaders(explicitToken);
+  const headers = getAuthHeaders(explicitToken, expectedUsername);
   if (!headers.Authorization) {
     // Fallback to HttpOnly cookie session if present
     delete headers.Authorization;
   }
   try {
-    const query =
-      hintIds.length > 0 ? `?ids=${encodeURIComponent(hintIds.join(","))}` : "";
-    const res = await fetch(`/api/trips${query}`, {
+    const res = await fetch("/api/trips", {
       cache: "no-store",
       credentials: "same-origin",
       headers,

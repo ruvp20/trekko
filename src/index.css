@@ -254,6 +254,25 @@
 :root.dark { color-scheme: dark; }
 :root.light { color-scheme: light; }
 
+html, body, #root {
+  min-height: 100%;
+  background-color: var(--background);
+}
+
+html.trekko-installed, html.trekko-installed body {
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+
+@media (pointer: coarse) {
+  .trekko-installed body {
+    touch-action: pan-x pan-y;
+  }
+  .trekko-installed :is(input, textarea, select) {
+    font-size: max(16px, 1em);
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

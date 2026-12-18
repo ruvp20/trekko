@@ -11,6 +11,7 @@ import {
   normalizeJoinCode,
   parseStoredTrip,
   persistTripTransaction,
+  tripSnapshotGuard,
   type PagesContext,
   type StoredTrip,
 } from "../_db";
@@ -183,7 +184,7 @@ export async function onRequestPut(
       reminderLastSent: existingTrip.reminderLastSent,
     };
 
-    await persistTripTransaction(context.env.DB, tripToSave);
+    await persistTripTransaction(context.env.DB, tripToSave, undefined, existingRow!.data);
     return jsonResponse({ trip: filterTripForRequester(tripToSave, requester) });
   } catch (err) {
     return errorResponse(err instanceof Error ? err.message : "Failed to update trip.", 500);
@@ -225,6 +226,7 @@ export async function onRequestDelete(
 
     const id = context.params.id;
     const stmts = [
+      tripSnapshotGuard(context.env.DB, id, existingRow.data),
       context.env.DB
         .prepare(
           "DELETE FROM expense_item_allocations WHERE item_id IN (SELECT id FROM expense_items WHERE expense_id IN (SELECT id FROM expenses WHERE trip_id = ?))"

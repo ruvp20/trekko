@@ -5,6 +5,7 @@ import {
   cloudSubmitNotificationAction,
   cloudSubmitSettlementAction,
   cloudUpdateTrip,
+  readStoredAuthSession,
   type CloudWriteResult,
 } from "@/lib/cloud-api";
 import type { SettlementRecord, Trip, TripExpense } from "@/types/trip";
@@ -86,6 +87,8 @@ let activeFlush: Promise<{
   remaining: number;
   failedCount: number;
 }> | null = null;
+let pendingQueueFallback: OutboxOperation[] | null = null;
+let queueBackup = Promise.resolve();
 
 async function idbWriteKey(idbKey: string, val: OutboxOperation[]): Promise<void> {
   if (typeof indexedDB === "undefined") return;
@@ -149,6 +152,7 @@ function matchesWorkspace(op: OutboxOperation, workspaceKey?: string | null): bo
 }
 
 function readLsList(storageKey: string): OutboxOperation[] {
+  if (storageKey === QUEUE_STORAGE_KEY && pendingQueueFallback) return pendingQueueFallback;
   try {
     const raw = window.localStorage.getItem(storageKey);
     if (!raw) return [];
@@ -169,15 +173,20 @@ export function readFailedSyncOpsSync(workspaceKey?: string | null): OutboxOpera
 
 export async function loadSyncQueue(workspaceKey?: string | null): Promise<OutboxOperation[]> {
   const allFromLs = readLsList(QUEUE_STORAGE_KEY);
-  if (allFromLs.length > 0) {
+  let hasLocalSnapshot = false;
+  try {
+    hasLocalSnapshot = window.localStorage.getItem(QUEUE_STORAGE_KEY) !== null;
+  } catch { /* Fall back to IndexedDB. */ }
+  if (pendingQueueFallback || allFromLs.length > 0 || hasLocalSnapshot) {
     return allFromLs.filter((op) => matchesWorkspace(op, workspaceKey));
   }
+  await queueBackup;
   const fromIdb = await idbReadKey(IDB_QUEUE_KEY);
   if (fromIdb && fromIdb.length > 0) {
     try {
       window.localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(fromIdb));
     } catch {
-      // Ignore quota
+      pendingQueueFallback = fromIdb;
     }
     return fromIdb.filter((op) => matchesWorkspace(op, workspaceKey));
   }
@@ -187,10 +196,13 @@ export async function loadSyncQueue(workspaceKey?: string | null): Promise<Outbo
 function persistQueue(queue: OutboxOperation[]): void {
   try {
     window.localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(queue));
+    pendingQueueFallback = null;
   } catch {
-    // Ignore quota; IDB holds full copy including images
+    // A stale localStorage copy must not hide the newer IndexedDB backup.
+    pendingQueueFallback = queue;
+    try { window.localStorage.removeItem(QUEUE_STORAGE_KEY); } catch { /* Storage unavailable. */ }
   }
-  void idbWriteKey(IDB_QUEUE_KEY, queue);
+  queueBackup = queueBackup.then(() => idbWriteKey(IDB_QUEUE_KEY, queue));
 }
 
 function persistFailedQueue(failed: OutboxOperation[]): void {
@@ -293,11 +305,9 @@ export function flushSyncQueue(
 ): Promise<{ sent: number; remaining: number; failedCount: number }> {
   if (activeFlush) return activeFlush;
 
-  activeFlush = (async () => {
+  const flush = async () => {
     let sent = 0;
-    const allQueued = await loadSyncQueue();
-    const queue = allQueued.filter((op) => matchesWorkspace(op, workspaceKey));
-    const otherQueue = allQueued.filter((op) => !matchesWorkspace(op, workspaceKey));
+    let queue = await loadSyncQueue(workspaceKey);
     let allFailed = readLsList(FAILED_QUEUE_STORAGE_KEY);
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -309,6 +319,10 @@ export function flushSyncQueue(
     }
 
     while (queue.length > 0) {
+      // The account can change while an earlier request is in flight.
+      const session = readStoredAuthSession();
+      if (workspaceKey && (session?.mode !== "account" ||
+          `trekko-state-v1:${session.username?.toLowerCase()}` !== workspaceKey)) break;
       const head = queue[0];
       let result: CloudWriteResult;
 
@@ -342,8 +356,11 @@ export function flushSyncQueue(
         break;
       }
 
-      queue.shift();
-      persistQueue([...queue, ...otherQueue]);
+      // Re-read the queue after the network request. Other edits may have been
+      // enqueued while it was in flight, including edits in another tab.
+      const latest = readLsList(QUEUE_STORAGE_KEY);
+      persistQueue(latest.filter((op) => op.opId !== head.opId));
+      queue = readSyncQueueSync(workspaceKey);
 
       if (!result.ok) {
         // Conflict (409), Forbidden (403), or validation failure -> move cleanly to recoverable failure list
@@ -352,7 +369,7 @@ export function flushSyncQueue(
           status: result.conflict ? "conflict" : "failed",
           lastError: result.error ?? (result.conflict ? "Modified by another member (conflict)" : "Rejected by server"),
         };
-        allFailed = [recorded, ...allFailed.filter((f) => f.opId !== recorded.opId)];
+        allFailed = [recorded, ...readLsList(FAILED_QUEUE_STORAGE_KEY).filter((f) => f.opId !== recorded.opId)];
         persistFailedQueue(allFailed);
       } else {
         sent += 1;
@@ -371,7 +388,11 @@ export function flushSyncQueue(
       remaining: queue.length,
       failedCount: allFailed.filter((op) => matchesWorkspace(op, workspaceKey)).length,
     };
-  })().finally(() => {
+  };
+  const run = typeof navigator !== "undefined" && navigator.locks
+    ? navigator.locks.request("trekko-sync-outbox", flush)
+    : flush();
+  activeFlush = run.finally(() => {
     activeFlush = null;
   });
 

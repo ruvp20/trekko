@@ -164,7 +164,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         expenses: trip.expenses.filter((e) => e.id !== body.expenseId),
         activityLogs: [log, ...(trip.activityLogs ?? [])],
       };
-      await persistTripTransaction(context.env.DB, nextTrip, now);
+      await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
       return jsonResponse({ trip: filterTripForRequester(nextTrip, requester) });
     }
 
@@ -199,7 +199,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         ),
         activityLogs: [log, ...(trip.activityLogs ?? [])],
       };
-      await persistTripTransaction(context.env.DB, nextTrip, now);
+      await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
       return jsonResponse({ trip: filterTripForRequester(nextTrip, requester) });
     }
 
@@ -225,7 +225,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
             : e
         ),
       };
-      await persistTripTransaction(context.env.DB, nextTrip, now);
+      await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
       return jsonResponse({ trip: filterTripForRequester(nextTrip, requester) });
     }
 
@@ -249,7 +249,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
             : e
         ),
       };
-      await persistTripTransaction(context.env.DB, nextTrip, now);
+      await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
       return jsonResponse({ trip: filterTripForRequester(nextTrip, requester) });
     }
 
@@ -294,7 +294,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         activityLogs: [log, ...(trip.activityLogs ?? [])],
         notifications: [notif, ...(trip.notifications ?? [])],
       };
-      await persistTripTransaction(context.env.DB, nextTrip, now);
+      await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
       return jsonResponse({ trip: filterTripForRequester(nextTrip, requester) });
     }
 
@@ -334,7 +334,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         ),
         activityLogs: [log, ...(trip.activityLogs ?? [])],
       };
-      await persistTripTransaction(context.env.DB, nextTrip, now);
+      await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
       return jsonResponse({ trip: filterTripForRequester(nextTrip, requester) });
     }
 
@@ -557,7 +557,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         : trip.notifications ?? [],
     };
 
-    await persistTripTransaction(context.env.DB, nextTrip, now);
+    await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
     return jsonResponse(
       { trip: filterTripForRequester(nextTrip, requester), expense: savedExpense },
       existingExp ? 200 : 201

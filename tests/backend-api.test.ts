@@ -38,6 +38,7 @@ class InMemoryD1Mock implements D1Database {
     ["session_hmac_secret", "unit-test-hmac-secret-key"],
   ]);
   public batchCallCount = 0;
+  public beforeBatch?: () => void;
 
   prepare(query: string): D1PreparedStatement {
     const trips = this.trips;
@@ -91,7 +92,12 @@ class InMemoryD1Mock implements D1Database {
         return { results: [] as T[], success: true };
       },
       async run() {
-        if (query.startsWith("INSERT OR IGNORE INTO app_config") || query.startsWith("INSERT INTO app_config")) {
+        if (query.startsWith("INSERT INTO trip_write_guard")) {
+          const [id, snapshot] = params;
+          if ((trips.get(String(id))?.data ?? null) !== snapshot) {
+            throw new Error("CHECK constraint failed: snapshot_valid = 1");
+          }
+        } else if (query.startsWith("INSERT OR IGNORE INTO app_config") || query.startsWith("INSERT INTO app_config")) {
           const [k, v] = params as [string, string];
           if (!appConfig.has(k) || !query.includes("IGNORE")) {
             appConfig.set(k, v);
@@ -125,6 +131,7 @@ class InMemoryD1Mock implements D1Database {
 
   async batch(statements: D1PreparedStatement[]) {
     this.batchCallCount += 1;
+    this.beforeBatch?.();
     const res = [];
     for (const st of statements) {
       await st.run();
@@ -233,6 +240,72 @@ describe("Backend Expense & Membership API Integration", () => {
       join_code: seeded.joinCode,
       data: JSON.stringify(seeded),
     });
+  });
+
+  it("syncs newly created groups, expenses and trip plans between two sessions of the same account", async () => {
+    const mobile = await authHeaders(db, "dhruv", "Mobile session");
+    const laptop = await authHeaders(db, "dhruv", "Laptop session");
+    const origin = "https://trekko1.pages.dev";
+    const createdTrip = { ...seedBaseTrip(), id: "device-sync-trip", joinCode: "SYNC42", expenses: [] };
+    const created = await tripsCreatePost(makeCtx(db, new Request(`${origin}/api/trips`, {
+      method: "POST", headers: mobile, body: JSON.stringify({ trip: createdTrip }),
+    })));
+    assert.equal(created.status, 201);
+
+    const readLaptop = async () => {
+      const response = await tripsListGet(makeCtx(db, new Request(`${origin}/api/trips`, { headers: laptop })));
+      assert.equal(response.status, 200);
+      const { trips } = await response.json() as { trips: Trip[] };
+      const trip = trips.find((item) => item.id === createdTrip.id);
+      assert.ok(trip);
+      return trip;
+    };
+    const laptopTrip = await readLaptop();
+    const expense = seedBaseTrip().expenses[0];
+    const expenseResult = await expensesPost(makeCtx(db, new Request(`${origin}/api/expenses`, {
+      method: "POST", headers: mobile, body: JSON.stringify({ tripId: createdTrip.id, action: "create", expense }),
+    })));
+    assert.equal(expenseResult.status, 201);
+
+    // The laptop plans the trip using its earlier snapshot. The server must
+    // preserve the expense already saved from the mobile session.
+    laptopTrip.days[0].title = "Explore Girnar";
+    const planned = await tripPut(makeCtx(db, new Request(`${origin}/api/trips/${createdTrip.id}`, {
+      method: "PUT", headers: laptop, body: JSON.stringify({ trip: laptopTrip }),
+    }), { id: createdTrip.id }));
+    assert.equal(planned.status, 200);
+    const updated = await readLaptop();
+    assert.equal(updated.days[0].title, "Explore Girnar");
+    assert.equal(updated.expenses[0].id, expense.id);
+    const replay = await tripsCreatePost(makeCtx(db, new Request(`${origin}/api/trips`, {
+      method: "POST", headers: mobile, body: JSON.stringify({ trip: createdTrip }),
+    })));
+    assert.equal(replay.status, 200);
+    assert.equal((await readLaptop()).expenses[0].id, expense.id);
+    const mismatch = await tripsListGet(makeCtx(db, new Request(`${origin}/api/trips`, {
+      headers: { ...mobile, "x-trekko-account": "different-account" },
+    })));
+    assert.equal(mismatch.status, 401);
+  });
+
+  it("rejects an outdated server snapshot before it can erase a concurrent write", async () => {
+    const headers = await authHeaders(db, "dhruv");
+    const expense = { ...seedBaseTrip().expenses[0], id: "new-device-expense" };
+    const request = () => new Request("https://trekko1.pages.dev/api/expenses", {
+      method: "POST", headers, body: JSON.stringify({ tripId: "trip-101", action: "create", expense }),
+    });
+    db.beforeBatch = () => {
+      db.beforeBatch = undefined;
+      const row = db.trips.get("trip-101")!;
+      const trip = JSON.parse(row.data) as Trip;
+      trip.days[0].title = "Updated on laptop";
+      row.data = JSON.stringify(trip);
+    };
+    assert.equal((await expensesPost(makeCtx(db, request()))).status, 500);
+    assert.equal((await expensesPost(makeCtx(db, request()))).status, 201);
+    const trip = JSON.parse(db.trips.get("trip-101")!.data) as Trip;
+    assert.equal(trip.days[0].title, "Updated on laptop");
+    assert.ok(trip.expenses.some((item) => item.id === expense.id));
   });
 
   it("adds joined member cleanly without retroactively splitting historical expenses", async () => {

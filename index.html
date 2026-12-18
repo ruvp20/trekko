@@ -16,8 +16,15 @@
     <script>
       (function () {
         try {
-          var t = localStorage.getItem("trekko-theme-v1");
           var r = document.documentElement;
+          var installed = matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches || navigator.standalone;
+          if (installed) {
+            r.classList.add("trekko-installed");
+            if (matchMedia("(pointer: coarse)").matches) {
+              document.querySelector('meta[name="viewport"]').setAttribute("content", "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover");
+            }
+          }
+          var t = localStorage.getItem("trekko-theme-v1");
           if (t === "light" || t === "dark") {
             r.classList.remove("light", "dark");
             r.classList.add(t);

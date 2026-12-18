@@ -1,6 +1,7 @@
 import * as React from "react";
 import {
   cloudCheckHealth,
+  cloudCheckSession,
   cloudFetchExpenseReceipt,
   cloudFetchMyTrips,
   cloudFetchSettlementProof,
@@ -80,6 +81,7 @@ import type {
 const LEGACY_STORAGE_KEY = "trekko-state-v1";
 const WORKSPACE_KEY_PREFIX = "trekko-state-v1:";
 const AUTH_STORAGE_KEY = "trekko-auth-v1";
+const SIGNED_OUT_KEY = "trekko-signed-out-v1";
 
 export interface AuthSession {
   username: string;
@@ -92,6 +94,7 @@ function detectStandalonePWA(): boolean {
   if (typeof window === "undefined") return false;
   return (
     window.matchMedia("(display-mode: standalone)").matches ||
+    window.matchMedia("(display-mode: fullscreen)").matches ||
     Boolean((navigator as { standalone?: boolean }).standalone)
   );
 }
@@ -501,6 +504,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const channelRef = React.useRef<BroadcastChannel | null>(null);
   const resolvedGeoIdsRef = React.useRef(new Set<string>());
   const lastCloudPollRef = React.useRef<number>(0);
+  const cloudPullInFlightRef = React.useRef(false);
   const mutationEpochRef = React.useRef<number>(0);
   const tripsRef = React.useRef(state.trips);
   const activeWorkspaceKeyRef = React.useRef<string | null>(activeWorkspaceKey);
@@ -635,14 +639,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const pullCloudWorkspace = React.useCallback(
     async (opts?: {
-      explicitUsername?: string;
-      explicitToken?: string;
-      explicitDisplayName?: string;
       silent?: boolean;
       announceNewMembers?: boolean;
-      hintIds?: string[];
     }): Promise<boolean> => {
-      if (!isCloudAccount && !opts?.explicitUsername) {
+      if (!isCloudAccount) {
         return false;
       }
       if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -651,146 +651,145 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         }
         return false;
       }
-      const reqId = opts?.explicitUsername ?? requesterIdentityRef.current;
-      const expectedWsKey = opts?.explicitUsername
-        ? `${WORKSPACE_KEY_PREFIX}${opts.explicitUsername.trim().toLowerCase()}`
-        : activeWorkspaceKeyRef.current;
+      const reqId = requesterIdentityRef.current;
+      const expectedWsKey = activeWorkspaceKeyRef.current;
       if (!reqId || !expectedWsKey) return false;
-
-      if (!opts?.explicitUsername) {
+      if (cloudPullInFlightRef.current) return false;
+      cloudPullInFlightRef.current = true;
+      try {
         await drainSyncQueue(false);
-      }
-      if (
-        activeWorkspaceKeyRef.current !== expectedWsKey ||
-        readSyncQueueSync(expectedWsKey).length > 0
-      ) {
-        return false;
-      }
-
-      const health = await cloudCheckHealth();
-      if (!health?.ok) {
-        setCloudDbStatus({ available: false, database: null });
-        if (!opts?.silent) {
-          toast.error("Cloudflare D1 is unreachable right now");
+        if (
+          activeWorkspaceKeyRef.current !== expectedWsKey ||
+          readSyncQueueSync(expectedWsKey).length > 0
+        ) {
+          return false;
         }
-        return false;
-      }
-      setCloudDbStatus({ available: true, database: health.database });
 
-      const pullStartEpoch = mutationEpochRef.current;
-      const hintIds =
-        opts?.hintIds ?? tripsRef.current.map((t) => t.id);
-      const { trips: remoteTrips, unauthorized } = await cloudFetchMyTrips(
-        hintIds,
-        opts?.explicitToken ?? authSession?.token
-      );
-      if (activeWorkspaceKeyRef.current !== expectedWsKey) {
-        return false;
-      }
-      if (unauthorized) {
-        if (authSession?.mode === "account") {
-          setSessionNeedsReauth(true);
+        const health = await cloudCheckHealth();
+        if (!health?.ok) {
+          setCloudDbStatus({ available: false, database: null });
+          if (!opts?.silent) {
+            toast.error("Cloudflare D1 is unreachable right now");
+          }
+          return false;
         }
-        return false;
-      }
-      setSessionNeedsReauth(false);
-      if (!remoteTrips) {
-        if (!opts?.silent) {
-          toast.error("Could not refresh workspace from cloud");
+        setCloudDbStatus({ available: true, database: health.database });
+
+        const pullStartEpoch = mutationEpochRef.current;
+        const { trips: remoteTrips, unauthorized } = await cloudFetchMyTrips(
+          authSession?.token,
+          reqId
+        );
+        if (activeWorkspaceKeyRef.current !== expectedWsKey) {
+          return false;
         }
-        return false;
-      }
+        if (unauthorized) {
+          if (authSession?.mode === "account") {
+            setSessionNeedsReauth(true);
+          }
+          return false;
+        }
+        setSessionNeedsReauth(false);
+        if (!remoteTrips) {
+          if (!opts?.silent) {
+            toast.error("Could not refresh workspace from cloud");
+          }
+          return false;
+        }
 
-      // Abort applying stale remote snapshot if a local mutation happened or queued while fetching
-      if (
-        readSyncQueueSync(expectedWsKey).length > 0 ||
-        mutationEpochRef.current !== pullStartEpoch ||
-        activeWorkspaceKeyRef.current !== expectedWsKey
-      ) {
-        return false;
-      }
+        // Abort applying stale remote snapshot if a local mutation happened or queued while fetching
+        if (
+          readSyncQueueSync(expectedWsKey).length > 0 ||
+          mutationEpochRef.current !== pullStartEpoch ||
+          activeWorkspaceKeyRef.current !== expectedWsKey
+        ) {
+          return false;
+        }
 
-      lastCloudPollRef.current = Date.now();
-      const displayName = opts?.explicitDisplayName ?? state.userName;
-      const localizedRemote = remoteTrips.map((t) =>
-        localizeTripForUser(t, reqId, displayName)
-      );
+        lastCloudPollRef.current = Date.now();
+        const displayName = state.userName;
+        const localizedRemote = remoteTrips.map((t) =>
+          localizeTripForUser(t, reqId, displayName)
+        );
 
-      if (opts?.announceNewMembers) {
-        for (const rt of localizedRemote) {
-          const prevTrip = tripsRef.current.find((t) => t.id === rt.id);
-          if (!prevTrip) continue;
-          const prevKeys = new Set(
-            prevTrip.members
-              .flatMap((m) => [m.id, m.username?.toLowerCase()])
-              .filter(Boolean) as string[]
-          );
-          const joinedNow = rt.members.filter(
-            (m) =>
-              !m.isSelf &&
-              m.status !== "left" &&
-              !prevKeys.has(m.id) &&
-              !(m.username && prevKeys.has(m.username.toLowerCase()))
-          );
-          for (const member of joinedNow) {
-            toast.success(`${member.name} joined ${rt.name}`);
+        if (opts?.announceNewMembers) {
+          for (const rt of localizedRemote) {
+            const prevTrip = tripsRef.current.find((t) => t.id === rt.id);
+            if (!prevTrip) continue;
+            const prevKeys = new Set(
+              prevTrip.members
+                .flatMap((m) => [m.id, m.username?.toLowerCase()])
+                .filter(Boolean) as string[]
+            );
+            const joinedNow = rt.members.filter(
+              (m) =>
+                !m.isSelf &&
+                m.status !== "left" &&
+                !prevKeys.has(m.id) &&
+                !(m.username && prevKeys.has(m.username.toLowerCase()))
+            );
+            for (const member of joinedNow) {
+              toast.success(`${member.name} joined ${rt.name}`);
+            }
           }
         }
-      }
 
-      setState((prev) => {
-        if (prev.workspaceKey !== expectedWsKey) return prev;
-        const localById = new Map(prev.trips.map((t) => [t.id, t]));
-        const pendingCreates = readSyncQueueSync(expectedWsKey)
-          .filter((op) => op.type === "create_trip" && op.payload)
-          .map((op) => op.payload as Trip)
-          .filter((t) => resolveTripRole(t, reqId) !== null);
-        const remoteIdSet = new Set(localizedRemote.map((t) => t.id));
-        const merged = [
-          ...pendingCreates.filter((t) => !remoteIdSet.has(t.id)),
-          ...localizedRemote.map((rt) => {
-            const localMatch = localById.get(rt.id);
-            const localExpMap = new Map((localMatch?.expenses ?? []).map((e) => [e.id, e]));
-            const localStlMap = new Map((localMatch?.settlements ?? []).map((s) => [s.id, s]));
-            return {
-              ...rt,
-              destCoords: rt.destCoords ?? localMatch?.destCoords,
-              originCoords: rt.originCoords ?? localMatch?.originCoords,
-              expenses: rt.expenses.map((exp) => {
-                if (exp.receipt?.hasDataUrl && !exp.receipt.dataUrl) {
-                  const cachedData = localExpMap.get(exp.id)?.receipt?.dataUrl;
-                  if (cachedData) {
-                    return { ...exp, receipt: { ...exp.receipt, dataUrl: cachedData } };
+        setState((prev) => {
+          if (prev.workspaceKey !== expectedWsKey) return prev;
+          const localById = new Map(prev.trips.map((t) => [t.id, t]));
+          const pendingCreates = readSyncQueueSync(expectedWsKey)
+            .filter((op) => op.type === "create_trip" && op.payload)
+            .map((op) => op.payload as Trip)
+            .filter((t) => resolveTripRole(t, reqId) !== null);
+          const remoteIdSet = new Set(localizedRemote.map((t) => t.id));
+          const merged = [
+            ...pendingCreates.filter((t) => !remoteIdSet.has(t.id)),
+            ...localizedRemote.map((rt) => {
+              const localMatch = localById.get(rt.id);
+              const localExpMap = new Map((localMatch?.expenses ?? []).map((e) => [e.id, e]));
+              const localStlMap = new Map((localMatch?.settlements ?? []).map((s) => [s.id, s]));
+              return {
+                ...rt,
+                destCoords: rt.destCoords ?? localMatch?.destCoords,
+                originCoords: rt.originCoords ?? localMatch?.originCoords,
+                expenses: rt.expenses.map((exp) => {
+                  if (exp.receipt?.hasDataUrl && !exp.receipt.dataUrl) {
+                    const cachedData = localExpMap.get(exp.id)?.receipt?.dataUrl;
+                    if (cachedData) {
+                      return { ...exp, receipt: { ...exp.receipt, dataUrl: cachedData } };
+                    }
                   }
-                }
-                return exp;
-              }),
-              settlements: (rt.settlements ?? []).map((st) => {
-                if (st.hasProofDataUrl && !st.proofDataUrl) {
-                  const cachedProof = localStlMap.get(st.id)?.proofDataUrl;
-                  if (cachedProof) return { ...st, proofDataUrl: cachedProof };
-                }
-                return st;
-              }),
-            };
-          }),
-        ];
-        tripsRef.current = merged;
-        const nextActive =
-          prev.activeTripId && merged.some((t) => t.id === prev.activeTripId)
-            ? prev.activeTripId
-            : merged[0]?.id ?? null;
-        return {
-          ...prev,
-          trips: merged,
-          activeTripId: nextActive,
-        };
-      });
-      setLastCloudSyncAt(new Date().toISOString());
-      if (!opts?.silent) {
-        toast.success(`Synced with Cloudflare D1 (${health.database})`);
+                  return exp;
+                }),
+                settlements: (rt.settlements ?? []).map((st) => {
+                  if (st.hasProofDataUrl && !st.proofDataUrl) {
+                    const cachedProof = localStlMap.get(st.id)?.proofDataUrl;
+                    if (cachedProof) return { ...st, proofDataUrl: cachedProof };
+                  }
+                  return st;
+                }),
+              };
+            }),
+          ];
+          tripsRef.current = merged;
+          const nextActive =
+            prev.activeTripId && merged.some((t) => t.id === prev.activeTripId)
+              ? prev.activeTripId
+              : merged[0]?.id ?? null;
+          return {
+            ...prev,
+            trips: merged,
+            activeTripId: nextActive,
+          };
+        });
+        setLastCloudSyncAt(new Date().toISOString());
+        if (!opts?.silent) {
+          toast.success(`Synced with Cloudflare D1 (${health.database})`);
+        }
+        return true;
+      } finally {
+        cloudPullInFlightRef.current = false;
       }
-      return true;
     },
     [authSession?.mode, authSession?.token, drainSyncQueue, isCloudAccount, state.userName]
   );
@@ -802,7 +801,6 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     void (async () => {
       if (!active) return;
       await pullCloudWorkspace({
-        explicitUsername: requesterIdentity,
         silent: true,
         announceNewMembers: false,
       });
@@ -827,10 +825,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       if (!document.hidden) maybePoll();
     };
     window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [isAuthenticated, isCloudAccount, requesterIdentity, pullCloudWorkspace]);
@@ -842,8 +842,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     };
     const onInstalled = () => {
       setInstallEvent(null);
-      setIsStandalonePWA(true);
-      toast.success("trekko installed · Local offline PWA mode enabled");
+      setIsStandalonePWA(detectStandalonePWA());
+      toast.success("Trekko installed. Open it from your home screen.");
     };
     const handleOnline = () => {
       setIsOnline(true);
@@ -870,6 +870,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
           if (requesterIdentity && resolveTripRole(updated, requesterIdentity) === null) {
             return;
           }
+          if (readSyncQueueSync(activeWorkspaceKeyRef.current).some((op) => op.tripId === updated.id)) return;
           setState((prev) => {
             if (!prev.trips.some((t) => t.id === updated.id)) return prev;
             const localized = localizeTripForUser(updated, requesterIdentity, prev.userName);
@@ -2843,7 +2844,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     toast.success("Local cache cleared");
   }, [authSession, isStandalonePWA, state.currency, state.userName]);
 
-  const activateAccount = React.useCallback((user: AuthUser) => {
+  const activateAccount = React.useCallback((user: AuthUser, announce = true) => {
     const nextSession: AuthSession = {
       username: user.username,
       displayName: user.displayName,
@@ -2858,6 +2859,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     setSessionNeedsReauth(false);
     try {
       window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextSession));
+      window.localStorage.removeItem(SIGNED_OUT_KEY);
     } catch {
       // The cloud session still works through its HttpOnly cookie.
     }
@@ -2869,8 +2871,54 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     setState(isolatedState);
     setLoginModalOpen(false);
     setActiveTab("home");
-    toast.success(`Signed in as ${user.displayName}`);
+    if (announce) toast.success(`Signed in as ${user.displayName}`);
   }, [isStandalonePWA]);
+
+  // Restore the server session even when the installed app has lost its local
+  // account metadata. Keep the cached workspace available while offline.
+  React.useEffect(() => {
+    const controller = new AbortController();
+    let checking = false;
+    let lastCheck = 0;
+    const restore = async () => {
+      if (checking || document.hidden || !navigator.onLine || Date.now() - lastCheck < 5000) return;
+      if (new URLSearchParams(window.location.search).has("google") || readPendingGoogleSignIn()) return;
+      const before = loadAuthSession();
+      if (before?.mode === "local") return;
+      try {
+        if (localStorage.getItem(SIGNED_OUT_KEY)) return;
+      } catch { /* The cookie remains authoritative. */ }
+      checking = true;
+      lastCheck = Date.now();
+      const result = await cloudCheckSession(controller.signal);
+      checking = false;
+      if (controller.signal.aborted || activeWorkspaceKeyRef.current !== workspaceStorageKey(before, isStandalonePWA)) return;
+      try {
+        if (localStorage.getItem(SIGNED_OUT_KEY)) return;
+      } catch { /* Ignore unavailable storage. */ }
+      if (result.user) {
+        if (!before || before.username !== result.user.username) activateAccount(result.user, false);
+        else setSessionNeedsReauth(false);
+      } else if (result.unauthorized && before?.mode === "account") {
+        setSessionNeedsReauth(true);
+      }
+    };
+    void restore();
+    const onResume = () => void restore();
+    window.addEventListener("focus", onResume);
+    window.addEventListener("pageshow", onResume);
+    window.addEventListener("online", onResume);
+    document.addEventListener("visibilitychange", onResume);
+    const interval = window.setInterval(onResume, 15 * 60_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onResume);
+      window.removeEventListener("pageshow", onResume);
+      window.removeEventListener("online", onResume);
+      document.removeEventListener("visibilitychange", onResume);
+    };
+  }, [activateAccount, isStandalonePWA]);
 
   const loginWithPassword = React.useCallback(async (action: "signin" | "create", username: string, password: string) => {
     const result = await cloudPasswordAuth(action, username, password);
@@ -2982,8 +3030,10 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   }, [state.userName]);
 
   const logoutToLanding = React.useCallback(() => {
+    clearPendingGoogleSignIn();
     void cloudLogout();
     try {
+      window.localStorage.setItem(SIGNED_OUT_KEY, "1");
       window.localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch {
       // Ignore storage error

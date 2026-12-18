@@ -88,6 +88,7 @@ const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY, join_code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, destination TEXT NOT NULL, owner_username TEXT, simplify_debts INTEGER DEFAULT 1, data TEXT NOT NULL, updated_at TEXT NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_trips_join_code ON trips (join_code)",
   "CREATE INDEX IF NOT EXISTS idx_trips_owner ON trips (owner_username)",
+  "CREATE TABLE IF NOT EXISTS trip_write_guard (snapshot_valid INTEGER NOT NULL CHECK (snapshot_valid = 1))",
   "CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, display_name TEXT NOT NULL, salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS password_attempts (bucket TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_password_attempts_window ON password_attempts (window_start)",
@@ -198,11 +199,12 @@ async function getHmacSecret(db: D1Database, env?: Env): Promise<string> {
       .prepare("SELECT value FROM app_config WHERE key = ?")
       .bind("session_hmac_secret")
       .first<{ value: string }>();
-    cachedHmacSecret = confirm?.value || generated;
+    if (!confirm?.value) throw new Error("Session signing key is unavailable.");
+    cachedHmacSecret = confirm.value;
     return cachedHmacSecret;
   } catch {
-    cachedHmacSecret = toHex(crypto.getRandomValues(new Uint8Array(32)));
-    return cachedHmacSecret;
+    // Never mint sessions with a temporary key that another worker cannot verify.
+    throw new Error("Session signing key is unavailable.");
   }
 }
 
@@ -225,6 +227,8 @@ export interface SessionTokenClaims {
   exp: number;
 }
 
+const SESSION_MAX_AGE = 60 * 60 * 24 * 30;
+
 export async function issueSessionToken(
   db: D1Database,
   username: string,
@@ -237,7 +241,7 @@ export async function issueSessionToken(
     sub: username.trim().toLowerCase(),
     name: displayName.trim() || username,
     iat: nowSec,
-    exp: nowSec + 60 * 60 * 24 * 30,
+    exp: nowSec + SESSION_MAX_AGE,
   };
   const payloadB64 = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
   const sigB64 = await signHmac(secret, payloadB64);
@@ -298,23 +302,24 @@ export async function extractAuthenticatedRequester(
   db: D1Database,
   env?: Env
 ): Promise<string | null> {
+  const expectedAccount = request.headers.get("x-trekko-account")?.trim().toLowerCase();
   const authHeader = request.headers.get("authorization") ?? "";
   if (authHeader.toLowerCase().startsWith("bearer ")) {
     const token = authHeader.slice(7).trim();
     const claims = await verifySessionToken(db, token, env);
-    if (claims?.sub) return claims.sub;
+    if (claims?.sub) return !expectedAccount || expectedAccount === claims.sub ? claims.sub : null;
   }
   const cookieToken = parseCookieValue(request, "trekko_session");
   if (cookieToken) {
     const claims = await verifySessionToken(db, cookieToken, env);
-    if (claims?.sub) return claims.sub;
+    if (claims?.sub) return !expectedAccount || expectedAccount === claims.sub ? claims.sub : null;
   }
   return null;
 }
 
 export function sessionCookieHeader(token: string, request: Request): string {
   const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return `trekko_session=${encodeURIComponent(token)}; HttpOnly; Path=/; Max-Age=${token ? 60 * 60 * 24 * 30 : 0}; SameSite=Lax${secure}`;
+  return `trekko_session=${encodeURIComponent(token)}; HttpOnly; Path=/; Max-Age=${token ? SESSION_MAX_AGE : 0}; SameSite=Lax${secure}`;
 }
 
 export function jsonResponse(
@@ -436,10 +441,20 @@ export function validateTripExpensesOnServer(trip: Trip): string | null {
   return null;
 }
 
+// D1 batches execute in one transaction. Abort before replacing any rows if
+// another request changed the trip between reading it and saving it.
+export function tripSnapshotGuard(db: D1Database, tripId: string, snapshot: string | null) {
+  return db.prepare(
+    `INSERT INTO trip_write_guard (snapshot_valid)
+     SELECT 0 WHERE (SELECT data FROM trips WHERE id = ?) IS NOT ?`
+  ).bind(tripId, snapshot);
+}
+
 export async function persistTripTransaction(
   db: D1Database,
   trip: Trip,
-  now = new Date().toISOString()
+  now = new Date().toISOString(),
+  expectedSnapshot?: string | null
 ): Promise<void> {
   const baseCurrency: CurrencyCode = trip.baseCurrency ?? "INR";
   const ownerUsername =
@@ -447,6 +462,10 @@ export async function persistTripTransaction(
     trip.members.find((m) => m.role === "owner")?.username?.toLowerCase() ??
     null;
   const stmts: D1PreparedStatement[] = [];
+
+  if (expectedSnapshot !== undefined) {
+    stmts.push(tripSnapshotGuard(db, trip.id, expectedSnapshot));
+  }
 
   stmts.push(
     db

@@ -101,7 +101,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
             ...(trip.activityLogs ?? []),
           ],
         };
-        await persistTripTransaction(context.env.DB, updatedTrip, now);
+        await persistTripTransaction(context.env.DB, updatedTrip, now, row.data);
       } else {
         alreadyMember = true;
       }
@@ -147,7 +147,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         ],
       };
 
-      await persistTripTransaction(context.env.DB, updatedTrip, now);
+      await persistTripTransaction(context.env.DB, updatedTrip, now, row.data);
     }
 
     return jsonResponse({

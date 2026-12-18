@@ -69,7 +69,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
           };
         }),
       };
-      await persistTripTransaction(context.env.DB, nextTrip, now);
+      await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
       return jsonResponse({ trip: filterTripForRequester(nextTrip, requester) });
     }
 
@@ -102,7 +102,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         reminderLastSent: { ...(trip.reminderLastSent ?? {}), [key]: now },
         notifications: [notif, ...(trip.notifications ?? [])],
       };
-      await persistTripTransaction(context.env.DB, nextTrip, now);
+      await persistTripTransaction(context.env.DB, nextTrip, now, row.data);
       return jsonResponse({ trip: filterTripForRequester(nextTrip, requester) });
     }
 

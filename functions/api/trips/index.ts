@@ -8,7 +8,6 @@ import {
   extractAuthenticatedRequester,
   findAvailableJoinCode,
   jsonResponse,
-  normalizeJoinCode,
   parseStoredTrip,
   persistTripTransaction,
   stripHeavyMediaForPoll,
@@ -40,8 +39,7 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
        WHERE LOWER(COALESCE(t.owner_username, '')) = ?
           OR LOWER(COALESCE(m.username, '')) = ?
           OR LOWER(COALESCE(m.member_id, '')) = ?
-       ORDER BY t.updated_at DESC
-       LIMIT 100`
+       ORDER BY t.updated_at DESC`
     )
       .bind(qLower, qLower, qLower)
       .all<{ data: string; updated_at: string }>();
@@ -95,14 +93,18 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       .first<{ data: string }>();
 
     const existingTrip = existingRow ? parseStoredTrip(existingRow.data) : null;
-    if (existingTrip && resolveTripRole(existingTrip, requester) !== "owner") {
-      return errorResponse("Forbidden: only the trip owner can overwrite this trip.", 403);
+    if (existingTrip) {
+      if (resolveTripRole(existingTrip, requester) !== "owner") {
+        return errorResponse("Forbidden: this trip belongs to another account.", 403);
+      }
+      // A queued create can be retried after its response is lost. Preserve
+      // edits made on any device since the original trip was created.
+      return jsonResponse({ trip: filterTripForRequester(existingTrip, requester) });
     }
 
     const reqLower = requester.trim().toLowerCase();
     const incomingOwnerLower = incoming.ownerUsername?.trim().toLowerCase();
     if (
-      !existingTrip &&
       incomingOwnerLower &&
       incomingOwnerLower !== "local" &&
       !incomingOwnerLower.startsWith("local-") &&
@@ -111,11 +113,9 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       return errorResponse("Forbidden: trip belongs to another account.", 403);
     }
 
-    const joinCode = existingTrip
-      ? normalizeJoinCode(existingTrip.joinCode)
-      : await findAvailableJoinCode(context.env.DB, incoming.joinCode);
+    const joinCode = await findAvailableJoinCode(context.env.DB, incoming.joinCode);
 
-    const ownerUsername = existingTrip?.ownerUsername ?? reqLower;
+    const ownerUsername = reqLower;
     const selfMember =
       incoming.members.find((m) => m.isSelf) ?? incoming.members[0];
     const mappedMembers = incoming.members.map((m, idx) => ({
@@ -142,15 +142,15 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       ...incoming,
       joinCode,
       ownerUsername,
-      ownerMemberId: existingTrip?.ownerMemberId ?? selfMember?.id,
+      ownerMemberId: selfMember?.id,
       members: normalizedMembers,
       simplifyDebts: incoming.simplifyDebts ?? true,
     };
-    await persistTripTransaction(context.env.DB, tripToSave);
+    await persistTripTransaction(context.env.DB, tripToSave, undefined, null);
 
     return jsonResponse(
       { trip: filterTripForRequester(tripToSave, requester) },
-      existingTrip ? 200 : 201
+      201
     );
   } catch (err) {
     return errorResponse(err instanceof Error ? err.message : "Failed to save trip.", 500);
