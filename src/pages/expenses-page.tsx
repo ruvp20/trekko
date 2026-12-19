@@ -17,12 +17,6 @@ import { Button } from "@/components/button"
 import { Dialog } from "@/components/dialog"
 import { DropdownMenu, type MenuEntry } from "@/components/dropdown-menu"
 import { EmptyState } from "@/components/empty-state"
-import {
-  FilterBar,
-  matchFilters,
-  type Filter,
-  type FilterField,
-} from "@/components/filter-bar"
 import { LiquidTabs } from "@/components/liquid-tabs"
 import { ShareInviteDialog } from "@/components/planner/modals"
 import { SearchInput } from "@/components/search-input"
@@ -30,11 +24,9 @@ import { Select } from "@/components/select"
 import { ExpenseCard } from "@/components/expenses/expense-card"
 import { ExpensesBalancesView } from "@/components/expenses/expenses-balances-view"
 import { toast } from "@/components/toast-stack"
-import { CURRENCIES, EXPENSE_CATEGORIES } from "@/data/constants"
+import { EXPENSE_CATEGORIES } from "@/data/constants"
 import {
   computeFinancialLedger,
-  isRecordedPayment,
-  getSelfExpenseDeltaMinor,
   mergeTripCategories,
   normalizeCategoryId,
   normalizeExpenseRecord,
@@ -50,7 +42,6 @@ import {
   formatTripDateSpan,
 } from "@/lib/trip-math"
 import { useTrips } from "@/context/trip-context"
-import { cn } from "@/lib/utils"
 import type { TripExpense } from "@/types/trip"
 
 const ExpensesInsightsView = React.lazy(() =>
@@ -80,6 +71,7 @@ export function ExpensesPage() {
     setEditingExpense,
     setExpenseModalOpen,
     openSettleUp,
+    openAddExpense,
     setTripModalOpen,
     setJoinModalOpen,
     deleteExpense,
@@ -92,7 +84,6 @@ export function ExpensesPage() {
     resolveExpenseDispute,
     hydrateExpenseReceipt,
     hydrateSettlementProof,
-    recordSettlement,
     reverseSettlement,
     sendPaymentReminder,
     markMemberLeft,
@@ -120,27 +111,15 @@ export function ExpensesPage() {
   const sectionTransitionClass =
     sectionDir === "fwd" ? "trekko-page-enter" : "trekko-page-enter-back"
 
-  const [quickScope, setQuickScope] = React.useState<
-    | "all"
-    | "paid"
-    | "owed"
-    | "shared"
-    | "personal"
-    | "reimbursement"
-    | "settlements"
-    | "receipts"
-  >("all")
   const [searchQuery, setSearchQuery] = React.useState("")
   const [sortBy, setSortBy] = React.useState<
     "newest" | "oldest" | "highest" | "lowest"
   >("newest")
-  const [filters, setFilters] = React.useState<Filter[]>([])
+  const [categoryFilter, setCategoryFilter] = React.useState("all")
+  const [payerFilter, setPayerFilter] = React.useState("all")
   const [feedLimit, setFeedLimit] = React.useState(50)
   const [showActivityFeed, setShowActivityFeed] = React.useState(false)
   const [activitySearch, setActivitySearch] = React.useState("")
-  const [activityActionFilter, setActivityActionFilter] = React.useState("all")
-  const [activityMemberFilter, setActivityMemberFilter] = React.useState("all")
-  const [activityDateFilter, setActivityDateFilter] = React.useState("all")
   const [activityLimit, setActivityLimit] = React.useState(50)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
   const [deleteTarget, setDeleteTarget] = React.useState<TripExpense | null>(
@@ -157,120 +136,10 @@ export function ExpensesPage() {
     [activeTrip?.customCategories]
   )
 
-  const filterFields: FilterField<TripExpense>[] = React.useMemo(
-    () => [
-      {
-        id: "category",
-        label: "Category",
-        type: "option",
-        options: allCategories.map((c) => ({ value: c.id, label: c.label })),
-      },
-      {
-        id: "paidById",
-        label: "Paid by",
-        type: "option",
-        options: (activeTrip?.members ?? []).map((m) => ({
-          value: m.id,
-          label: m.isSelf ? `${m.name} (You)` : m.name,
-        })),
-        get: (row) =>
-          row.payers && row.payers.length > 0
-            ? row.payers.map((p) => p.memberId)
-            : [row.paidById],
-      },
-      {
-        id: "splitWithIds",
-        label: "Participant",
-        type: "option",
-        options: (activeTrip?.members ?? []).map((m) => ({
-          value: m.id,
-          label: m.isSelf ? `${m.name} (You)` : m.name,
-        })),
-        get: (row) => row.splitWithIds,
-      },
-      {
-        id: "dayNumber",
-        label: "Trip day",
-        type: "option",
-        options: (activeTrip?.days ?? []).map((d) => ({
-          value: String(d.dayNumber),
-          label: `Day ${d.dayNumber} · ${d.title}`,
-        })),
-        get: (row) => String(row.dayNumber),
-      },
-      {
-        id: "expenseAt",
-        label: "Date",
-        type: "date",
-        get: (row) => row.expenseAt ?? row.createdAt ?? null,
-      },
-      {
-        id: "splitMethod",
-        label: "Split method",
-        type: "option",
-        options: [
-          { value: "equal", label: "Equal" },
-          { value: "exact", label: "Exact" },
-          { value: "percent", label: "Percentage" },
-          { value: "shares", label: "Shares" },
-          { value: "adjustment", label: "Adjustment" },
-          { value: "reimbursement", label: "Reimbursement" },
-          { value: "itemized", label: "Itemized" },
-          { value: "personal", label: "Personal" },
-        ],
-      },
-      {
-        id: "originalCurrency",
-        label: "Currency",
-        type: "option",
-        options: Object.values(CURRENCIES).map((c) => ({
-          value: c.code,
-          label: `${c.code} (${c.symbol})`,
-        })),
-      },
-      {
-        id: "title",
-        label: "Description",
-        type: "text",
-      },
-    ],
-    [activeTrip?.days, activeTrip?.members, allCategories]
-  )
-
   const memberNameMap = React.useMemo(
     () => new Map((activeTrip?.members ?? []).map((m) => [m.id, m.name])),
     [activeTrip?.members]
   )
-
-  const filteredSettlements = React.useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    return [...(activeTrip?.settlements ?? [])]
-      .filter((s) => {
-        if (!q) return true
-        const fromName = memberNameMap.get(s.fromMemberId) ?? ""
-        const toName = memberNameMap.get(s.toMemberId) ?? ""
-        return (
-          fromName.toLowerCase().includes(q) ||
-          toName.toLowerCase().includes(q) ||
-          s.method.toLowerCase().includes(q) ||
-          (s.notes && s.notes.toLowerCase().includes(q)) ||
-          (s.referenceId && s.referenceId.toLowerCase().includes(q))
-        )
-      })
-      .sort(
-        (a, b) =>
-          new Date(b.settledAt).getTime() - new Date(a.settledAt).getTime()
-      )
-  }, [activeTrip?.settlements, memberNameMap, searchQuery])
-
-  const activityDates = React.useMemo(() => {
-    const set = new Set<string>()
-    for (const log of activeTrip?.activityLogs ?? []) {
-      const iso = log.createdAt.slice(0, 10)
-      if (iso) set.add(iso)
-    }
-    return Array.from(set).sort().reverse()
-  }, [activeTrip?.activityLogs])
 
   if (!activeTrip || !ledger) {
     return (
@@ -318,25 +187,10 @@ export function ExpensesPage() {
   const scopedExpenses = (() => {
     let baseList = normalizedExpenses
 
-    if (quickScope === "paid") {
-      baseList = baseList.filter((e) =>
-        (e.payers ?? []).some((p) => p.memberId === selfId)
-      )
-    } else if (quickScope === "owed") {
-      baseList = baseList.filter(
-        (e) =>
-          !e.isPersonal &&
-          getSelfExpenseDeltaMinor(e, selfId, baseCurrency).netMinor < 0
-      )
-    } else if (quickScope === "shared") {
-      baseList = baseList.filter((e) => !e.isPersonal && !e.isReimbursement)
-    } else if (quickScope === "personal") {
-      baseList = baseList.filter((e) => e.isPersonal)
-    } else if (quickScope === "reimbursement") {
-      baseList = baseList.filter((e) => e.isReimbursement)
-    } else if (quickScope === "receipts") {
-      baseList = baseList.filter((e) => Boolean(e.receipt))
-    }
+    if (categoryFilter !== "all") baseList = baseList.filter(e => e.category === categoryFilter)
+    if (payerFilter !== "all") baseList = baseList.filter(e =>
+      (e.payers ?? []).some(p => p.memberId === payerFilter) || e.paidById === payerFilter
+    )
 
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase()
@@ -365,8 +219,7 @@ export function ExpensesPage() {
       })
     }
 
-    const afterBar = matchFilters(baseList, filters, filterFields)
-    return [...afterBar].sort((a, b) => {
+    return [...baseList].sort((a, b) => {
       if (sortBy === "highest") {
         return (b.baseAmountMinor ?? 0) - (a.baseAmountMinor ?? 0)
       }
@@ -425,24 +278,6 @@ export function ExpensesPage() {
   const fullMonthGroups = groupExpensesByMonthAndDate(visibleScopedExpenses)
 
   const filteredLogs = (activeTrip.activityLogs ?? []).filter((log) => {
-    if (
-      activityActionFilter !== "all" &&
-      !log.action.startsWith(activityActionFilter)
-    ) {
-      return false
-    }
-    if (
-      activityMemberFilter !== "all" &&
-      log.actorId !== activityMemberFilter
-    ) {
-      return false
-    }
-    if (
-      activityDateFilter !== "all" &&
-      !log.createdAt.startsWith(activityDateFilter)
-    ) {
-      return false
-    }
     if (!activitySearch.trim()) return true
     const q = activitySearch.trim().toLowerCase()
     return (
@@ -499,7 +334,7 @@ export function ExpensesPage() {
     {
       type: "item",
       id: "budgets",
-      label: "Category budgets & insights",
+      label: "Spending report",
       onSelect: () => {
         setShowActivityFeed(false)
         handleChangeSection("insights")
@@ -566,25 +401,6 @@ export function ExpensesPage() {
     setExpenseModalOpen(true)
   }
 
-  const handleSlideSettle = (
-    fromId: string,
-    toId: string,
-    amountMinor: number
-  ) => {
-    recordSettlement({
-      fromMemberId: fromId,
-      toMemberId: toId,
-      amountMinor,
-      currency: baseCurrency,
-      exchangeRate: 1,
-      baseAmountMinor: amountMinor,
-      method: "upi",
-      settledAt: new Date().toISOString(),
-      notes: "Settled via slide",
-      idempotencyKey: `slide-${fromId}-${toId}-${Date.now()}`,
-    })
-  }
-
   const members = getActiveTripMembers(activeTrip)
   const selfTransfers = (
     simplifyDebts ? ledger.simplifiedTransfers : ledger.pairwiseTransfers
@@ -596,7 +412,7 @@ export function ExpensesPage() {
   const firstTransfer = selfTransfers[0]
 
   return (
-    <div className="trekko-page">
+    <div className="trekko-page trekko-expenses-page">
       {/* Sync / Session / Offline Conflict Banners */}
       {(sessionNeedsReauth ||
         failedSyncOps.length > 0 ||
@@ -657,10 +473,10 @@ export function ExpensesPage() {
             <div className="flex items-center justify-between rounded-xl border border-border bg-secondary/45 px-3.5 py-2 text-[11.5px] font-medium text-primary">
               <span>
                 {!isOnline
-                  ? `Offline mode — ${pendingSyncCount} financial update(s) saved locally and queued FIFO`
+                  ? `Offline · ${pendingSyncCount} changes saved on this device`
                   : isSyncingQueue
-                    ? `Syncing ${pendingSyncCount} offline update(s) in order…`
-                    : `${pendingSyncCount} offline change(s) pending cloud sync`}
+                    ? `Syncing ${pendingSyncCount} changes…`
+                    : `${pendingSyncCount} changes waiting to sync`}
               </span>
             </div>
           )}
@@ -740,50 +556,23 @@ export function ExpensesPage() {
                   : "Settled up"
                 : `${ledger.selfNetBaseMinor > 0 ? "You’re owed" : "You owe"} ${formatTripMoneyMinor(Math.abs(ledger.selfNetBaseMinor), baseCurrency, displayCurrency)}`}
             </p>
-            {selfTransfers.length > 0 && (
-              <details className="trekko-balance-details">
-                <summary>Who owes whom</summary>
-                <ul>
-                  {selfTransfers.map((transfer) => {
-                    const outgoing = transfer.from.id === selfId
-                    return (
-                      <li key={`${transfer.from.id}:${transfer.to.id}`}>
-                        {outgoing
-                          ? `You owe ${transfer.to.name}`
-                          : `${transfer.from.name} owes you`}{" "}
-                        <strong>
-                          {formatTripMoneyMinor(
-                            transfer.amountMinor,
-                            baseCurrency,
-                            displayCurrency
-                          )}
-                        </strong>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </details>
-            )}
           </div>
-          <Button
-            variant="outline"
-            size="md"
-            icon={<ScaleIcon size={16} />}
-            disabled={activeTrip.members.length < 2}
-            onClick={() =>
-              openSettleUp(
-                firstTransfer
-                  ? {
-                      fromMemberId: firstTransfer.from.id,
-                      toMemberId: firstTransfer.to.id,
-                      amountMinor: firstTransfer.amountMinor,
-                    }
-                  : {}
-              )
-            }
-          >
-            Settle up
-          </Button>
+          {section === "balances" ? (
+            <Button
+              variant="outline" size="md" icon={<ScaleIcon size={16} />}
+              disabled={activeTrip.members.length < 2}
+              onClick={() => openSettleUp(firstTransfer ? {
+                fromMemberId: firstTransfer.from.id, toMemberId: firstTransfer.to.id,
+                amountMinor: firstTransfer.amountMinor,
+              } : {})}
+            >
+              Record payment
+            </Button>
+          ) : (
+            <Button variant="primary" size="md" onClick={() => openAddExpense()}>
+              Add expense
+            </Button>
+          )}
         </section>
       </div>
       <div className="group-tabs">
@@ -812,9 +601,7 @@ export function ExpensesPage() {
         {section === "expenses" && (
           <div className={`${sectionTransitionClass} flex flex-col gap-4`}>
             {!showActivityFeed &&
-              activeTrip.expenses.length +
-                (activeTrip.settlements?.length ?? 0) >
-                0 && (
+              activeTrip.expenses.length > 0 && (
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="min-w-[155px] flex-1">
@@ -833,8 +620,8 @@ export function ExpensesPage() {
                       aria-expanded={showFilters}
                       onClick={() => setShowFilters(!showFilters)}
                     >
-                      {filters.length ||
-                      quickScope !== "all" ||
+                      {categoryFilter !== "all" ||
+                      payerFilter !== "all" ||
                       sortBy !== "newest"
                         ? "Filters applied"
                         : "Filters"}
@@ -842,69 +629,14 @@ export function ExpensesPage() {
                   </div>
 
                   {showFilters && (
-                    <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3">
-                      <div className="w-36">
-                        <Select
-                          label="Sort expenses"
-                          hideLabel
-                          size="sm"
-                          value={sortBy}
-                          onValueChange={(v) =>
-                            setSortBy(
-                              v as "newest" | "oldest" | "highest" | "lowest"
-                            )
-                          }
-                          options={[
-                            { value: "newest", label: "Newest first" },
-                            { value: "oldest", label: "Oldest first" },
-                            { value: "highest", label: "Highest amount" },
-                            { value: "lowest", label: "Lowest amount" },
-                          ]}
-                        />
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(
-                          [
-                            ["all", "All"],
-                            ["paid", "You paid"],
-                            ["owed", "You owe"],
-                            ["shared", "Shared"],
-                            ["personal", "Personal"],
-                            ["reimbursement", "Reimbursements"],
-                            ["settlements", "Settlements"],
-                            ["receipts", "Receipts"],
-                          ] as const
-                        ).map(([id, label]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => {
-                              setQuickScope(id)
-                              setFeedLimit(50)
-                            }}
-                            className={cn(
-                              "cursor-pointer rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors",
-                              quickScope === id
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-muted/60 text-muted-foreground hover:bg-secondary hover:text-foreground"
-                            )}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-
-                      {activeTrip.expenses.length > 0 &&
-                        quickScope !== "settlements" && (
-                          <FilterBar
-                            fields={filterFields}
-                            value={filters}
-                            onValueChange={setFilters}
-                            count={scopedExpenses.length}
-                            total={activeTrip.expenses.length}
-                            noun={["expense", "expenses"]}
-                          />
-                        )}
+                    <div className="grid grid-cols-1 gap-2 rounded-xl border border-border bg-card p-3 sm:grid-cols-3">
+                      <Select label="Category" size="sm" value={categoryFilter} onValueChange={setCategoryFilter}
+                        options={[{value:"all",label:"All categories"}, ...allCategories.map(c => ({value:c.id,label:c.label}))]} />
+                      <Select label="Paid by" size="sm" value={payerFilter} onValueChange={setPayerFilter}
+                        options={[{value:"all",label:"Everyone"}, ...activeTrip.members.map(m => ({value:m.id,label:m.isSelf ? "You" : m.name}))]} />
+                      <Select label="Sort" size="sm" value={sortBy}
+                        onValueChange={v => setSortBy(v as typeof sortBy)}
+                        options={[{value:"newest",label:"Newest first"},{value:"oldest",label:"Oldest first"},{value:"highest",label:"Highest amount"},{value:"lowest",label:"Lowest amount"}]} />
                     </div>
                   )}
                 </div>
@@ -919,56 +651,6 @@ export function ExpensesPage() {
                     </h2>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Select
-                      label="Member filter"
-                      hideLabel
-                      size="sm"
-                      value={activityMemberFilter}
-                      onValueChange={(v) => {
-                        setActivityMemberFilter(v)
-                        setActivityLimit(50)
-                      }}
-                      options={[
-                        { value: "all", label: "All members" },
-                        ...activeTrip.members.map((m) => ({
-                          value: m.id,
-                          label: m.isSelf ? `${m.name} (You)` : m.name,
-                        })),
-                      ]}
-                    />
-                    {activityDates.length > 0 && (
-                      <Select
-                        label="Date filter"
-                        hideLabel
-                        size="sm"
-                        value={activityDateFilter}
-                        onValueChange={(v) => {
-                          setActivityDateFilter(v)
-                          setActivityLimit(50)
-                        }}
-                        options={[
-                          { value: "all", label: "All dates" },
-                          ...activityDates.map((d) => ({ value: d, label: d })),
-                        ]}
-                      />
-                    )}
-                    <Select
-                      label="Filter action"
-                      hideLabel
-                      size="sm"
-                      value={activityActionFilter}
-                      onValueChange={(v) => {
-                        setActivityActionFilter(v)
-                        setActivityLimit(50)
-                      }}
-                      options={[
-                        { value: "all", label: "All activity" },
-                        { value: "expense", label: "Expenses" },
-                        { value: "settlement", label: "Settlements" },
-                        { value: "reimbursement", label: "Reimbursements" },
-                        { value: "member", label: "Membership" },
-                      ]}
-                    />
                     <div className="w-40">
                       <SearchInput
                         shortcut={null}
@@ -1002,9 +684,6 @@ export function ExpensesPage() {
                             </span>
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
-                            <Badge tone="neutral" size="sm">
-                              {log.action.replace(/_/g, " ")}
-                            </Badge>
                             <span className="text-[11px] text-muted-foreground tabular-nums">
                               {new Date(log.createdAt).toLocaleString()}
                             </span>
@@ -1028,75 +707,6 @@ export function ExpensesPage() {
                   </>
                 )}
               </div>
-            ) : quickScope === "settlements" ? (
-              filteredSettlements.length === 0 ? (
-                <EmptyState
-                  scene="inbox"
-                  title="No settlements recorded"
-                  description="Settlement repayments will appear here once recorded."
-                  action={{
-                    label: "Record settlement",
-                    onAction: () => openSettleUp({}),
-                  }}
-                  className="rounded-[22px] border border-border !bg-card"
-                />
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {filteredSettlements.map((st) => {
-                    const fromName =
-                      memberNameMap.get(st.fromMemberId) ?? "Member"
-                    const toName = memberNameMap.get(st.toMemberId) ?? "Member"
-                    const tone =
-                      isRecordedPayment(st)
-                        ? "success"
-                        : st.status === "rejected" || st.status === "reversed"
-                          ? "danger"
-                          : "warning"
-                    return (
-                      <div
-                        key={st.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[14px] font-semibold text-foreground">
-                              {fromName} → {toName}
-                            </span>
-                            <Badge tone={tone} size="sm">
-                              {isRecordedPayment(st) ? "Recorded" : st.status.replace(/_/g, " ")}
-                            </Badge>
-                            <Badge tone="neutral" size="sm">
-                              {st.method.toUpperCase()}
-                            </Badge>
-                          </div>
-                          <div className="mt-0.5 text-[11.5px] text-muted-foreground">
-                            {new Date(st.settledAt).toLocaleString()}
-                            {st.referenceId ? ` · Ref: ${st.referenceId}` : ""}
-                            {st.notes ? ` · ${st.notes}` : ""}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[14px] font-bold text-foreground tabular-nums">
-                            {formatTripMoneyMinor(
-                              st.baseAmountMinor,
-                              baseCurrency,
-                              displayCurrency
-                            )}
-                          </span>
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            onClick={() => handleChangeSection("balances")}
-                          >
-                            Manage
-                          </Button>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )
             ) : fullMonthGroups.length === 0 ? (
               <EmptyState
                 scene={activeTrip.expenses.length === 0 ? "inbox" : "search"}
@@ -1117,8 +727,9 @@ export function ExpensesPage() {
                         label: "Clear search and filters",
                         onAction: () => {
                           setSearchQuery("")
-                          setFilters([])
-                          setQuickScope("all")
+                          setCategoryFilter("all")
+                          setPayerFilter("all")
+                          setSortBy("newest")
                         },
                       }
                 }
@@ -1208,7 +819,6 @@ export function ExpensesPage() {
               simplifyDebts={simplifyDebts}
               onToggleSimplify={setSimplifyDebtsPref}
               onOpenSettle={(opts) => openSettleUp(opts)}
-              onSlideSettle={handleSlideSettle}
               onReverseSettlement={reverseSettlement}
               onHydrateProof={hydrateSettlementProof}
               onSendReminder={sendPaymentReminder}

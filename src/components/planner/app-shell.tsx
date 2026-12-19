@@ -1,12 +1,10 @@
 import * as React from "react";
-import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { CommandPalette, type CommandItem } from "@/components/command-palette";
+import { NotificationCenter } from "@/components/planner/notification-center";
 import { QuickAddDialog } from "@/components/planner/quick-add-dialog";
-import { Popover } from "@/components/popover";
 import { Sidebar, SidebarTrigger } from "@/components/sidebar";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { BellIcon } from "@/components/icons/bell";
 import { CompassIcon } from "@/components/icons/compass";
 import { ListIcon } from "@/components/icons/list";
 import { LiveThemeIcon } from "@/components/icons/live-theme";
@@ -346,95 +344,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 />
                 <div className="trekko-header-controls">
                   <ThemeToggle className="trekko-header-theme" />
-                  {(() => {
-                    const selfId =
-                      activeTrip?.members.find((m) => m.isSelf)?.id ??
-                      activeTrip?.members[0]?.id ??
-                      "usr-self";
-                    const notifs = (activeTrip?.notifications ?? []).filter(
-                      (n) =>
-                        !n.recipientIds ||
-                        n.recipientIds.length === 0 ||
-                        n.recipientIds.includes(selfId)
-                    );
-                    const isUnread = (n: (typeof notifs)[number]) =>
-                      !n.read && !(n.readByIds ?? []).includes(selfId);
-                    const unreadCount = notifs.filter(isUnread).length;
-                    return (
-                      <Popover
-                        label="Notifications"
-                        align="end"
-                        width={310}
-                        trigger={
-                          <button
-                            type="button"
-                            aria-label="Notifications"
-                            className="trekko-header-notifications relative grid size-9 cursor-pointer place-items-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-secondary/50"
-                          >
-                            <BellIcon size={16} />
-                            {unreadCount > 0 && (
-                              <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[9.5px] font-bold text-primary-foreground tabular-nums">
-                                {unreadCount > 9 ? "9+" : unreadCount}
-                              </span>
-                            )}
-                          </button>
-                        }
-                      >
-                        {({ close }) => (
-                          <div className="flex flex-col gap-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-heading text-[15px] font-bold">
-                                Notifications
-                              </span>
-                              {unreadCount > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={markNotificationsRead}
-                                  className="cursor-pointer text-[11px] font-semibold text-primary hover:underline"
-                                >
-                                  Mark all read
-                                </button>
-                              )}
-                            </div>
-                            {notifs.length === 0 ? (
-                              <p className="py-4 text-center text-[12px] text-muted-foreground">
-                                No financial notifications yet.
-                              </p>
-                            ) : (
-                              <div className="flex max-h-72 flex-col gap-2 overflow-y-auto pr-0.5">
-                                {notifs.slice(0, 12).map((n) => (
-                                  <button
-                                    key={n.id}
-                                    type="button"
-                                    onClick={() => {
-                                      markNotificationsRead();
-                                      setActiveTab("expenses");
-                                      close();
-                                    }}
-                                    className="cursor-pointer rounded-xl border border-border bg-background/70 p-2.5 text-left transition-colors hover:bg-secondary/35"
-                                  >
-                                    <div className="flex items-center justify-between gap-2">
-                                      <span className="truncate text-[12px] font-semibold text-foreground">
-                                        {n.title}
-                                      </span>
-                                      {isUnread(n) && (
-                                        <Badge tone="primary" size="sm">
-                                          New
-                                        </Badge>
-                                      )}
-                                    </div>
-                                    <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">
-                                      {n.body}
-                                    </p>
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </Popover>
-                    );
-                  })()}
+                  <NotificationCenter
+                    trips={trips}
+                    onMarkRead={markNotificationsRead}
+                    onOpen={(tripId) => {
+                      setActiveTripId(tripId);
+                      setActiveTab("expenses");
+                    }}
+                  />
                   <button
                     type="button"
                     aria-label="Account settings"

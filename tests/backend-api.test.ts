@@ -288,6 +288,26 @@ describe("Backend Expense & Membership API Integration", () => {
     assert.equal(mismatch.status, 401);
   });
 
+  it("marks only the selected notifications as read for the authenticated member", async () => {
+    const row = db.trips.get("trip-101")!;
+    const trip = JSON.parse(row.data) as Trip;
+    trip.notifications = ["old", "new", "other"].map((id) => ({
+      id, kind: "expense_added", title: id, body: "Group update",
+      recipientIds: [id === "other" ? "usr-dhruv" : "usr-daksh"],
+      read: false, readByIds: [], createdAt: new Date().toISOString(),
+    }));
+    row.data = JSON.stringify(trip);
+    const response = await notificationsPost(makeCtx(db, new Request("https://trekko1.pages.dev/api/notifications", {
+      method: "POST", headers: await authHeaders(db, "daksh"),
+      body: JSON.stringify({ tripId: trip.id, action: "mark_read", notificationIds: ["old", "other"] }),
+    })));
+    assert.equal(response.status, 200);
+    const stored = JSON.parse(db.trips.get(trip.id)!.data) as Trip;
+    assert.deepEqual(stored.notifications?.find(n => n.id === "old")?.readByIds, ["usr-daksh"]);
+    assert.deepEqual(stored.notifications?.find(n => n.id === "new")?.readByIds, []);
+    assert.deepEqual(stored.notifications?.find(n => n.id === "other")?.readByIds, []);
+  });
+
   it("rejects an outdated server snapshot before it can erase a concurrent write", async () => {
     const headers = await authHeaders(db, "dhruv");
     const expense = { ...seedBaseTrip().expenses[0], id: "new-device-expense" };

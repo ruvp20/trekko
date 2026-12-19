@@ -14,7 +14,6 @@ import {
   Receipt,
   Repeat,
   RotateCcw,
-  Trash2,
   User,
   ZoomIn,
 } from "lucide-react";
@@ -22,6 +21,7 @@ import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { Dialog } from "@/components/dialog";
+import { DropdownMenu, type MenuEntry } from "@/components/dropdown-menu";
 import { Sheet } from "@/components/sheet";
 import { CategoryIconBadge } from "@/components/planner/category-icon";
 import { toast } from "@/components/toast-stack";
@@ -152,10 +152,10 @@ export function ExpenseCard({
   const totalStr = formatTripMoneyMinor(totalBaseMinor, baseCurrency, displayCurrency);
   const payerLine =
     payersList.length > 1
-      ? `Paid by ${payersList.length} people (${totalStr})`
+      ? `Paid by ${payersList.length} people`
       : primaryPayer?.id === selfId || primaryPayer?.isSelf
-        ? `You paid ${totalStr}`
-        : `${primaryPayer?.name ?? "Member"} paid ${totalStr}`;
+        ? "You paid"
+        : `Paid by ${primaryPayer?.name ?? "Member"}`;
 
   const linkedStop = exp.linkedStopId
     ? trip.days
@@ -204,8 +204,7 @@ export function ExpenseCard({
     a.remove();
   };
 
-  const handleCopySplit = async (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleCopySplit = async () => {
     const allCats = mergeTripCategories(EXPENSE_CATEGORIES, trip.customCategories);
     const label = allCats.find((c) => c.id === exp.category)?.label ?? exp.category;
     const text = buildExpenseShareSummaryText(exp, trip, label);
@@ -241,96 +240,28 @@ export function ExpenseCard({
           {exp.notes && <span className="italic">“{exp.notes}”</span>}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            icon={<Copy size={12} />}
-            onClick={(e) => void handleCopySplit(e)}
-          >
-            Share split
-          </Button>
-          {exp.isReimbursement &&
-            reimbursementProgress &&
-            reimbursementProgress.status !== "completed" && (
-              <Button
-                type="button"
-                size="xs"
-                variant="secondary"
-                icon={<Repeat size={12} />}
-                onClick={() => onRecordReimbursement(exp)}
-              >
-                Record reimbursement
-              </Button>
-            )}
-          {onDuplicate && (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              icon={<Copy size={12} />}
-              onClick={() => {
-                onDuplicate(exp.id);
-                setExpanded(false);
-              }}
-            >
-              Duplicate
+        <div className="flex flex-wrap items-center gap-2">
+          {exp.isReimbursement && reimbursementProgress && reimbursementProgress.status !== "completed" && (
+            <Button type="button" size="xs" variant="secondary" icon={<Repeat size={12} />}
+              onClick={() => onRecordReimbursement(exp)}>
+              Record repayment
             </Button>
           )}
-          {onRefund && !exp.isRefund && !exp.isPersonal && (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              icon={<RotateCcw size={12} />}
-              onClick={() => {
-                setRefundAmountMajor(
-                  String(fromMinorUnits(exp.originalAmountMinor ?? totalBaseMinor, origCurrency))
-                );
-                setRefundNotes("");
-                setRefundDialogOpen(true);
-              }}
-            >
-              Refund
-            </Button>
-          )}
-          {onOpenDispute && !exp.isPersonal && (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              icon={<AlertTriangle size={12} />}
-              onClick={() => setDisputePromptOpen(true)}
-            >
-              Flag split
-            </Button>
-          )}
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            icon={<Edit3 size={12} />}
-            onClick={() => {
-              setExpanded(false);
-              onEdit(exp);
-            }}
-          >
-            Edit
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            className="text-destructive hover:bg-card"
-            icon={<Trash2 size={12} />}
-            onClick={() => {
-              setExpanded(false);
-              onRequestDelete(exp);
-            }}
-          >
-            Delete
-          </Button>
+          <Button type="button" size="sm" variant="outline" icon={<Edit3 size={12} />}
+            onClick={() => { setExpanded(false); onEdit(exp); }}>Edit</Button>
+          <DropdownMenu label="Expense actions" align="end"
+            trigger={<Button type="button" size="sm" variant="ghost">More</Button>}
+            items={[
+              { type: "item", id: "share", label: "Copy split", icon: <Copy size={13} />, onSelect: () => void handleCopySplit() },
+              ...(onDuplicate ? [{ type: "item", id: "duplicate", label: "Duplicate", onSelect: () => { onDuplicate(exp.id); setExpanded(false); } } as MenuEntry] : []),
+              ...(onRefund && !exp.isRefund && !exp.isPersonal ? [{ type: "item", id: "refund", label: "Record refund", onSelect: () => {
+                setRefundAmountMajor(String(fromMinorUnits(exp.originalAmountMinor ?? totalBaseMinor, origCurrency)));
+                setRefundNotes(""); setRefundDialogOpen(true);
+              } } as MenuEntry] : []),
+              ...(onOpenDispute && !exp.isPersonal ? [{ type: "item", id: "flag", label: "Flag split", onSelect: () => setDisputePromptOpen(true) } as MenuEntry] : []),
+              { type: "separator" },
+              { type: "item", id: "delete", label: "Delete expense", destructive: true, onSelect: () => { setExpanded(false); onRequestDelete(exp); } },
+            ]} />
         </div>
       </div>
 
@@ -414,10 +345,10 @@ export function ExpenseCard({
       </div>
 
       {/* Payers & Participant Share Breakdown */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="flex flex-col gap-3">
         <div className="rounded-xl border border-border bg-card p-3 flex flex-col gap-2">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
-            Contributions & Member Shares
+          <div className="text-[13px] font-semibold text-foreground">
+            Expense split
           </div>
           {trip.members
             .filter((m) => (paidMap[m.id] ?? 0) > 0 || (shareMap[m.id] ?? 0) > 0)
@@ -485,8 +416,11 @@ export function ExpenseCard({
           )}
         </div>
 
-        {/* Itemized details / Receipt / Notes & Comments */}
-        <div className="rounded-xl border border-border bg-card p-3 flex flex-col gap-2.5">
+        <details className="rounded-xl border border-border bg-card p-3">
+          <summary className="cursor-pointer text-[13px] font-semibold text-foreground">
+            Receipts, itemized details & comments
+          </summary>
+          <div className="mt-3 flex flex-col gap-2.5">
           {exp.itemizedBill && exp.itemizedBill.items.length > 0 && (
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground mb-1">
@@ -716,7 +650,8 @@ export function ExpenseCard({
               </Button>
             </form>
           </div>
-        </div>
+          </div>
+        </details>
       </div>
 
       {exp.versionHistory && exp.versionHistory.length > 0 && (

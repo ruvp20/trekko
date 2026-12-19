@@ -33,6 +33,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     const body = (await context.request.json()) as {
       tripId?: string;
       action?: "mark_read" | "send_reminder";
+      notificationIds?: string[];
       fromMemberId?: string;
       toMemberId?: string;
       amountMinor?: number;
@@ -58,9 +59,14 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     const actorId = actor.id;
 
     if (body.action === "mark_read") {
+      if (body.notificationIds !== undefined && (!Array.isArray(body.notificationIds) || body.notificationIds.some(id => typeof id !== "string"))) {
+        return errorResponse("Invalid notification IDs.", 400);
+      }
+      const selected = body.notificationIds ? new Set(body.notificationIds) : null;
       const nextTrip = {
         ...trip,
         notifications: (trip.notifications ?? []).map((n) => {
+          if ((selected && !selected.has(n.id)) || (n.recipientIds?.length && !n.recipientIds.includes(actorId))) return n;
           const readers = new Set(n.readByIds ?? []);
           readers.add(actorId);
           return {

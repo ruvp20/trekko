@@ -429,23 +429,6 @@
   font-weight: 700;
   letter-spacing: -0.045em;
 }
-.trekko-balance-details {
-  margin-top: 8px;
-  font-size: 13px;
-  color: var(--muted-foreground);
-}
-.trekko-balance-details summary {
-  cursor: pointer;
-  width: fit-content;
-}
-.trekko-balance-details ul {
-  margin-top: 7px;
-  display: grid;
-  gap: 5px;
-}
-.trekko-balance-details li strong {
-  color: var(--foreground);
-}
 
 .trekko-skip {
   position: fixed;
@@ -1712,4 +1695,55 @@
     :is(.quick-add-cluster, .quick-add-orbit, .quick-add-center svg) {
     transition-duration: 285ms;
   }
+}
+
+/* Reading the notification list dismisses its rows while keeping new arrivals visible. */
+.trekko-notification-row {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-bottom: 7px;
+}
+.trekko-notification-row:last-child { margin-bottom: 0; }
+.trekko-notification-row[data-clearing] {
+  pointer-events: none;
+  animation: trekko-notification-collapse 320ms var(--ease-drawer) var(--notification-delay) both;
+}
+.trekko-notification-row[data-clearing] .trekko-notification-item {
+  animation: trekko-notification-glide 230ms var(--ease-drawer) var(--notification-delay) both;
+}
+@keyframes trekko-notification-glide {
+  to { opacity: 0; transform: translateX(24px); }
+}
+@keyframes trekko-notification-collapse {
+  0%, 25% { grid-template-rows: 1fr; }
+  100% { grid-template-rows: 0fr; margin-bottom: 0; }
+}
+.trekko-notification-empty {
+  animation: trekko-notification-empty-in 280ms var(--ease-drawer) both;
+}
+@keyframes trekko-notification-empty-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trekko-notification-row[data-clearing],
+  .trekko-notification-row[data-clearing] .trekko-notification-item,
+  .trekko-notification-empty {
+    animation-duration: 100ms;
+    animation-delay: 0ms;
+  }
+  .trekko-notification-row[data-clearing] .trekko-notification-item,
+  .trekko-notification-empty { animation-name: trekko-notification-reduced; }
+}
+@keyframes trekko-notification-reduced { from { opacity: 0.65; } }
+
+.trekko-expenses-page .trekko-group-hero-inner {
+  gap: 5px;
+  padding-bottom: 14px;
+}
+.trekko-expenses-page .trekko-group-meta { margin-top: 7px; }
+.trekko-expenses-page .trekko-group-summary { align-items: center; padding-block: 12px; }
+@media (max-width: 767px) {
+  .trekko-expenses-page .trekko-group-hero-inner { gap: 10px; }
+  .trekko-expenses-page .trekko-page-heading h1 { font-size: clamp(25px, 7vw, 33px); }
 }

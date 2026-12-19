@@ -47,6 +47,7 @@ export interface SettlementOutboxPayload {
 
 export interface NotificationOutboxPayload {
   action: "mark_read" | "send_reminder";
+  notificationIds?: string[];
   fromMemberId?: string;
   toMemberId?: string;
   amountMinor?: number;

@@ -3,6 +3,7 @@ import {
   Bell,
   CheckCircle2,
   ChevronRight,
+  ChevronDown,
   Receipt,
   Repeat,
   RotateCcw,
@@ -14,9 +15,7 @@ import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { Sheet } from "@/components/sheet";
-import { SlideToSend } from "@/components/slide-to-send";
 import { Switch } from "@/components/switch";
-import { CURRENCIES } from "@/data/constants";
 import {
   computeBilateralBreakdown,
   isRecordedPayment,
@@ -24,8 +23,6 @@ import {
 } from "@/lib/expense-engine";
 import {
   formatTripMoneyMinor,
-  getCurrencyFormatOptions,
-  toDisplayMajorFromBaseMinor,
 } from "@/lib/trip-math";
 import { cn } from "@/lib/utils";
 import type { CurrencyCode, Traveler, Trip, TripExpense } from "@/types/trip";
@@ -37,7 +34,6 @@ export function ExpensesBalancesView({
   simplifyDebts,
   onToggleSimplify,
   onOpenSettle,
-  onSlideSettle,
   onReverseSettlement,
   onHydrateProof,
   onSendReminder,
@@ -57,7 +53,6 @@ export function ExpensesBalancesView({
     amountMinor?: number;
     reimbursementExpenseId?: string;
   }) => void;
-  onSlideSettle: (fromId: string, toId: string, amountMinor: number) => void;
   onReverseSettlement?: (settlementId: string, reason?: string) => void;
   onHydrateProof?: (settlementId: string) => Promise<string | null>;
   onSendReminder: (fromId: string, toId: string, amountMinor: number) => void;
@@ -68,11 +63,6 @@ export function ExpensesBalancesView({
 }) {
   const baseCurrency = ledger.baseCurrency;
   const selfId = ledger.selfId;
-  const cfg = CURRENCIES[displayCurrency];
-  const moneyFormat = React.useMemo(
-    () => getCurrencyFormatOptions(displayCurrency, true),
-    [displayCurrency]
-  );
   const [proofModalUrl, setProofModalUrl] = React.useState<string | null>(null);
   const [selectedMember, setSelectedMember] = React.useState<Traveler | null>(null);
 
@@ -82,7 +72,6 @@ export function ExpensesBalancesView({
 
   const reimbursements = trip.expenses.filter((e) => e.isReimbursement);
   const settlements = trip.settlements ?? [];
-  const allSettled = transfers.length === 0;
 
   const bilateralDetail = React.useMemo(() => {
     if (!selectedMember || selectedMember.id === selfId) return null;
@@ -102,31 +91,121 @@ export function ExpensesBalancesView({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Group Member Net Balances Grid */}
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-heading text-[20px] font-bold tracking-[-0.02em]">
-              Group balances
-            </h2>
-            <p className="text-[12px] text-muted-foreground">
-              Tap any member card to inspect shared expenses and bilateral repayment history.
-            </p>
+      {/* Settlement Recommendations with Simplify Debts Toggle */}
+      <section className="flex flex-col gap-6">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-heading text-[20px] font-bold tracking-[-0.02em]">
+                Who owes whom
+              </h2>
+            </div>
+            <Switch
+              checked={simplifyDebts}
+              onCheckedChange={onToggleSimplify}
+              label="Simplify debts"
+            />
           </div>
-          <Badge tone={allSettled ? "neutral" : "primary"} size="sm">
-            {allSettled
-              ? "Group settled up"
-              : `${transfers.length} suggested transfer${transfers.length === 1 ? "" : "s"}`}
-          </Badge>
+
+          <div className="divide-y divide-border rounded-2xl border border-border bg-card overflow-hidden">
+            {transfers.length === 0 ? (
+              <div className="py-6 text-center text-[13px] text-muted-foreground">
+                Everyone in {trip.name} is completely settled.
+              </div>
+            ) : (
+              transfers.map((tr) => {
+                const isSenderSelf = tr.from.id === selfId || Boolean(tr.from.isSelf);
+                const isReceiverSelf = tr.to.id === selfId || Boolean(tr.to.isSelf);
+                const headline = isSenderSelf
+                  ? `You owe ${tr.to.name}`
+                  : isReceiverSelf
+                    ? `${tr.from.name} owes you`
+                    : `${tr.from.name} owes ${tr.to.name}`;
+
+                return (
+                  <div
+                    key={tr.key}
+                    className="px-4 py-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Avatar
+                          name={isSenderSelf ? tr.to.name : tr.from.name}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-[13.5px] font-semibold text-foreground">
+                            {headline}
+                          </div>
+                          <div
+                            className={cn(
+                              "text-[12px] font-bold tabular-nums",
+                              isSenderSelf
+                                ? "money-negative"
+                                : isReceiverSelf
+                                  ? "money-positive"
+                                  : "text-foreground"
+                            )}
+                          >
+                            {formatTripMoneyMinor(
+                              tr.amountMinor,
+                              baseCurrency,
+                              displayCurrency
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {(isReceiverSelf || isOwner) && !isSenderSelf && (
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Remind ${tr.from.name}`}
+                            title={`Remind ${tr.from.name}`}
+                            icon={<Bell size={15} />}
+                            onClick={() =>
+                              onSendReminder(tr.from.id, tr.to.id, tr.amountMinor)
+                            }
+                          />
+                        )}
+                        <Button
+                            type="button"
+                            size="xs"
+                            variant="primary"
+                            onClick={() =>
+                              onOpenSettle({
+                                fromMemberId: tr.from.id,
+                                toMemberId: tr.to.id,
+                                amountMinor: tr.amountMinor,
+                              })
+                            }
+                          >
+                            Record payment
+                          </Button>
+                      </div>
+                    </div>
+
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {trip.members.map((m, idx) => {
+        {/* Settlement History & Reimbursement Requests */}
+      <details className="group rounded-2xl border border-border bg-card">
+        <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 font-heading text-[18px] font-semibold [&::-webkit-details-marker]:hidden">
+          Member balances
+          <span className="flex items-center gap-2 text-sm font-sans font-normal text-muted-foreground">
+            {trip.members.length}
+            <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
+          </span>
+        </summary>
+        <div className="divide-y divide-border overflow-hidden rounded-b-2xl border-t border-border">
+          {trip.members.map((m) => {
             const netMinor = ledger.netByMemberBaseMinor[m.id] ?? 0;
-            const paidMinor = ledger.sharedPaidByMemberBaseMinor[m.id] ?? 0;
-            const shareMinor = ledger.sharedShareByMemberBaseMinor[m.id] ?? 0;
-            const sentMinor = ledger.settlementsSentBaseMinor[m.id] ?? 0;
-            const recvMinor = ledger.settlementsReceivedBaseMinor[m.id] ?? 0;
             const isLeft = m.status === "left";
             const isSelf = m.id === selfId || Boolean(m.isSelf);
 
@@ -144,9 +223,8 @@ export function ExpensesBalancesView({
                     setSelectedMember(m);
                   }
                 }}
-                style={{ "--stagger": Math.min(idx, 5) } as React.CSSProperties}
                 className={cn(
-                  "trekko-stagger trekko-card-hover flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4",
+                  "flex flex-col gap-2 px-4 py-3",
                   !isSelf && "cursor-pointer hover:border-primary/40 hover:bg-secondary/15"
                 )}
               >
@@ -156,7 +234,7 @@ export function ExpensesBalancesView({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-[14px] font-semibold text-foreground">
-                          {isSelf ? `${m.name} (You)` : m.name}
+                          {isSelf ? "You" : m.name}
                         </span>
                         {isLeft && (
                           <Badge tone="neutral" size="sm">
@@ -208,171 +286,13 @@ export function ExpensesBalancesView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5 border-t border-border pt-2.5 text-[11px] text-muted-foreground tabular-nums">
-                  <span>
-                    Paid:{" "}
-                    <strong className="text-foreground">
-                      {formatTripMoneyMinor(paidMinor, baseCurrency, displayCurrency)}
-                    </strong>
-                  </span>
-                  <span>
-                    Share:{" "}
-                    <strong className="text-foreground">
-                      {formatTripMoneyMinor(shareMinor, baseCurrency, displayCurrency)}
-                    </strong>
-                  </span>
-                  <span>
-                    Sent:{" "}
-                    <strong className="text-foreground">
-                      {formatTripMoneyMinor(sentMinor, baseCurrency, displayCurrency)}
-                    </strong>
-                  </span>
-                  <span>
-                    Recv:{" "}
-                    <strong className="text-foreground">
-                      {formatTripMoneyMinor(recvMinor, baseCurrency, displayCurrency)}
-                    </strong>
-                  </span>
-                </div>
               </div>
             );
           })}
         </div>
-      </section>
+      </details>
 
-      {/* Settlement Recommendations with Simplify Debts Toggle */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="flex flex-col gap-3 lg:col-span-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-heading text-[20px] font-bold tracking-[-0.02em]">
-                Who owes whom
-              </h2>
-              <p className="text-[12px] text-muted-foreground">
-                {simplifyDebts
-                  ? "Reduces unnecessary transfers while keeping everyone's net balance identical (may combine pairs across expenses)."
-                  : "Direct member-to-member debts from shared bills and recorded payments."}
-              </p>
-            </div>
-            <Switch
-              checked={simplifyDebts}
-              onCheckedChange={onToggleSimplify}
-              label="Simplify debts"
-            />
-          </div>
-
-          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
-            {transfers.length === 0 ? (
-              <div className="py-6 text-center text-[13px] text-muted-foreground">
-                Everyone in {trip.name} is completely settled.
-              </div>
-            ) : (
-              transfers.map((tr) => {
-                const isSenderSelf = tr.from.id === selfId || Boolean(tr.from.isSelf);
-                const isReceiverSelf = tr.to.id === selfId || Boolean(tr.to.isSelf);
-                const headline = isSenderSelf
-                  ? `You owe ${tr.to.name}`
-                  : isReceiverSelf
-                    ? `${tr.from.name} owes you`
-                    : `${tr.from.name} owes ${tr.to.name}`;
-
-                return (
-                  <div
-                    key={tr.key}
-                    className="flex flex-col gap-3 rounded-xl border border-border bg-background/60 p-3.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Avatar
-                          name={isSenderSelf ? tr.to.name : tr.from.name}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <div className="truncate text-[13.5px] font-semibold text-foreground">
-                            {headline}
-                          </div>
-                          <div
-                            className={cn(
-                              "text-[12px] font-bold tabular-nums",
-                              isSenderSelf
-                                ? "money-negative"
-                                : isReceiverSelf
-                                  ? "money-positive"
-                                  : "text-foreground"
-                            )}
-                          >
-                            {formatTripMoneyMinor(
-                              tr.amountMinor,
-                              baseCurrency,
-                              displayCurrency
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        {(isReceiverSelf || isOwner) && !isSenderSelf && (
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="ghost"
-                            icon={<Bell size={12} />}
-                            onClick={() =>
-                              onSendReminder(tr.from.id, tr.to.id, tr.amountMinor)
-                            }
-                          >
-                            Remind
-                          </Button>
-                        )}
-                        <Button
-                            type="button"
-                            size="xs"
-                            variant="primary"
-                            onClick={() =>
-                              onOpenSettle({
-                                fromMemberId: tr.from.id,
-                                toMemberId: tr.to.id,
-                                amountMinor: tr.amountMinor,
-                              })
-                            }
-                          >
-                            Record payment
-                          </Button>
-                      </div>
-                    </div>
-
-                    <SlideToSend
-                        amount={toDisplayMajorFromBaseMinor(
-                          tr.amountMinor,
-                          baseCurrency,
-                          displayCurrency
-                        )}
-                        format={moneyFormat}
-                        locales={cfg.locale}
-                        to={{ name: tr.to.name }}
-                        labels={{
-                          slide: `Slide to record ${formatTripMoneyMinor(tr.amountMinor, baseCurrency, displayCurrency)} paid`,
-                          sending: "Recording…",
-                          sent: `Recorded ${tr.from.name} → ${tr.to.name}`,
-                        }}
-                        onSend={async () => {
-                          await new Promise((r) => setTimeout(r, 250));
-                          onSlideSettle(
-                            tr.from.id,
-                            tr.to.id,
-                            tr.amountMinor
-                          );
-                        }}
-                      />
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-        {/* Settlement History & Reimbursement Requests */}
-        <div className="flex flex-col gap-5 lg:col-span-6">
+        <div className="flex flex-col gap-5">
           {reimbursements.length > 0 && (
             <div className="flex flex-col gap-3">
               <div>
@@ -457,27 +377,11 @@ export function ExpensesBalancesView({
             </div>
           )}
 
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-heading text-[20px] font-bold tracking-[-0.02em]">
-                  Settlement history
-                </h2>
-                <p className="text-[12px] text-muted-foreground">
-                  Recorded payments update outstanding group balances immediately.
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => onOpenSettle({})}
-              >
-                + Record payment
-              </Button>
-            </div>
-
-            <div className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card p-4">
+          <details className="group rounded-2xl border border-border bg-card">
+            <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 font-heading text-[18px] font-semibold [&::-webkit-details-marker]:hidden">
+              Payment history <span className="flex items-center gap-2 text-sm font-sans font-normal text-muted-foreground">{settlements.length} recorded <ChevronDown size={15} className="transition-transform group-open:rotate-180" /></span>
+            </summary>
+            <div className="flex flex-col gap-2.5 border-t border-border p-4">
               {settlements.length === 0 ? (
                 <p className="py-5 text-center text-[13px] text-muted-foreground">
                   No repayments recorded yet.
@@ -606,7 +510,7 @@ export function ExpensesBalancesView({
                 />
               </div>
             )}
-          </div>
+          </details>
         </div>
       </section>
 

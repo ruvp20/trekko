@@ -424,7 +424,7 @@ interface TripContextValue {
   markMemberLeft: (memberId: string) => void;
   reactivateMember: (memberId: string) => void;
   toggleTripArchived: (tripId: string, archived: boolean) => void;
-  markNotificationsRead: () => void;
+  markNotificationsRead: (tripId?: string, notificationId?: string) => void;
   addTrip: (input: AddTripInput) => Trip;
   deleteTrip: (tripId: string) => void;
   joinTripByCode: (code: string, memberName: string) => Promise<boolean>;
@@ -2534,26 +2534,32 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     [broadcastTrip, commitTripUpdate, isOwner]
   );
 
-  const markNotificationsRead = React.useCallback(() => {
-    if (!activeTrip) return;
-    const selfId =
-      activeTrip.members.find((m) => m.isSelf)?.id ??
-      activeTrip.members[0]?.id ??
-      "usr-self";
-    const nextTripRef = commitTripUpdate(activeTrip.id, (trip) => ({
-      ...trip,
-      notifications: (trip.notifications ?? []).map((n) => ({
-        ...n,
-        readByIds: Array.from(new Set([...(n.readByIds ?? []), selfId])),
-      })),
-    }));
-    if (nextTripRef) {
-      broadcastTrip(nextTripRef, true);
-      enqueueTransactionalMutation("notification_action", activeTrip.id, {
-        notificationPayload: { action: "mark_read" },
-      });
+  const markNotificationsRead = React.useCallback((tripId?: string, notificationId?: string) => {
+    for (const trip of tripsRef.current) {
+      if (tripId && trip.id !== tripId) continue;
+      const self = trip.members.find((m) => m.isSelf && m.status !== "left");
+      if (!self) continue;
+      const ids = (trip.notifications ?? []).filter((n) =>
+        (!notificationId || n.id === notificationId) &&
+        (!n.recipientIds?.length || n.recipientIds.includes(self.id)) &&
+        !n.read && !n.readByIds?.includes(self.id)
+      ).map((n) => n.id);
+      if (!ids.length) continue;
+      const selected = new Set(ids);
+      const next = commitTripUpdate(trip.id, (current) => ({
+        ...current,
+        notifications: (current.notifications ?? []).map((n) =>
+          selected.has(n.id) ? { ...n, readByIds: Array.from(new Set([...(n.readByIds ?? []), self.id])) } : n
+        ),
+      }));
+      if (next) {
+        broadcastTrip(next, true);
+        enqueueTransactionalMutation("notification_action", trip.id, {
+          notificationPayload: { action: "mark_read", notificationIds: ids },
+        });
+      }
     }
-  }, [activeTrip, broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]);
+  }, [broadcastTrip, commitTripUpdate, enqueueTransactionalMutation]);
 
   const setSimplifyDebtsPref = React.useCallback(
     (enabled: boolean) => {

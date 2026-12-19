@@ -352,6 +352,7 @@ export async function cloudSubmitSettlementAction(payload: {
 export async function cloudSubmitNotificationAction(payload: {
   tripId: string;
   action: "mark_read" | "send_reminder";
+  notificationIds?: string[];
   fromMemberId?: string;
   toMemberId?: string;
   amountMinor?: number;
