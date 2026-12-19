@@ -45,6 +45,7 @@ export interface GoogleFlow {
   state: string;
   verifier: string;
   join?: string;
+  handoff?: boolean;
 }
 
 export function readGoogleFlow(request: Request): GoogleFlow | null {

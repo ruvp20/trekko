@@ -2851,7 +2851,12 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       });
     } else if (result === "handoff") {
       clearMarker();
-      if (!readPendingGoogleSignIn()) toast("Google sign-in is ready. Return to the Trekko window where you started.");
+      if (!readPendingGoogleSignIn()) {
+        // A script-opened authorization window can close itself once the
+        // server has made the completed session available to the app.
+        window.close();
+        if (!window.closed) toast("Google sign-in is ready. Return to Trekko to finish.");
+      }
     } else if (result) {
       clearMarker();
       clearPendingGoogleSignIn();

@@ -1,4 +1,10 @@
-import { prepareGoogleSignIn } from "@/lib/google-sign-in";
+import {
+  beginGoogleSignIn,
+  clearPendingGoogleSignIn,
+  GOOGLE_SIGN_IN_FINISHED,
+  prepareGoogleSignIn,
+  type PreparedGoogleSignIn,
+} from "@/lib/google-sign-in";
 import * as React from "react";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
@@ -732,7 +738,10 @@ export function LoginDialog() {
     isStandalonePWA,
   } = useTrips();
   const [starting, setStarting] = React.useState(false);
-  const [googleUrl, setGoogleUrl] = React.useState("");
+  const [preparedGoogle, setPreparedGoogle] = React.useState<PreparedGoogleSignIn | null>(null);
+  const [preparingGoogle, setPreparingGoogle] = React.useState(false);
+  const [awaitingGoogle, setAwaitingGoogle] = React.useState(false);
+  const [prepareVersion, setPrepareVersion] = React.useState(0);
   const [googleError, setGoogleError] = React.useState("");
   const redirecting = React.useRef(false);
   const passwordLock = React.useRef(false);
@@ -743,6 +752,35 @@ export function LoginDialog() {
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState("");
   const formId = React.useId();
+  // Installed apps and the local development proxy need the original window
+  // to claim the session after Google returns through the production callback.
+  const useBrowserWindow = isStandalonePWA || import.meta.env.DEV;
+
+  React.useEffect(() => {
+    if (!loginModalOpen || !isOnline || !useBrowserWindow || awaitingGoogle) return;
+    const controller = new AbortController();
+    setPreparedGoogle(null);
+    setPreparingGoogle(true);
+    void prepareGoogleSignIn(pendingJoinCode, controller.signal, true).then((prepared) => {
+      if (controller.signal.aborted) return;
+      setPreparedGoogle(prepared);
+      setGoogleError("");
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setGoogleError(error instanceof Error ? error.message : "Could not prepare Google sign-in.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setPreparingGoogle(false);
+    });
+    return () => controller.abort();
+  }, [loginModalOpen, isOnline, useBrowserWindow, pendingJoinCode, prepareVersion, awaitingGoogle]);
+
+  React.useEffect(() => {
+    const finish = () => {
+      setAwaitingGoogle(false);
+      setPreparedGoogle(null);
+    };
+    window.addEventListener(GOOGLE_SIGN_IN_FINISHED, finish);
+    return () => window.removeEventListener(GOOGLE_SIGN_IN_FINISHED, finish);
+  }, []);
 
   async function submitPassword(event: React.FormEvent) {
     event.preventDefault();
@@ -771,20 +809,34 @@ export function LoginDialog() {
   }, []);
 
   async function startGoogleSignIn() {
-    if (redirecting.current || passwordLock.current || !isOnline) return;
+    if (redirecting.current || passwordLock.current || !isOnline || awaitingGoogle) return;
+    if (useBrowserWindow && !preparedGoogle) {
+      setPrepareVersion((version) => version + 1);
+      return;
+    }
     redirecting.current = true;
     setStarting(true);
     setGoogleError("");
-    const useBrowserWindow = isStandalonePWA || import.meta.env.DEV;
     try {
-      const url = await prepareGoogleSignIn(pendingJoinCode, useBrowserWindow);
-      if (!useBrowserWindow) {
+      if (useBrowserWindow && preparedGoogle) {
+        // Prepared in advance so the external browser opens in the original
+        // click gesture, without a blank popup or a second sign-in button.
+        const url = beginGoogleSignIn(preparedGoogle, true);
+        setAwaitingGoogle(true);
+        setPreparedGoogle(null);
+        window.open(url, "_blank", "noopener,noreferrer");
+      } else {
+        const prepared = await prepareGoogleSignIn(pendingJoinCode);
+        const url = beginGoogleSignIn(prepared, false);
         window.location.assign(url);
         return;
       }
-      setGoogleUrl(url);
     } catch (error) {
       setGoogleError(error instanceof Error ? error.message : "Could not open Google sign-in. Try again.");
+      if (useBrowserWindow) {
+        setAwaitingGoogle(false);
+        setPrepareVersion((version) => version + 1);
+      }
     }
     redirecting.current = false;
     setStarting(false);
@@ -799,7 +851,8 @@ export function LoginDialog() {
       }}
       onAfterClose={() => {
         setShowPasswordForm(false);
-        setGoogleUrl("");
+        setPreparedGoogle(null);
+        setAwaitingGoogle(false);
         setGoogleError("");
         setMode("signin");
         setUsername("");
@@ -814,25 +867,26 @@ export function LoginDialog() {
     >
       {({ close }) => (
         <div className="grid gap-3 py-2">
-          {googleUrl ? (
-            <div className="grid gap-2">
-              <a href={googleUrl} target="_blank" rel="noopener noreferrer"
-                className="flex min-h-10 items-center justify-center rounded-full bg-[var(--button-plate)] px-4 text-sm font-semibold text-white">
-                Open Google in browser
-              </a>
-              <p className="text-center text-xs text-muted-foreground">Return to this Trekko window after signing in.</p>
-            </div>
-          ) : <Button
+          <Button
             variant="primary"
             size="lg"
             className="w-full"
-            status={starting ? "pending" : undefined}
-            statusLabels={{ pending: "Opening Google…" }}
-            disabled={!isOnline || starting || submitting}
+            status={starting || preparingGoogle || awaitingGoogle ? "pending" : undefined}
+            statusLabels={{ pending: "Sign in with Google" }}
+            disabled={!isOnline || starting || submitting || preparingGoogle || awaitingGoogle}
             onClick={startGoogleSignIn}
           >
             Sign in with Google
-          </Button>}
+          </Button>
+          {awaitingGoogle && (
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>Waiting for Google sign-in…</span>
+              <button type="button" className="cursor-pointer font-medium text-primary" onClick={() => {
+                clearPendingGoogleSignIn();
+                setAwaitingGoogle(false);
+              }}>Try again</button>
+            </div>
+          )}
           {googleError && <p role="alert" className="text-sm text-negative">{googleError}</p>}
           <Button
             variant="outline"

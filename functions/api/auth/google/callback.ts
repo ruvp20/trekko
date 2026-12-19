@@ -204,7 +204,7 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
       .first<SignInFlow>();
 
   const finish = async (username: string, name: string) => {
-    if (!matchesCookie) return signInReturn(request, "handoff");
+    if (!matchesCookie || cookie.handoff) return signInReturn(request, "handoff");
     const token = await issueSessionToken(env.DB, username, name, env);
     return signInReturn(
       request,

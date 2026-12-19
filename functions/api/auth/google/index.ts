@@ -35,6 +35,7 @@ async function start(
     state: toHex(crypto.getRandomValues(new Uint8Array(32))),
     verifier: toHex(crypto.getRandomValues(new Uint8Array(32))),
     join,
+    handoff: prepared && new URL(request.url).searchParams.get("handoff") === "1",
   };
   const digest = await crypto.subtle.digest(
     "SHA-256",

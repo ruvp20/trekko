@@ -3,6 +3,7 @@ import type { AuthUser } from "@/lib/cloud-api"
 const storageKey = "trekko-google-sign-in"
 const pendingLifetime = 10 * 60_000
 export const GOOGLE_SIGN_IN_STARTED = "trekko:google-sign-in-started"
+export const GOOGLE_SIGN_IN_FINISHED = "trekko:google-sign-in-finished"
 
 const failureMessages: Record<string, string> = {
   cancelled: "Google sign-in was cancelled.",
@@ -30,10 +31,13 @@ export function googleSignInFailure(stage: string) {
 }
 
 type PendingSignIn = { state: string; proof: string; startedAt: number }
+export type PreparedGoogleSignIn = PendingSignIn & { authorizationUrl: string }
 
 export function clearPendingGoogleSignIn() {
   try {
+    const existed = sessionStorage.getItem(storageKey) !== null
     sessionStorage.removeItem(storageKey)
+    if (existed) window.dispatchEvent(new Event(GOOGLE_SIGN_IN_FINISHED))
   } catch {
     // Normal same-window sign-in can still use the session cookie.
   }
@@ -54,15 +58,18 @@ export function readPendingGoogleSignIn(): PendingSignIn | null {
 
 export async function prepareGoogleSignIn(
   joinCode: string,
-  requiresHandoff: boolean
-) {
+  signal?: AbortSignal,
+  handoff = false
+): Promise<PreparedGoogleSignIn> {
   const query = new URLSearchParams()
   if (joinCode) query.set("join", joinCode)
+  if (handoff) query.set("handoff", "1")
   const response = await fetch(`/api/auth/google?${query}`, {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: "{}",
+    signal,
   })
   const result = (await response.json()) as {
     authorizationUrl?: string
@@ -78,13 +85,24 @@ export async function prepareGoogleSignIn(
   ) {
     throw new Error(result.error ?? "Could not open Google sign-in. Try again.")
   }
+  return {
+    authorizationUrl: result.authorizationUrl,
+    state: result.state,
+    proof: result.proof,
+    startedAt: Date.now(),
+  }
+}
+
+export function beginGoogleSignIn(prepared: PreparedGoogleSignIn, requiresHandoff: boolean) {
+  if (Date.now() - prepared.startedAt >= pendingLifetime)
+    throw new Error("This sign-in attempt expired. Try again.")
   try {
     sessionStorage.setItem(
       storageKey,
       JSON.stringify({
-        state: result.state,
-        proof: result.proof,
-        startedAt: Date.now(),
+        state: prepared.state,
+        proof: prepared.proof,
+        startedAt: prepared.startedAt,
       })
     )
     window.dispatchEvent(new Event(GOOGLE_SIGN_IN_STARTED))
@@ -92,7 +110,7 @@ export async function prepareGoogleSignIn(
     if (requiresHandoff)
       throw new Error("Open Trekko in a browser tab to finish Google sign-in.")
   }
-  return result.authorizationUrl
+  return prepared.authorizationUrl
 }
 
 export async function claimGoogleSignIn(

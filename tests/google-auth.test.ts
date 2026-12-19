@@ -201,7 +201,7 @@ test("Google can return without cookies and only the original window can claim t
     TREKKO_SESSION_SECRET: "test-only-session-key",
   };
   const prepared = await prepareSignIn({
-    request: new Request(`${origin}/api/auth/google?join=ABC123`, {
+    request: new Request(`${origin}/api/auth/google?join=ABC123&handoff=1`, {
       method: "POST",
     }),
     env,
@@ -257,8 +257,9 @@ test("Google can return without cookies and only the original window can claim t
   });
   assert.equal(prefetch.status, 204);
   assert.equal((await claim(proof)).status, 202);
+  const cookie = prepared.headers.getSetCookie()[0].split(";")[0];
   const finished = await finishSignIn({
-    request: new Request(callbackUrl),
+    request: new Request(callbackUrl, { headers: { Cookie: cookie } }),
     env,
     params: {},
   });
